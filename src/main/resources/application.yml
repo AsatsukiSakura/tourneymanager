@@ -1,0 +1,18 @@
+server:
+  address: 127.0.0.1
+  port: ${PORT:8080}
+spring:
+  application:
+    name: tourney-manager
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/tourneymanager;DB_CLOSE_ON_EXIT=FALSE}
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+      fail-on-numbers-for-enums: true

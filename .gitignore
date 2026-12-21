@@ -1,0 +1,9 @@
+/target/
+/data/
+/.local-backups/
+/.tools/
+/.idea/
+/.vscode/
+*.iml
+.env
+*.log

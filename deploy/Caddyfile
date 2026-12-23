@@ -1,0 +1,29 @@
+# Tourney Manager reverse proxy (Caddy 2).
+# - /api/* goes to the Spring Boot API (pure JSON service, no static resources).
+# - Everything else is the Vue SPA built into frontend/dist, with history-mode fallback.
+#
+# Production: set SITE_ADDRESS (e.g. tourney.example.com) for automatic HTTPS and run the backend with
+#   SA_TOKEN_COOKIE_SECURE=true
+#   FRONTEND_BASE_URL=https://tourney.example.com
+#   OSU_REDIRECT_URI=https://tourney.example.com/api/auth/osu/callback
+# Local smoke test: `caddy run --config deploy/Caddyfile` from the repository root serves http://localhost:8443.
+
+{$SITE_ADDRESS::8443} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy {$BACKEND_UPSTREAM:127.0.0.1:8080}
+	}
+
+	handle {
+		root * {$FRONTEND_DIST:./frontend/dist}
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options SAMEORIGIN
+	}
+}

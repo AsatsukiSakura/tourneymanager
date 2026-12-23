@@ -1,0 +1,23 @@
+package com.tourneymanager.osu;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+public final class OsuModels {
+    private OsuModels() {
+    }
+
+    public record BeatmapInfo(
+            long id, long beatmapsetId, String artist, String title, String version, String mapper,
+            BigDecimal starRating, String mode, Integer totalLength, BigDecimal bpm, String coverUrl) {
+    }
+
+    public record MatchInfo(long id, List<GameInfo> games) {
+    }
+
+    public record GameInfo(long id, long beatmapId, String beatmapTitle, String mods, List<ScoreInfo> scores) {
+    }
+
+    public record ScoreInfo(long userId, long score, Double accuracy, Integer maxCombo, boolean pass, String mods) {
+    }
+}

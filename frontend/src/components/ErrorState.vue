@@ -1,0 +1,94 @@
+<script setup>
+import { computed } from 'vue'
+import TmIcon from './TmIcon.vue'
+import TmButton from './TmButton.vue'
+
+const props = defineProps({
+  title: { type: String, default: '加载失败' },
+  error: { type: [Object, String, null], default: null },
+  retryable: { type: Boolean, default: true },
+  compact: { type: Boolean, default: false },
+})
+defineEmits(['retry'])
+
+const message = computed(() => {
+  if (!props.error) return '请稍后重试。'
+  if (typeof props.error === 'string') return props.error
+  return props.error.message || '请稍后重试。'
+})
+const code = computed(() => {
+  const e = props.error
+  if (!e || typeof e !== 'object') return ''
+  const parts = []
+  if (e.status) parts.push(String(e.status))
+  if (e.code && !/^HTTP_/.test(e.code)) parts.push(e.code)
+  return parts.join(' · ')
+})
+</script>
+
+<template>
+  <div class="err" :class="{ 'err--compact': compact }" role="alert">
+    <div class="err__icon" aria-hidden="true"><TmIcon name="alert" :size="20" /></div>
+    <div class="err__body">
+      <p class="err__title">{{ title }}</p>
+      <p class="err__msg">{{ message }}</p>
+      <p v-if="code" class="err__code tm-num">{{ code }}</p>
+    </div>
+    <div v-if="retryable || $slots.default" class="err__actions">
+      <slot />
+      <TmButton v-if="retryable" size="sm" icon-left="refresh" @click="$emit('retry')">重试</TmButton>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.err {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-panel);
+  background: var(--danger-bg);
+  color: var(--text);
+}
+
+.err--compact {
+  padding: 12px 14px;
+}
+
+.err__icon {
+  color: var(--danger-text);
+  padding-top: 2px;
+}
+
+.err__body {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.err__title {
+  font-weight: 700;
+  color: var(--danger-text);
+}
+
+.err__msg {
+  margin-top: 2px;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.err__code {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.err__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+</style>

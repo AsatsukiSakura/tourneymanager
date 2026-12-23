@@ -1,0 +1,471 @@
+<script setup>
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { tournaments as tournamentsApi } from '@/api'
+import { useAsync } from '@/composables/useAsync'
+import { useAuthStore } from '@/stores/auth'
+import { ROLE_LABELS } from '@/utils/labels'
+import { provideConsoleContext } from '@/components/console/consoleContext'
+import StatusStamp from '@/components/StatusStamp.vue'
+import RulesetChip from '@/components/RulesetChip.vue'
+import TmButton from '@/components/TmButton.vue'
+import TmIcon from '@/components/TmIcon.vue'
+import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
+import ErrorState from '@/components/ErrorState.vue'
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+
+const id = computed(() => String(route.params.id || ''))
+const req = useAsync((tid, signal) => tournamentsApi.get(tid, { signal }))
+const tournament = computed(() => req.data.value)
+
+function reload() {
+  if (!id.value) return Promise.resolve()
+  return req.run(id.value)
+}
+
+watch(
+  () => (route.params.id ? `${route.params.id}|${auth.isAuthenticated}|${auth.user?.osuUserId ?? ''}` : null),
+  (key, prev) => {
+    if (!key) return
+    if (!prev || key.split('|')[0] !== prev.split('|')[0]) req.reset()
+    reload()
+  },
+  { immediate: true },
+)
+
+const permissions = computed(() => (Array.isArray(tournament.value?.myPermissions) ? tournament.value.myPermissions : []))
+const roles = computed(() => (Array.isArray(tournament.value?.myRoles) ? tournament.value.myRoles : []))
+const can = (perm) => permissions.value.includes(perm)
+const canGrantHost = computed(() => roles.value.includes('HOST') || roles.value.includes('SUPER_ADMIN') || auth.superAdmin)
+const isTeam = computed(() => ['TEAM_PREMADE', 'TEAM_DRAFT'].includes(tournament.value?.format))
+const isArchived = computed(() => tournament.value?.status === 'ARCHIVED')
+
+provideConsoleContext({
+  id,
+  tournament,
+  loading: req.loading,
+  error: req.error,
+  reload,
+  permissions,
+  roles,
+  can,
+  canGrantHost,
+  isTeam,
+  isArchived,
+})
+
+const hasAccess = computed(() => can('view'))
+const staffRoleChips = computed(() =>
+  roles.value.filter((r) => r !== 'PLAYER').map((r) => ({ key: r, label: ROLE_LABELS[r] || r, host: r === 'HOST' || r === 'SUPER_ADMIN' })),
+)
+
+const ITEMS = [
+  { name: 'console-overview', label: '概览', en: 'OVERVIEW', icon: 'grid', perm: 'view' },
+  { name: 'console-registrations', label: '报名审核', en: 'ENTRIES', icon: 'user', perm: 'review', solo: true },
+  { name: 'console-teams', label: '队伍审核', en: 'TEAMS', icon: 'users', perm: 'review', team: true },
+  { name: 'console-stages', label: '赛段与图池', en: 'STAGES', icon: 'music', perm: 'mappool' },
+  { name: 'console-qualifiers', label: '资格赛与种子', en: 'QUALIFIERS', icon: 'target', perm: 'qualifier' },
+  { name: 'console-bracket', label: '对阵与比赛', en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'] },
+  { name: 'console-roles', label: '工作人员', en: 'STAFF', icon: 'shield', perm: 'view' },
+  { name: 'console-obs', label: 'OBS 直播', en: 'OBS', icon: 'broadcast', perm: ['obs', 'view'] },
+]
+
+const navItems = computed(() =>
+  ITEMS.filter((item) => {
+    const perms = Array.isArray(item.perm) ? item.perm : [item.perm]
+    if (!perms.some((p) => can(p))) return false
+    if (item.solo && isTeam.value) return false
+    if (item.team && !isTeam.value) return false
+    return true
+  }).map((item, i) => ({ ...item, n: String(i + 1).padStart(2, '0') })),
+)
+
+const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
+const publicTo = computed(() => ({ name: 'tournament-overview', params: { id: id.value } }))
+
+function goBack() {
+  if (window.history.state && window.history.state.back) router.back()
+  else router.push({ name: 'home' })
+}
+
+const errorKind = computed(() => {
+  const e = req.error.value
+  if (!e) return null
+  if (e.status === 401) return 'auth'
+  if (e.status === 403) return 'forbidden'
+  if (e.status === 404) return 'missing'
+  return 'error'
+})
+</script>
+
+<template>
+  <div class="cs container container--wide">
+    <!-- Not signed in -->
+    <section v-if="auth.loaded && !auth.isAuthenticated" class="cs__gate panel panel--pad">
+      <p class="cs__code tm-num" aria-hidden="true">401</p>
+      <h1 class="tm-h2">请先登录</h1>
+      <p class="tm-secondary">管理台仅对该赛事的工作人员开放，请使用 osu! 账号登录后再访问。</p>
+      <div class="cluster">
+        <TmButton variant="primary" :to="loginTo" icon-left="login">登录</TmButton>
+        <TmButton variant="ghost" :to="publicTo">查看公开页面</TmButton>
+      </div>
+    </section>
+
+    <!-- Loading -->
+    <div v-else-if="!tournament && (req.loading.value || !req.loaded.value) && !req.error.value" class="cs__loading">
+      <LoadingSkeleton variant="header" />
+      <LoadingSkeleton variant="table" :count="5" />
+    </div>
+
+    <!-- Load failure -->
+    <section v-else-if="!tournament && errorKind && errorKind !== 'error'" class="cs__gate panel panel--pad">
+      <p class="cs__code tm-num" aria-hidden="true">{{ errorKind === 'missing' ? '404' : errorKind === 'auth' ? '401' : '403' }}</p>
+      <h1 class="tm-h2">{{ errorKind === 'missing' ? '赛事不存在或尚未对你开放' : errorKind === 'auth' ? '登录已失效' : '没有访问权限' }}</h1>
+      <p class="tm-secondary">{{ req.error.value?.message }}</p>
+      <div class="cluster">
+        <TmButton v-if="errorKind === 'auth'" variant="primary" :to="loginTo" icon-left="login">重新登录</TmButton>
+        <TmButton variant="secondary" :to="{ name: 'home' }" icon-left="arrowLeft">返回赛事大厅</TmButton>
+      </div>
+    </section>
+    <ErrorState v-else-if="!tournament && req.error.value" title="无法加载赛事" :error="req.error.value" @retry="reload" />
+
+    <!-- Loaded without staff access -->
+    <section v-else-if="tournament && !hasAccess" class="cs__gate panel panel--pad">
+      <p class="cs__code tm-num" aria-hidden="true">403</p>
+      <h1 class="tm-h2">你不是「{{ tournament.name }}」的工作人员</h1>
+      <p class="tm-secondary">
+        管理台需要该赛事的 Staff 角色（主办、管理员、图池、裁判、直播或解说）。如需协助，请联系主办为你添加角色。
+      </p>
+      <p v-if="roles.length" class="tm-sm tm-muted">
+        当前身份：<span v-for="r in roles" :key="r" class="cs__chip">{{ ROLE_LABELS[r] || r }}</span>
+      </p>
+      <div class="cluster">
+        <TmButton variant="primary" :to="publicTo" icon-left="arrowLeft">返回赛事页面</TmButton>
+        <TmButton variant="ghost" :to="{ name: 'home' }">赛事大厅</TmButton>
+      </div>
+    </section>
+
+    <!-- Console shell -->
+    <template v-else-if="tournament">
+      <header class="cs__top">
+        <div class="cs__title-block">
+          <p class="tm-eyebrow">
+            管理台 CONSOLE · <span class="tm-num">#{{ tournament.id }}</span>
+          </p>
+          <h1 class="cs__title tm-h1 break-anywhere">{{ tournament.name }}</h1>
+          <div class="cluster cs__meta">
+            <StatusStamp type="tournament" :status="tournament.status" />
+            <RulesetChip :ruleset="tournament.ruleset" :format="tournament.format" size="sm" />
+            <span v-for="c in staffRoleChips" :key="c.key" class="cs__chip" :class="{ 'is-host': c.host }">{{ c.label }}</span>
+          </div>
+        </div>
+        <div class="cs__top-actions">
+          <TmButton variant="ghost" size="sm" icon-left="arrowLeft" @click="goBack">返回</TmButton>
+          <TmButton variant="secondary" size="sm" :to="publicTo" icon-right="external">公开页面</TmButton>
+        </div>
+      </header>
+
+      <div class="cs__body">
+        <nav class="cs__rail" aria-label="管理台导航">
+          <p class="tm-eyebrow cs__rail-head">SECTIONS</p>
+          <ul class="cs__nav">
+            <li v-for="item in navItems" :key="item.name">
+              <RouterLink :to="{ name: item.name, params: { id } }" class="cs__link" active-class="is-active">
+                <span class="cs__n tm-num">{{ item.n }}</span>
+                <TmIcon :name="item.icon" :size="17" />
+                <span class="cs__label">{{ item.label }}</span>
+                <span class="cs__en">{{ item.en }}</span>
+              </RouterLink>
+            </li>
+          </ul>
+          <div v-if="tournament.status === 'ARCHIVED'" class="cs__archived">
+            <TmIcon name="lock" :size="15" />
+            <span>已归档：所有写操作将被拒绝</span>
+          </div>
+        </nav>
+
+        <section class="cs__main">
+          <RouterView v-slot="{ Component }">
+            <component :is="Component" :key="id" />
+          </RouterView>
+        </section>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.cs {
+  padding-block: 24px 48px;
+}
+
+.cs__loading {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.cs__gate {
+  max-width: 640px;
+  margin: 32px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cs__code {
+  font-size: clamp(2.5rem, 2rem + 2vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-text);
+}
+
+.cs__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding-bottom: 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+
+.cs__top::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 96px;
+  height: 3px;
+  background: var(--signal);
+}
+
+.cs__title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.cs__meta {
+  --cluster-gap: 8px;
+}
+
+.cs__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border-radius: var(--radius-stamp);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.cs__chip.is-host {
+  background: var(--surface-inverse);
+  border-color: var(--surface-inverse);
+  color: var(--text-inverse);
+}
+
+.cs__top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cs__body {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.cs__rail {
+  position: sticky;
+  top: calc(var(--header-h) + 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cs__rail-head {
+  padding-left: 12px;
+}
+
+.cs__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cs__link {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px 18px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+.cs__link:hover {
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.cs__link .tm-icon {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+.cs__n {
+  grid-row: 1 / span 2;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.cs__label {
+  grid-column: 3;
+  font-weight: 600;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs__en {
+  grid-column: 3;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.cs__link.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.cs__link.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--signal-strong);
+}
+
+.cs__link.is-active .cs__n {
+  color: var(--accent-text);
+}
+
+.cs__archived {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.cs__main {
+  min-width: 0;
+}
+
+@media (max-width: 1279px) {
+  .cs__body {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .cs__body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .cs__rail {
+    position: static;
+    gap: 0;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cs__rail-head,
+  .cs__archived {
+    display: none;
+  }
+
+  .cs__nav {
+    flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cs__nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cs__link {
+    display: inline-flex;
+    gap: 8px;
+    padding: 10px 12px 12px;
+    white-space: nowrap;
+    border-radius: 0;
+  }
+
+  .cs__en {
+    display: none;
+  }
+
+  .cs__link.is-active {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .cs__link.is-active::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    height: 3px;
+  }
+}
+
+@media (max-width: 767px) {
+  .cs {
+    padding-top: 16px;
+  }
+
+  .cs__n {
+    display: none;
+  }
+}
+</style>

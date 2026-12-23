@@ -1,103 +1,218 @@
 # Tourney Manager
 
-从零搭建的 Spring Boot osu! 赛事管理最小版。一个 Java 进程提供页面和 API，不需要 Node.js、npm、独立数据库或 osu! API 密钥。
+通用 osu! 赛事管理系统：支持 **1v1 个人赛** 与 **自由组队战队赛**，覆盖报名审核与名单公示、赛段图池、资格赛与 Seeding、单败/双败淘汰赛、裁判复核与 OBS 直播视图。
 
-## 当前功能
+- 后端：Java 17 · Spring Boot 3.5 · MyBatis · Sa-Token · Flyway · MySQL 8
+- 前端：Vue 3 · Element Plus · Vite · vue-router · Pinia（独立构建）
+- 文档：[架构设计](docs/architecture/DESIGN.md) · [API 契约](docs/architecture/API_CONTRACT.md) · [前端设计方向](docs/architecture/FRONTEND_DESIGN.md)
 
-- 创建赛事：名称、四种游戏模式、可选开始日期和简介。
-- 查看赛事列表、详情和选手数量。
-- 按 osu! 用户 ID 手动添加、移除选手；同赛事禁止重复 ID。
-- H2 文件数据库保存数据，重启后保留。
-- 中文管理页面，支持窄屏；表单校验、空状态和错误提示。
+## 功能一览
 
-此版本供本机单人管理，默认监听 `127.0.0.1`，没有登录或权限系统。手工录入的 osu! ID 和名称未经官方验证。尚未包含 OAuth、公开报名、队伍、图池、赛程与成绩同步。
+| 模块 | 能力 |
+| --- | --- |
+| 认证与权限 | osu! OAuth 登录（一次性 state 防 CSRF）、Sa-Token HttpOnly 会话、赛事级角色 HOST / ADMIN / MAPPOOLER / REFEREE / STREAMER / COMMENTATOR、派生 PLAYER、系统超管 |
+| 赛事生命周期 | DRAFT → REGISTRATION → QUALIFIERS → BRACKET → COMPLETED / ARCHIVED（归档只读） |
+| 报名 | 个人赛 Rank / BWS 区间校验、通过 / 候补 / 拒绝 / 退赛；战队赛队长建队、邀请、入队申请、人数上下限、整队审核 |
+| 图池 | 按赛段（Qualifiers … GF）配置 NM/HD/HR/DT/FM/TB 槽位，谱面 ID 拉取元数据或手工录入，未发布图池仅 HOST/ADMIN/MAPPOOLER 可见 |
+| 资格赛 | 场次管理、手工录入、mp link 导入（战队成员分数累加）、Z-Score / 平均排名 / 总分三种 Seeding |
+| 淘汰赛 | 单败 / 双败生成、轮空自动晋级、败者组落位、总决赛重置赛、Ban/Pick、mp 导入与异常局复核（暖场 / 重开 / 掉线） |
+| 观赛 | 公开赛事站、名单、图池、榜单、可视化对阵树、比赛详情、OBS 直播叠加页、明暗主题 |
 
-## 启动
+## 环境要求
 
-需要 **JDK 17 或以上**（建议 JDK 21），设置 `JAVA_HOME` 指向 JDK 安装目录。项目自带 Maven Wrapper，首次构建需联网下载 Maven 和依赖。
+- JDK 17+（编译目标为 Java 17）
+- MySQL 8.0.16+（需强制 CHECK 约束），或 Docker
+- Node.js 20+ 与 npm（仅前端）
+- 可选：Caddy 2（生产反代）
 
-Windows PowerShell，在项目根目录运行：
+## 1. 启动数据库
 
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-macOS / Linux：
-
-```sh
-sh ./mvnw spring-boot:run
-```
-
-浏览器打开 <http://127.0.0.1:8080>。在终端按 Ctrl+C 停止。
-
-也可以在 IntelliJ IDEA 中打开 `pom.xml`，选择 JDK，运行 `TourneyManagerApplication`。
-
-## 测试与打包
+**方式 A：Docker**
 
 ```powershell
-.\mvnw.cmd verify
-java -jar .\target\tourney-manager-0.1.0.jar
+docker compose up -d mysql
 ```
 
-测试使用独立的内存数据库，不改动本地赛事数据。覆盖赛事创建/读取、字段边界、四种模式、重复选手、赛事间名单隔离和移除。
+默认创建数据库 `tourney_manager` 与用户 `tourney` / `Tourney@2026`（可用 `DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`、`MYSQL_ROOT_PASSWORD` 覆盖）。
 
-## 配置和数据
+**方式 B：已有 MySQL 8**
 
-默认数据库文件：项目根目录下的 `data/tourneymanager.mv.db`。始终从同一个工作目录启动，避免相对路径指向不同数据库。备份数据库前先停止服务。
+```sql
+CREATE DATABASE tourney_manager CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'tourney'@'localhost' IDENTIFIED BY 'Tourney@2026';
+GRANT ALL PRIVILEGES ON tourney_manager.* TO 'tourney'@'localhost';
+```
 
-可选环境变量：
+表结构由 Flyway 在后端启动时自动创建与升级（`src/main/resources/db/migration`），无需手工建表。
+
+## 2. 环境变量
+
+完整清单见 [.env.example](.env.example)。常用项：
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `PORT` | `8080` | HTTP 端口 |
-| `DB_URL` | `jdbc:h2:file:./data/tourneymanager;DB_CLOSE_ON_EXIT=FALSE` | H2 数据文件位置 |
+| `PORT` / `SERVER_ADDRESS` | `8080` / `127.0.0.1` | 后端监听地址 |
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 本机 `tourney_manager` / `tourney` / `Tourney@2026` | MySQL 连接 |
+| `OSU_CLIENT_ID` / `OSU_CLIENT_SECRET` | 空 | osu! OAuth 应用凭据；为空时 osu! 登录与 API 拉取不可用（返回 503），手工录入不受影响 |
+| `OSU_REDIRECT_URI` | `http://127.0.0.1:8080/api/auth/osu/callback` | 必须与 osu! 应用中登记的回调地址一致 |
+| `FRONTEND_BASE_URL` | `http://127.0.0.1:5173` | OAuth 回调后跳回的前端地址 |
+| `OSU_ADMIN_IDS` | 空 | 系统超管 osu! ID（逗号分隔）；仍兼容旧变量 `OSU_STAFF_IDS` |
+| `SA_TOKEN_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 
-例如在 PowerShell 中运行 `$env:PORT = '8081'` 后启动，即使用 8081 端口。
+PowerShell 示例：
 
-数据库结构在 `src/main/resources/schema.sql`，启动时创建不存在的表，不清空已有数据，并设置 `WRITE_DELAY 0` 让提交即时写入。后续修改结构时应引入版本化迁移。
+```powershell
+$env:OSU_CLIENT_ID = '12345'
+```
 
-## 项目结构
+## 3. 运行后端
+
+开发 / 演示（启用 dev 快捷登录并自动播种演示数据）：
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+```
+
+或先打包再运行：
+
+```powershell
+.\mvnw.cmd -DskipTests package
+```
+
+```powershell
+java -jar .\target\tourney-manager-1.0.0.jar --spring.profiles.active=dev
+```
+
+生产运行时**不要**激活 `dev` profile：快捷登录路由与演示数据只在 `dev` profile 下注册。健康检查：`GET /api/health`。
+
+### dev 快捷登录与演示数据
+
+激活 `dev` 后，登录页会出现演示账号列表（`GET /api/auth/dev/accounts`，`POST /api/auth/dev/login`）。首次启动会播种（幂等，已有数据时跳过）：
+
+| 赛事 | 状态 | 内容 |
+| --- | --- | --- |
+| Winter Star Cup 2026 | BRACKET | 8 人个人赛、已发布资格赛图池与成绩、Z-Score 种子、双败对阵；1 场已结束，1 场进行中且含待复核掉线局 |
+| Spring Team Clash | REGISTRATION | 2–3 人战队赛：1 支已通过、1 支待审核（含入队申请）、1 支草稿（含待接受邀请） |
+| Autumn Taiko Sprint 2025 | ARCHIVED | 历史归档只读示例 |
+
+| osu! ID | 账号 | 角色（前两个赛事） |
+| --- | --- | --- |
+| 1001 | DemoHost | HOST |
+| 1002 | DemoAdmin | ADMIN |
+| 1003 | DemoMappooler | MAPPOOLER |
+| 1004 | DemoReferee | REFEREE |
+| 1005 / 1006 | DemoStreamer / DemoCommentator | STREAMER / COMMENTATOR |
+| 2001–2008 | AoiSora … Nagi | 选手 |
+
+演示谱面元数据为虚构数据。可设 `DEV_SEED_DEMO=false` 关闭播种。
+
+### 真实 osu! 登录
+
+1. 在 osu! 账号设置的 OAuth 页面新建应用，回调地址填 `OSU_REDIRECT_URI`。
+2. 设置 `OSU_CLIENT_ID`、`OSU_CLIENT_SECRET`、`FRONTEND_BASE_URL` 后启动后端。
+3. 登录时后端生成一次性 `state` 并写入 HttpOnly Cookie，回调时校验后才以 `code` 换取 token，随后同步 `/api/v2/me/osu` 档案并创建 Sa-Token 会话。
+
+同一组凭据也用于服务端 `client_credentials` 调用（谱面元数据、多人房间记录），带 token 缓存、限流、超时、重试与短期缓存。
+
+## 4. 运行前端
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+打开 <http://127.0.0.1:5173>。Vite 把 `/api` 代理到 `http://127.0.0.1:8080`；后端在其他端口时，启动前设置环境变量 `VITE_API_PROXY_TARGET`（例如 `$env:VITE_API_PROXY_TARGET = 'http://127.0.0.1:18080'`）。
+
+生产构建：
+
+```powershell
+npm run build
+```
+
+产物位于 `frontend/dist`，不打包进后端 JAR。
+
+## 5. 测试
+
+```powershell
+.\mvnw.cmd verify
+```
+
+- 98 个测试，全部离线运行：H2（MySQL 兼容模式）+ 同一套 Flyway 迁移；osu! OAuth / API 使用进程内 HTTP 桩，不访问外网。
+- 覆盖：状态机全部合法/非法边、Sa-Token 登录与 OAuth `state` 防伪、RBAC 越权拦截、MyBatis Mapper 与数据库约束、双败晋级/落位/重置赛、三种 Seeding 公式、osu! API 客户端（正常 / 429 / 5xx / 超时 / 未配置）、mp 导入分类。
+- 如果本机 Maven 设置了自定义本地仓库或镜像，可传入：`.\mvnw.cmd -s <path\to\settings.xml> verify`。
+
+### 浏览器验收与 API 冒烟（`e2e/`）
+
+`e2e/` 用 playwright-core 驱动本机已安装的 Chrome / Edge（不下载浏览器），按 OCLR 的思路拆成三组场景：
+
+| 套件 | 内容 |
+| --- | --- |
+| `public` | 赛事大厅、个人赛/战队赛各分页、比赛详情、登录页、OBS 叠加、404、控制台登录拦截、明暗主题切换（桌面 + 移动 × 明 + 暗） |
+| `staff` | 桌面：接受邀请、申请入队并撤回、队长提交审核、主办审核通过、创建赛事、生命周期流转、授予裁判、添加赛段与图池槽位、个人报名与审核、非 Staff 被拒；移动：所有控制台页面只读巡检 |
+| `referee` | 开始比赛、录入 Ban/Pick、裁定掉线局、添加对局、结束比赛并校验晋级 |
+
+每一步都会检查 console error/warning、未捕获异常、失败请求、`/api` 返回 ≥ 400、横向溢出，以及页面是否渲染出 `undefined` / `NaN`。
+
+```powershell
+cd e2e
+npm install
+```
+
+先以 dev profile 启动后端（全新数据库），构建前端后用 `npx vite preview --port 4173` 提供产物，再运行：
+
+```powershell
+node accept.cjs http://127.0.0.1:4173 ./out
+```
+
+`staff` 与 `referee` 会修改演示数据，重复运行前请重建数据库。浏览器路径可用 `PW_EXECUTABLE` 指定。API 冒烟：`node api-smoke.mjs http://127.0.0.1:8080`（同样需要全新演示数据）。
+
+## 6. 部署（Caddy）
+
+[deploy/Caddyfile](deploy/Caddyfile) 把 `/api/*` 反代到后端，其余路径由 `frontend/dist` 提供并回退到 `index.html`：
+
+```powershell
+$env:SITE_ADDRESS = 'tourney.example.com'
+```
+
+```powershell
+caddy run --config deploy/Caddyfile
+```
+
+生产后端建议：`SERVER_ADDRESS=127.0.0.1`（只让 Caddy 访问）、`SA_TOKEN_COOKIE_SECURE=true`、`FRONTEND_BASE_URL` 与 `OSU_REDIRECT_URI` 使用正式 HTTPS 域名。
+
+### 切换 Redis 会话存储（多节点）
+
+默认 Sa-Token 会话保存在进程内存，适合单节点。多节点时在 `pom.xml` 加入 `cn.dev33:sa-token-redis-jackson` 与 `spring-boot-starter-data-redis`，并配置 `spring.data.redis.host/port/password`，Sa-Token 会自动改用 Redis，业务代码无需修改。OAuth `state` 存储同为单节点内存，多节点需一并迁移到共享存储（见 DESIGN.md §11）。
+
+## 7. 项目结构
 
 ```text
 src/main/java/com/tourneymanager/
-  TourneyManagerApplication.java
-  tournament/        # 赛事/选手模型、控制器、服务和 JDBC 数据访问
-  common/            # API 错误处理
-src/main/resources/
-  application.yml
-  schema.sql
-  static/            # HTML、CSS 和 JavaScript 管理页面
-src/test/java/       # MockMvc + H2 集成测试
-docs/superpowers/    # 本次重建的范围、计划与验证记录
+  auth/          Sa-Token 会话、osu! OAuth、赛事级 RBAC
+  user/          用户档案
+  tournament/    赛事、生命周期、Staff 角色
+  registration/  个人报名、参赛席位（entrant）、名单公示
+  team/          战队、邀请、入队申请
+  mappool/       赛段、图池、槽位
+  qualifier/     资格赛场次、成绩、mp 导入、Seeding
+  bracket/       对阵生成、比赛状态机、复核、B/P、OBS 快照
+  osu/           osu! API v2 客户端
+  dev/           dev profile 快捷登录与演示数据
+  common/        统一错误、分页、严格 JSON
+src/main/resources/db/migration/   Flyway 迁移
+src/test/java/                     集成与单元测试
+e2e/                               浏览器验收与 API 冒烟脚本
+frontend/                          Vue 3 前端
+deploy/Caddyfile                   反向代理
+docker-compose.yml                 MySQL 8
+docs/architecture/                 设计与接口文档
 ```
 
-## API
+## 8. 已知限制
 
-| 方法 | 路径 | 用途 |
-| --- | --- | --- |
-| GET | `/api/tournaments` | 赛事列表，按创建顺序倒序 |
-| POST | `/api/tournaments` | 创建赛事 |
-| GET | `/api/tournaments/{id}` | 赛事详情 |
-| GET | `/api/tournaments/{id}/participants` | 参赛名单 |
-| POST | `/api/tournaments/{id}/participants` | 添加选手 |
-| DELETE | `/api/tournaments/{id}/participants/{participantId}` | 移除选手 |
-
-POST 使用 `Content-Type: application/json`。创建赛事示例：
-
-```json
-{"name":"Winter Cup","ruleset":"OSU","startDate":"2026-12-01","description":"个人赛"}
-```
-
-模式可选 `OSU`、`TAIKO`、`CATCH`、`MANIA`；日期和简介可省略。添加选手示例：
-
-```json
-{"osuUserId":124493,"username":"Player One"}
-```
-
-创建返回 201，删除成功返回 204，输入错误返回 400，资源不存在返回 404，重复 ID 返回 409。业务错误使用 `{"message":"说明"}`。
+详见 [DESIGN.md §11](docs/architecture/DESIGN.md)：未实现乐观锁与审计事件表、改期申请与小组循环赛、选秀赛制（仅预留 `TEAM_DRAFT`）；OBS 为 5 秒轮询；真实 osu! OAuth / API 需配置凭据后联调。
 
 ## 旧项目备份
 
-本次重建前的源码、构建产物、配置、`.env` 和旧 SQLite 数据完整保存在 `.local-backups/before-rebuild-20261113/`。新项目不读取这份备份，也不自动迁移旧数据。
-
-`.local-backups/` 可能包含密钥，已加入 `.gitignore`；请不要上传或共享。`data/`、`target/` 和本地构建缓存 `.tools/` 同样不进入版本控制。
+MVP 重建前的旧项目备份位于主工作目录 `.local-backups/before-rebuild-20261113/`，可能包含密钥，已加入 `.gitignore`，请勿上传或共享。本项目不读取该备份，也不迁移旧 H2 / SQLite 数据。

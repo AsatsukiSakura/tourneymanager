@@ -1,7 +1,33 @@
 package com.tourneymanager.tournament;
 
-import java.time.LocalDate;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
-public record Tournament(long id, String name, Ruleset ruleset, LocalDate startDate,
-                         String description, long participantCount) {
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Data
+@NoArgsConstructor
+public class Tournament {
+    private Long id;
+    private String name;
+    private Ruleset ruleset;
+    private TournamentFormat format;
+    private TournamentStatus status;
+    private LocalDate startDate;
+    private String description;
+    private LocalDateTime registrationOpensAt;
+    private LocalDateTime registrationClosesAt;
+    private Integer minRank;
+    private Integer maxRank;
+    private BigDecimal minBws;
+    private BigDecimal maxBws;
+    private Integer teamMinSize;
+    private Integer teamMaxSize;
+    private SeedingMethod seedingMethod;
+    private BracketType bracketType;
+    private Long creatorUserId;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 }

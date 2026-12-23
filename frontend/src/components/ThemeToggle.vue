@@ -1,0 +1,33 @@
+<script setup>
+import { computed } from 'vue'
+import { useThemeStore } from '@/stores/theme'
+import TmIcon from './TmIcon.vue'
+
+const theme = useThemeStore()
+const label = computed(() => (theme.isDark ? '切换到浅色主题' : '切换到深色主题'))
+</script>
+
+<template>
+  <button type="button" class="theme-toggle" :aria-label="label" :title="label" @click="theme.toggle()">
+    <TmIcon :name="theme.isDark ? 'sun' : 'moon'" :size="18" />
+  </button>
+</template>
+
+<style scoped>
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+}
+
+.theme-toggle:hover {
+  border-color: var(--border-control);
+  background: var(--surface-2);
+}
+</style>

@@ -1,0 +1,14 @@
+{
+  "name": "tourney-manager-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Browser acceptance and API smoke checks for Tourney Manager",
+  "scripts": {
+    "accept": "node accept.cjs http://127.0.0.1:4173 ./out",
+    "accept:public": "node accept.cjs http://127.0.0.1:4173 ./out public",
+    "smoke": "node api-smoke.mjs http://127.0.0.1:8080"
+  },
+  "dependencies": {
+    "playwright-core": "^1.56.0"
+  }
+}

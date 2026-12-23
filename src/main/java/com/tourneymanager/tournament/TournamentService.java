@@ -1,52 +1,379 @@
 package com.tourneymanager.tournament;
 
+import com.tourneymanager.auth.AuthUser;
+import com.tourneymanager.auth.TournamentAuthService;
+import com.tourneymanager.common.ApiException;
+import com.tourneymanager.common.PageResponse;
+import com.tourneymanager.registration.EntrantMapper;
+import com.tourneymanager.registration.RegistrationMapper;
+import com.tourneymanager.team.TeamMapper;
+import com.tourneymanager.user.User;
+import com.tourneymanager.user.UserMapper;
+import com.tourneymanager.user.UserService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 @Service
+@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class TournamentService {
-    private final TournamentRepository repository;
+    private static final Map<String, String> SORTS = Map.of(
+            "createdAt", "created_at",
+            "startDate", "start_date",
+            "name", "name"
+    );
 
-    public TournamentService(TournamentRepository repository) {
-        this.repository = repository;
-    }
+    private final TournamentMapper tournamentMapper;
+    private final TournamentStaffRoleMapper staffRoleMapper;
+    private final UserMapper userMapper;
+    private final UserService userService;
+    private final RegistrationMapper registrationMapper;
+    private final TeamMapper teamMapper;
+    private final EntrantMapper entrantMapper;
+    private final TournamentAuthService auth;
+    private final com.tourneymanager.bracket.BracketMatchMapper bracketMatchMapper;
 
-    public List<Tournament> list() {
-        return repository.findAll();
-    }
-
-    public Tournament get(long id) {
-        return repository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "赛事不存在"));
-    }
-
-    @Transactional
-    public Tournament create(String name, Ruleset ruleset, LocalDate startDate, String description) {
-        long id = repository.create(name, ruleset, startDate, description);
-        return get(id);
-    }
-
-    public List<Participant> participants(long tournamentId) {
-        get(tournamentId);
-        return repository.findParticipants(tournamentId);
-    }
-
-    @Transactional
-    public Participant addParticipant(long tournamentId, long osuUserId, String username) {
-        get(tournamentId);
-        return repository.addParticipant(tournamentId, osuUserId, username);
-    }
-
-    @Transactional
-    public void removeParticipant(long tournamentId, long participantId) {
-        if (!repository.removeParticipant(tournamentId, participantId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本赛事中不存在该选手");
+    public PageResponse<TournamentSummary> list(int page, int size, TournamentStatus status, Ruleset ruleset,
+                                                TournamentFormat format, String q, boolean mine, String sort) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(50, Math.max(1, size));
+        AuthUser user = auth.currentUser().orElse(null);
+        boolean publicOnly;
+        Long mineUserId;
+        if (mine) {
+            AuthUser required = auth.requireAuthUser();
+            user = required;
+            publicOnly = false;
+            mineUserId = auth.isSuperAdmin(required) ? null : required.id();
+        } else {
+            publicOnly = true;
+            mineUserId = null;
         }
+        String orderBy = resolveSort(sort);
+        int offset = (safePage - 1) * safeSize;
+        String query = q == null ? null : q.trim();
+        String statusName = status == null ? null : status.name();
+        String rulesetName = ruleset == null ? null : ruleset.name();
+        String formatName = format == null ? null : format.name();
+        List<Tournament> rows = tournamentMapper.findPage(publicOnly, mineUserId, statusName, rulesetName,
+                formatName, query, orderBy, offset, safeSize);
+        long total = tournamentMapper.countPage(publicOnly, mineUserId, statusName, rulesetName, formatName, query);
+        List<TournamentSummary> items = rows.stream().map(this::toSummary).toList();
+        return PageResponse.of(items, safePage, safeSize, total);
+    }
+
+    public Tournament requireEntity(long id) {
+        return tournamentMapper.findById(id).orElseThrow(() -> ApiException.notFound("赛事不存在"));
+    }
+
+    public TournamentDetail getDetail(long id) {
+        Tournament tournament = requireEntity(id);
+        AuthUser user = auth.currentUser().orElse(null);
+        if (!auth.canViewTournament(tournament, user)) {
+            throw ApiException.notFound("赛事不存在");
+        }
+        return toDetail(tournament, user);
+    }
+
+    /** Internal lookup that also enforces draft visibility for a viewer. */
+    public Tournament requireVisible(long id) {
+        Tournament tournament = requireEntity(id);
+        AuthUser user = auth.currentUser().orElse(null);
+        if (!auth.canViewTournament(tournament, user)) {
+            throw ApiException.notFound("赛事不存在");
+        }
+        return tournament;
+    }
+
+    @Transactional
+    public TournamentDetail create(CreateCommand command) {
+        AuthUser current = auth.requireAuthUser();
+        User creator = userMapper.findById(current.id()).orElseThrow(() -> ApiException.unauthorized("请先登录"));
+        Tournament tournament = new Tournament();
+        applyConfig(tournament, command, true);
+        tournament.setStatus(TournamentStatus.DRAFT);
+        tournament.setCreatorUserId(creator.getId());
+        tournamentMapper.insert(tournament);
+
+        TournamentStaffRole host = new TournamentStaffRole();
+        host.setTournamentId(tournament.getId());
+        host.setUserId(creator.getId());
+        host.setRoleName(StaffRole.HOST);
+        host.setAssignedByUserId(creator.getId());
+        staffRoleMapper.insert(host);
+        return toDetail(requireEntity(tournament.getId()), current);
+    }
+
+    @Transactional
+    public TournamentDetail update(long id, CreateCommand command) {
+        Tournament existing = requireEntity(id);
+        auth.requirePermission(id, TournamentAuthService.PERM_MANAGE);
+        auth.requireNotArchived(existing);
+        Tournament candidate = new Tournament();
+        candidate.setId(existing.getId());
+        candidate.setCreatorUserId(existing.getCreatorUserId());
+        candidate.setStatus(existing.getStatus());
+        candidate.setCreatedAt(existing.getCreatedAt());
+        applyConfig(candidate, command, false);
+
+        if (candidate.getFormat() != existing.getFormat()) {
+            if (existing.getStatus() != TournamentStatus.DRAFT) {
+                throw ApiException.conflict("FORMAT_LOCKED", "赛事已开始，不能修改赛制类型");
+            }
+            if (registrationMapper.countByTournament(id) > 0 || teamMapper.countPage(id, null) > 0) {
+                throw ApiException.conflict("FORMAT_LOCKED", "已存在报名或队伍，不能修改赛制类型");
+            }
+        }
+        if (candidate.getRuleset() != existing.getRuleset() && existing.getStatus() != TournamentStatus.DRAFT) {
+            throw ApiException.conflict("RULESET_LOCKED", "赛事已开始，不能修改游戏模式");
+        }
+        if (candidate.getBracketType() != existing.getBracketType()) {
+            // Bracket generation is checked in BracketService, but updating type after bracket exists must be blocked.
+            if (bracketMatchMapper.countByTournament(id) > 0) {
+                throw ApiException.conflict("BRACKET_LOCKED", "对阵已生成，不能修改淘汰赛类型");
+            }
+        }
+        tournamentMapper.update(candidate);
+        return toDetail(requireEntity(id), auth.currentUser().orElse(null));
+    }
+
+    @Transactional
+    public TournamentDetail transition(long id, TournamentStatus target) {
+        Tournament existing = requireEntity(id);
+        auth.requirePermission(id, TournamentAuthService.PERM_MANAGE);
+        if (target == null) {
+            throw ApiException.badRequest("INVALID_STATUS", "请选择目标状态");
+        }
+        if (!existing.getStatus().allowedNext().contains(target)) {
+            throw ApiException.conflict("INVALID_STATUS_TRANSITION",
+                    "赛事状态不能从 " + existing.getStatus() + " 变更为 " + target);
+        }
+        tournamentMapper.updateStatus(id, target.name());
+        return toDetail(requireEntity(id), auth.currentUser().orElse(null));
+    }
+
+    public List<StaffView> staff(long id) {
+        Tournament tournament = requireVisible(id);
+        return staffRoleMapper.findByTournamentId(tournament.getId()).stream()
+                .map(role -> {
+                    User user = userMapper.findById(role.getUserId()).orElse(null);
+                    return new StaffView(role.getId(), role.getRoleName(), user == null ? null : user.getOsuUserId(),
+                            user == null ? "(未知用户)" : user.getUsername(), role.getCreatedAt());
+                })
+                .sorted(Comparator.comparingInt((StaffView s) -> roleRank(s.role())))
+                .toList();
+    }
+
+    @Transactional
+    public StaffView addStaff(long id, long osuUserId, String username, StaffRole role) {
+        Tournament tournament = requireEntity(id);
+        AuthUser current = auth.requireAuthUser();
+        auth.requirePermission(id, TournamentAuthService.PERM_STAFF);
+        auth.requireNotArchived(tournament);
+        if (role == null) {
+            throw ApiException.badRequest("INVALID_ROLE", "请选择 Staff 角色");
+        }
+        if (role == StaffRole.HOST && !canManageHost(id, current)) {
+            throw ApiException.forbidden("FORBIDDEN", "只有 HOST 或超级管理员可以授予 HOST 角色");
+        }
+        User target = userService.ensureUser(osuUserId, username);
+        boolean duplicate = staffRoleMapper.findForUser(id, target.getId()).stream()
+                .anyMatch(r -> r.getRoleName() == role);
+        if (duplicate) {
+            throw ApiException.conflict("STAFF_ROLE_EXISTS", "该用户已拥有此角色");
+        }
+        TournamentStaffRole staffRole = new TournamentStaffRole();
+        staffRole.setTournamentId(id);
+        staffRole.setUserId(target.getId());
+        staffRole.setRoleName(role);
+        staffRole.setAssignedByUserId(current.id());
+        staffRoleMapper.insert(staffRole);
+        return findStaffView(id, staffRole.getId());
+    }
+
+    @Transactional
+    public void removeStaff(long id, long staffRoleId) {
+        Tournament tournament = requireEntity(id);
+        AuthUser current = auth.requireAuthUser();
+        auth.requirePermission(id, TournamentAuthService.PERM_STAFF);
+        auth.requireNotArchived(tournament);
+        TournamentStaffRole role = staffRoleMapper.findById(staffRoleId)
+                .filter(r -> r.getTournamentId() == id)
+                .orElseThrow(() -> ApiException.notFound("Staff 角色不存在"));
+        if (role.getRoleName() == StaffRole.HOST) {
+            if (!canManageHost(id, current)) {
+                throw ApiException.forbidden("FORBIDDEN", "只有 HOST 或超级管理员可以移除 HOST 角色");
+            }
+            if (staffRoleMapper.countByRole(id, StaffRole.HOST.name()) <= 1) {
+                throw ApiException.conflict("LAST_HOST", "不能移除赛事的最后一位 HOST");
+            }
+        }
+        staffRoleMapper.delete(staffRoleId, id);
+    }
+
+    public TournamentDetail toDetail(Tournament t, AuthUser user) {
+        User creator = t.getCreatorUserId() == null ? null : userMapper.findById(t.getCreatorUserId()).orElse(null);
+        long entrantCount = entrantMapper.countActive(t.getId());
+        long registrationCount = registrationMapper.countByTournament(t.getId());
+        long approvedTeamCount = teamMapper.countPage(t.getId(), "APPROVED");
+        Set<String> roles = auth.rolesFor(t.getId(), user);
+        Set<String> permissions = auth.permissionsFor(t.getId(), user);
+        CreatorView creatorView = creator == null ? null
+                : new CreatorView(creator.getOsuUserId(), creator.getUsername(), creator.getAvatarUrl());
+        return new TournamentDetail(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getStatus(),
+                t.getStartDate(), t.getDescription(), t.getRegistrationOpensAt(), t.getRegistrationClosesAt(),
+                t.getMinRank(), t.getMaxRank(), t.getMinBws(), t.getMaxBws(), t.getTeamMinSize(), t.getTeamMaxSize(),
+                t.getSeedingMethod(), t.getBracketType(), creatorView, entrantCount, registrationCount,
+                approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.getCreatedAt(), t.getUpdatedAt());
+    }
+
+    private TournamentSummary toSummary(Tournament t) {
+        User creator = t.getCreatorUserId() == null ? null : userMapper.findById(t.getCreatorUserId()).orElse(null);
+        return new TournamentSummary(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getStatus(),
+                t.getStartDate(), t.getDescription(), creator == null ? null : creator.getUsername(),
+                entrantMapper.countActive(t.getId()), registrationMapper.countByTournament(t.getId()),
+                teamMapper.countPage(t.getId(), "APPROVED"), t.getCreatedAt());
+    }
+
+    private StaffView findStaffView(long tournamentId, long staffRoleId) {
+        return staff(tournamentId).stream().filter(s -> s.id() == staffRoleId).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Staff 角色不存在"));
+    }
+
+    private boolean canManageHost(long tournamentId, AuthUser current) {
+        if (auth.isSuperAdmin(current)) {
+            return true;
+        }
+        return auth.staffRoles(tournamentId, current.id()).contains(StaffRole.HOST);
+    }
+
+    private static int roleRank(StaffRole role) {
+        return switch (role) {
+            case HOST -> 0;
+            case ADMIN -> 1;
+            case MAPPOOLER -> 2;
+            case REFEREE -> 3;
+            case STREAMER -> 4;
+            case COMMENTATOR -> 5;
+        };
+    }
+
+
+
+    private void applyConfig(Tournament t, CreateCommand command, boolean creating) {
+        String name = normalize(command.name());
+        if (name == null || name.isEmpty()) {
+            throw ApiException.badRequest("INVALID_NAME", "请填写赛事名称");
+        }
+        if (name.length() > 120) {
+            throw ApiException.badRequest("INVALID_NAME", "赛事名称不能超过 120 个字符");
+        }
+        TournamentFormat format = command.format() == null ? TournamentFormat.SOLO_1V1 : command.format();
+        if (!format.supported()) {
+            throw ApiException.badRequest("UNSUPPORTED_FORMAT", "当前版本仅支持 SOLO_1V1 与 TEAM_PREMADE，TEAM_DRAFT 为预留扩展");
+        }
+        if (command.ruleset() == null) {
+            throw ApiException.badRequest("INVALID_RULESET", "请选择游戏模式");
+        }
+        String description = command.description() == null ? "" : normalize(command.description());
+        if (description.length() > 2000) {
+            throw ApiException.badRequest("INVALID_DESCRIPTION", "赛事简介不能超过 2000 个字符");
+        }
+        validateRanges(command.minRank(), command.maxRank(), command.minBws(), command.maxBws());
+        Integer teamMin = null;
+        Integer teamMax = null;
+        if (format == TournamentFormat.TEAM_PREMADE) {
+            teamMin = command.teamMinSize() == null ? 2 : command.teamMinSize();
+            teamMax = command.teamMaxSize() == null ? 4 : command.teamMaxSize();
+            if (teamMin < 2 || teamMax < 2 || teamMin > teamMax || teamMax > 16) {
+                throw ApiException.badRequest("INVALID_TEAM_SIZE", "队伍人数需满足 2 ≤ 下限 ≤ 上限 ≤ 16");
+            }
+        }
+        if (command.registrationOpensAt() != null && command.registrationClosesAt() != null
+                && !command.registrationOpensAt().isBefore(command.registrationClosesAt())) {
+            throw ApiException.badRequest("INVALID_REGISTRATION_WINDOW", "报名开始时间必须早于报名截止时间");
+        }
+        t.setName(name);
+        t.setRuleset(command.ruleset());
+        t.setFormat(format);
+        t.setStartDate(command.startDate());
+        t.setDescription(description);
+        t.setRegistrationOpensAt(command.registrationOpensAt());
+        t.setRegistrationClosesAt(command.registrationClosesAt());
+        t.setMinRank(command.minRank());
+        t.setMaxRank(command.maxRank());
+        t.setMinBws(command.minBws());
+        t.setMaxBws(command.maxBws());
+        t.setTeamMinSize(teamMin);
+        t.setTeamMaxSize(teamMax);
+        t.setSeedingMethod(command.seedingMethod() == null ? SeedingMethod.Z_SCORE : command.seedingMethod());
+        t.setBracketType(command.bracketType() == null ? com.tourneymanager.tournament.BracketType.SINGLE_ELIMINATION : command.bracketType());
+    }
+
+    private static void validateRanges(Integer minRank, Integer maxRank, BigDecimal minBws, BigDecimal maxBws) {
+        if ((minRank != null && minRank <= 0) || (maxRank != null && maxRank <= 0)) {
+            throw ApiException.badRequest("INVALID_RANK_RANGE", "Rank 区间必须为正整数");
+        }
+        if (minRank != null && maxRank != null && minRank > maxRank) {
+            throw ApiException.badRequest("INVALID_RANK_RANGE", "Rank 区间下限不能大于上限");
+        }
+        if ((minBws != null && minBws.signum() < 0) || (maxBws != null && maxBws.signum() < 0)) {
+            throw ApiException.badRequest("INVALID_BWS_RANGE", "BWS 区间不能为负数");
+        }
+        if (minBws != null && maxBws != null && minBws.compareTo(maxBws) > 0) {
+            throw ApiException.badRequest("INVALID_BWS_RANGE", "BWS 区间下限不能大于上限");
+        }
+    }
+
+    private static String resolveSort(String sort) {
+        String raw = sort == null || sort.isBlank() ? "createdAt,desc" : sort.trim();
+        String[] parts = raw.split(",");
+        String field = SORTS.getOrDefault(parts[0].trim(), "created_at");
+        String dir = parts.length > 1 && parts[1].trim().equalsIgnoreCase("asc") ? "ASC" : "DESC";
+        return field + " " + dir + ", id DESC";
+    }
+
+    private static String normalize(String value) {
+        return value == null ? null : value.replaceAll("(?U)^\\s+|\\s+$", "");
+    }
+
+    public record CreateCommand(String name, Ruleset ruleset, TournamentFormat format, LocalDate startDate,
+                                String description, LocalDateTime registrationOpensAt, LocalDateTime registrationClosesAt,
+                                Integer minRank, Integer maxRank, BigDecimal minBws, BigDecimal maxBws,
+                                Integer teamMinSize, Integer teamMaxSize, SeedingMethod seedingMethod,
+                                BracketType bracketType) {
+    }
+
+    public record CreatorView(long osuUserId, String username, String avatarUrl) {
+    }
+
+    public record TournamentSummary(long id, String name, Ruleset ruleset, TournamentFormat format,
+                                    TournamentStatus status, LocalDate startDate, String description,
+                                    String creatorName, long entrantCount, long registrationCount,
+                                    long approvedTeamCount, LocalDateTime createdAt) {
+    }
+
+    public record TournamentDetail(long id, String name, Ruleset ruleset, TournamentFormat format,
+                                   TournamentStatus status, LocalDate startDate, String description,
+                                   LocalDateTime registrationOpensAt, LocalDateTime registrationClosesAt,
+                                   Integer minRank, Integer maxRank, BigDecimal minBws, BigDecimal maxBws,
+                                   Integer teamMinSize, Integer teamMaxSize, SeedingMethod seedingMethod,
+                                   BracketType bracketType, CreatorView creator, long entrantCount,
+                                   long registrationCount, long approvedTeamCount, List<String> myRoles,
+                                   List<String> myPermissions, LocalDateTime createdAt, LocalDateTime updatedAt) {
+    }
+
+    public record StaffView(long id, StaffRole role, Long osuUserId, String username, LocalDateTime createdAt) {
     }
 }

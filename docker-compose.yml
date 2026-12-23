@@ -1,0 +1,31 @@
+# Local/production MySQL 8 for Tourney Manager.
+#   docker compose up -d mysql
+# Defaults match application.yml (database tourney_manager, user tourney).
+# Change the passwords via environment variables or a .env file before any real deployment.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: tourney-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-tourney_manager}
+      MYSQL_USER: ${DB_USERNAME:-tourney}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-Tourney@2026}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - tourney-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tourney-mysql-data:

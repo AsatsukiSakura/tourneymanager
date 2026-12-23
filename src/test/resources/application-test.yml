@@ -1,0 +1,28 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:tourneymanager;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+mybatis:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+tourney:
+  dev:
+    seed-demo: false
+  frontend-base-url: http://127.0.0.1:5173
+  osu:
+    client-id: ""
+    client-secret: ""
+    authorize-url: https://osu.ppy.sh/oauth/authorize
+    token-url: https://osu.ppy.sh/oauth/token
+    api-base-url: https://osu.ppy.sh/api/v2
+    timeout: 2s
+    cache-ttl: 1s
+    min-interval-ms: 0
+    max-retries: 1

@@ -1,0 +1,311 @@
+/* ==========================================================================
+   INK & FLOODLIGHT — design tokens
+   "A printed matchday programme by day, a broadcast control room by night."
+   Primitives + semantic light (:root) / dark ([data-theme='dark'] & html.dark).
+   System font stacks only — no external CDN assets.
+   ========================================================================== */
+
+:root {
+  /* Primitives */
+  --cobalt-50: #EEF2FF;
+  --cobalt-100: #DCE4FF;
+  --cobalt-200: #BAC9FF;
+  --cobalt-300: #8FA6FF;
+  --cobalt-400: #6E86FF;
+  --cobalt-500: #3F5FF5;
+  --cobalt-600: #2947E0;
+  --cobalt-700: #1F37B8;
+  --cobalt-800: #192D97;
+  --cobalt-900: #17266E;
+
+  --volt-100: #F2FBD3;
+  --volt-200: #E6F9A8;
+  --volt-300: #D6F65A;
+  --volt-400: #C9F24E;
+  --volt-500: #B5E22A;
+  --volt-700: #7C9C10;
+  --volt-900: #334600;
+
+  --paper-0: #FFFFFF;
+  --paper-50: #FBF9F4;
+  --paper-100: #F4F1E8;
+  --paper-200: #EAE5D9;
+  --paper-300: #DCD5C4;
+  --paper-400: #C9C2AF;
+  --paper-500: #8D8575;
+  --paper-600: #7D7565;
+
+  --ink-50: #F3F1EA;
+  --ink-100: #DDE2E9;
+  --ink-200: #C2CAD5;
+  --ink-300: #9AA4B4;
+  --ink-400: #8D97A6;
+  --ink-500: #667182;
+  --ink-600: #4A5565;
+  --ink-700: #343D4B;
+  --ink-800: #252C38;
+  --ink-900: #171C25;
+  --ink-950: #12161D;
+  --ink-975: #0B0E13;
+
+  /* Typography (system stacks) */
+  --font-sans: 'Archivo', 'Archivo Expanded', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Chivo Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'Liberation Mono', monospace;
+
+  /* Geometry */
+  --radius-panel: 10px;
+  --radius-control: 6px;
+  --radius-stamp: 3px;
+  --chamfer: 8px;
+  --chamfer-lg: 12px;
+  --content-max: 1240px;
+  --wide-max: 1440px;
+  --header-h: 64px;
+  --h-control-sm: 32px;
+  --h-control-md: 40px;
+  --h-control-lg: 48px;
+
+  /* Motion */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Breakpoint hints for reference
+     --bp-sm: 480px; --bp-md: 768px; --bp-lg: 1024px; --bp-xl: 1280px; --bp-2xl: 1536px; */
+
+  /* Fixed overlay tokens (theme independent) */
+  --obs-plate: rgba(11, 14, 19, 0.94);
+  --obs-plate-solid: #0B0E13;
+  --obs-surface: #12161D;
+  --obs-text: #F3F1EA;
+  --obs-muted: #9AA4B4;
+  --obs-line: rgba(243, 241, 234, 0.14);
+  --obs-side-a: #C9F24E;
+  --obs-side-a-ink: #0B0E13;
+  --obs-side-b: #7B90FF;
+  --obs-side-b-ink: #0B0E13;
+  --obs-live: #D92636;
+  --obs-live-on: #FFFFFF;
+  --obs-live-dot: #FF6B78;
+
+  /* Shared mappool slot tickets (solid fill + fg, identical in both themes) */
+  --slot-nm: #3F4857;
+  --slot-nm-fg: #FFFFFF;
+  --slot-hd: #F0BE22;
+  --slot-hd-fg: #131820;
+  --slot-hr: #C42F36;
+  --slot-hr-fg: #FFFFFF;
+  --slot-dt: #3049C9;
+  --slot-dt-fg: #FFFFFF;
+  --slot-fm: #A63ABE;
+  --slot-fm-fg: #FFFFFF;
+  --slot-tb: #12161D;
+  --slot-tb-fg: #D6F65A;
+  --slot-tb-ring: #C9F24E;
+
+  /* Ruleset identity (dot / bar only — labels always use text tokens) */
+  --ruleset-osu: #E4557F;
+  --ruleset-taiko: #EE8A2B;
+  --ruleset-catch: #2E9E6B;
+  --ruleset-mania: #7B5CE6;
+  --ruleset-osu-soft: #FBE8EE;
+  --ruleset-taiko-soft: #FDF0E4;
+  --ruleset-catch-soft: #E5F5EE;
+  --ruleset-mania-soft: #EFEAFC;
+}
+
+/* --------------------------------------------------------------------------
+   LIGHT — "Programme"
+   -------------------------------------------------------------------------- */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #F4F1E8;
+  --surface: #FFFDF8;
+  --surface-2: #F9F6EE;
+  --surface-3: #EFEBDF;
+  --surface-inverse: #131820;
+  --scrim: rgba(11, 14, 19, 0.56);
+
+  --text: #131820;
+  --text-secondary: #444E5C;
+  --text-muted: #5F6977;
+  --text-disabled: #9AA1AC;
+  --text-inverse: #F3F1EA;
+  --text-on-accent: #FFFFFF;
+  --text-on-signal: #131820;
+
+  --border: #E3DDCD;
+  --border-strong: #C9C2AF;
+  --border-control: #7D7565;
+  --border-inverse: #2C3441;
+
+  --accent: #2947E0;
+  --accent-hover: #1F37B8;
+  --accent-active: #192D97;
+  --accent-subtle: #E9EDFF;
+  --accent-border: #BBC8FF;
+  --accent-text: #1F37B8;
+
+  --signal: #D6F65A;
+  --signal-strong: #C2EF2E;
+  --signal-soft: #F2FBD3;
+  --signal-text: #3D5800;
+  --focus: #3F5FF5;
+  --focus-offset: #FFFDF8;
+
+  --success: #0C7250;
+  --success-text: #095A40;
+  --success-bg: #E3F4EC;
+  --success-border: #B4E1CD;
+  --warning: #96620A;
+  --warning-text: #7A4F06;
+  --warning-bg: #FBF0D8;
+  --warning-border: #EBD49C;
+  --danger: #BE2536;
+  --danger-text: #9C1B2A;
+  --danger-bg: #FCEAEC;
+  --danger-border: #F1C2C8;
+  --live: #D92636;
+  --live-text: #C21F2E;
+  --live-bg: #FBE7E9;
+  --live-border: #F3C4C9;
+  --live-solid: #D92636;
+  --live-on-solid: #FFFFFF;
+
+  --shadow-xs: 0 1px 0 rgba(19, 24, 32, 0.05);
+  --shadow-sm: 0 1px 2px rgba(19, 24, 32, 0.06), 0 6px 18px rgba(19, 24, 32, 0.06);
+  --shadow-pop: 4px 4px 0 #131820;
+  --bracket-line: #8D8575;
+  --bracket-line-active: #2947E0;
+  --bracket-grid: #E8E2D5;
+  --bracket-bye: #9AA1AC;
+
+  --side-a: #C2EF2E;
+  --side-a-ink: #1A2400;
+  --side-a-text: #4A6400;
+  --side-b: #2947E0;
+  --side-b-ink: #FFFFFF;
+  --side-b-text: #1F37B8;
+
+  --slot-nm-soft: #ECEEF2;
+  --slot-nm-soft-line: #D5DAE2;
+  --slot-hd-soft: #FBF3D9;
+  --slot-hd-soft-line: #EAD58F;
+  --slot-hr-soft: #FBEAEB;
+  --slot-hr-soft-line: #F0C4C6;
+  --slot-dt-soft: #E9EDFC;
+  --slot-dt-soft-line: #C3CCFA;
+  --slot-fm-soft: #F6EAF9;
+  --slot-fm-soft-line: #E2BFEF;
+  --slot-tb-soft: #ECEEF2;
+  --slot-tb-soft-line: #C9CFD8;
+
+  --cover-bg: #131820;
+  --cover-ink: #F3F1EA;
+  --cover-accent: #3F5FF5;
+  --cover-signal: #D6F65A;
+}
+
+/* --------------------------------------------------------------------------
+   DARK — "Control room"
+   -------------------------------------------------------------------------- */
+[data-theme='dark'],
+html.dark {
+  color-scheme: dark;
+
+  --bg: #0B0E13;
+  --surface: #12161D;
+  --surface-2: #171C25;
+  --surface-3: #1E2430;
+  --surface-inverse: #F3F1EA;
+  --scrim: rgba(3, 5, 8, 0.72);
+
+  --text: #F3F1EA;
+  --text-secondary: #BAC2CE;
+  --text-muted: #8D97A6;
+  --text-disabled: #5A6473;
+  --text-inverse: #131820;
+  --text-on-accent: #0B0E13;
+  --text-on-signal: #0B0E13;
+
+  --border: #252C38;
+  --border-strong: #3A4353;
+  --border-control: #667182;
+  --border-inverse: #C9CFD8;
+
+  --accent: #6E86FF;
+  --accent-hover: #8B9EFF;
+  --accent-active: #5A74F2;
+  --accent-subtle: #1A2247;
+  --accent-border: #34417F;
+  --accent-text: #A7B6FF;
+
+  --signal: #C9F24E;
+  --signal-strong: #C9F24E;
+  --signal-soft: #1C2610;
+  --signal-text: #C9F24E;
+  --focus: #8B9EFF;
+  --focus-offset: #0B0E13;
+
+  --success: #38D39A;
+  --success-text: #6BE4B7;
+  --success-bg: #0F2A22;
+  --success-border: #1D5645;
+  --warning: #F4BD4A;
+  --warning-text: #F8CC6E;
+  --warning-bg: #2E2410;
+  --warning-border: #5E4A1E;
+  --danger: #FF6B78;
+  --danger-text: #FF9BA5;
+  --danger-bg: #35171B;
+  --danger-border: #6B2C34;
+  --live: #FF5A66;
+  --live-text: #FF8A93;
+  --live-bg: #3A151A;
+  --live-border: #6E2A32;
+  --live-solid: #FF5A66;
+  --live-on-solid: #14181F;
+
+  --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 4px 4px 0 #C9F24E;
+  --bracket-line: #6B7688;
+  --bracket-line-active: #6E86FF;
+  --bracket-grid: #1E2430;
+  --bracket-bye: #5A6473;
+
+  --side-a: #C9F24E;
+  --side-a-ink: #0B0E13;
+  --side-a-text: #C9F24E;
+  --side-b: #7B90FF;
+  --side-b-ink: #0B0E13;
+  --side-b-text: #A7B6FF;
+
+  --slot-nm-soft: #1D222B;
+  --slot-nm-soft-line: #3A4353;
+  --slot-hd-soft: #2A2412;
+  --slot-hd-soft-line: #5B4C1B;
+  --slot-hr-soft: #30181B;
+  --slot-hr-soft-line: #63303A;
+  --slot-dt-soft: #171E3F;
+  --slot-dt-soft-line: #333F7A;
+  --slot-fm-soft: #2A172F;
+  --slot-fm-soft-line: #5A3066;
+  --slot-tb-soft: #1A1E26;
+  --slot-tb-soft-line: rgba(201, 242, 78, 0.45);
+
+  --ruleset-osu-soft: #2E1A24;
+  --ruleset-taiko-soft: #2E2218;
+  --ruleset-catch-soft: #15261F;
+  --ruleset-mania-soft: #211B36;
+
+  --cover-bg: #12161D;
+  --cover-ink: #F3F1EA;
+  --cover-accent: #6E86FF;
+  --cover-signal: #C9F24E;
+}

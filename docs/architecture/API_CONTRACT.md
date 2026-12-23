@@ -1,0 +1,467 @@
+# Tourney Manager API 契约（v1）
+
+基础前缀：`/api`。除特别说明外，请求与响应均为 `application/json; charset=UTF-8`。
+时间字段为 Asia/Shanghai（UTC+8）本地时间，格式 `YYYY-MM-DDTHH:mm:ss`；日期为 `YYYY-MM-DD`。
+
+## 1. 通用约定
+
+### 1.1 认证与会话
+
+- 登录态使用 Sa-Token，Cookie 名 `satoken`，`HttpOnly`、`SameSite=Lax`、`Path=/`。
+- 同时接受 `satoken` 请求头（便于脚本/测试）。
+- 匿名请求始终可以访问公开只读资源；写操作和未公开资源由后端鉴权，前端隐藏按钮不构成安全边界。
+- `GET /api/auth/me` 始终返回 200（未登录时 `authenticated:false`）。
+
+### 1.2 统一错误结构
+
+```json
+{
+  "timestamp": "2026-12-23T20:00:00Z",
+  "status": 409,
+  "code": "INVALID_STATUS_TRANSITION",
+  "message": "赛事状态不能从 DRAFT 变更为 BRACKET",
+  "path": "/api/tournaments/1/status",
+  "errors": [{"field": "name", "message": "请填写赛事名称"}]
+}
+```
+
+- `errors` 仅在参数校验失败时出现。
+- 常见状态码：`400` 校验/输入错误，`401` 未登录，`403` 无权限/未发布图池，`404` 资源不存在（草稿赛事对非 Staff 也按 404 处理），`409` 状态冲突/重复，`415` 媒体类型错误，`502`/`503` osu! 上游错误。
+
+### 1.3 分页结构
+
+```json
+{"items": [], "page": 1, "size": 12, "total": 0, "totalPages": 0}
+```
+
+`page` 从 1 开始；`size` 超出上限时会被截断。
+
+### 1.4 枚举
+
+- `Ruleset`: `OSU | TAIKO | CATCH | MANIA`
+- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT`（`TEAM_DRAFT` 为预留枚举，创建时返回 400）
+- `TournamentStatus`: `DRAFT | REGISTRATION | QUALIFIERS | BRACKET | COMPLETED | ARCHIVED`
+- `SeedingMethod`: `Z_SCORE | AVG_RANK | TOTAL_SCORE`
+- `BracketType`: `SINGLE_ELIMINATION | DOUBLE_ELIMINATION`
+- `StaffRole`: `HOST | ADMIN | MAPPOOLER | REFEREE | STREAMER | COMMENTATOR`
+- `RegistrationStatus`: `PENDING | APPROVED | WAITLISTED | REJECTED | WITHDRAWN`
+- `TeamStatus`: `DRAFT | PENDING | APPROVED | WAITLISTED | REJECTED | WITHDRAWN`
+- `TeamMemberStatus`: `ACTIVE | INVITED | REMOVED`；`TeamMemberRole`: `CAPTAIN | MEMBER`
+- `JoinRequestStatus`: `PENDING | APPROVED | REJECTED | CANCELLED`
+- `StageType`: `QUALIFIERS | RO256 | RO128 | RO64 | RO32 | RO16 | QF | SF | FINALS | GF`
+- `SlotCategory`: `NM | HD | HR | DT | FM | TB`
+- `QualifierSessionStatus`: `SCHEDULED | LIVE | COMPLETED | VOID`
+- `BracketSection`: `WINNERS | LOSERS | GRAND_FINAL | GRAND_FINAL_RESET`
+- `MatchStatus`: `SCHEDULED | LIVE | COMPLETED | FORFEIT`
+- `GameStatus`: `ACTIVE | WARMUP | REPLAYED | DISCONNECT_REVIEW | VOID`
+- `BanPickPhase`: `BAN | PICK`
+
+严格 Jackson 配置沿用并加强 MVP：未知字段、浮点转整数、数字/布尔强转字符串、**字符串强转数字/布尔**（如 `"1001"`）、数字枚举值都会返回 400。查询参数不受影响。
+
+## 2. 认证（Auth）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/auth/me` | 当前登录态 |
+| GET | `/api/auth/osu/login` | 302 跳转 osu! OAuth 授权页，并写入一次性 `osu_oauth_state` HttpOnly Cookie |
+| GET | `/api/auth/osu/callback?code=&state=` | 校验 state + Cookie + 一次性存储，换取 token、同步用户、`StpUtil.login`，302 至前端 `/auth/callback` |
+| POST | `/api/auth/logout` | 幂等注销并清理 Cookie |
+| GET | `/api/auth/dev/accounts` | 仅 `dev` profile：演示账号列表 |
+| POST | `/api/auth/dev/login` | 仅 `dev` profile：快速登录 `{osuUserId, username?}` |
+
+非 `dev` profile 下 `/api/auth/dev/*` 路由根本不存在（404）。匿名 `GET /api/auth/me` 不返回 `user` 字段。
+
+`GET /api/auth/me` 响应：
+
+```json
+{
+  "authenticated": true,
+  "user": {"id": 1, "osuUserId": 1001, "username": "DemoHost", "avatarUrl": null, "countryCode": null, "pp": null, "globalRank": null},
+  "superAdmin": false,
+  "staffRoles": [{"tournamentId": 1, "role": "HOST"}],
+  "devAuthEnabled": true,
+  "osuLoginConfigured": false
+}
+```
+
+- `devAuthEnabled` 仅当显式激活 `dev` profile 且 Dev 控制器存在时为 true；生产默认 false。
+- 未配置 `OSU_CLIENT_ID/SECRET` 时 `osuLoginConfigured=false`，`/api/auth/osu/login` 返回 503 `OSU_API_NOT_CONFIGURED`。
+- OAuth 回调 state 不匹配、过期、重复使用或缺少 Cookie 时返回 400 `INVALID_OAUTH_STATE`；上游错误会 302 至 `/auth/callback?status=error&code=...&message=...`。
+- 超管兜底：`OSU_ADMIN_IDS`，兼容旧 `OSU_STAFF_IDS`（逗号分隔 osu! 用户 ID）。
+
+`GET /api/auth/dev/accounts` 响应项：
+
+```json
+{"osuUserId": 1001, "username": "DemoHost", "staffRole": "HOST", "label": "赛事主办", "tournamentId": 1}
+```
+
+`POST /api/auth/dev/login` 请求 `{"osuUserId":1001,"username":"DemoHost"}`；响应 `{"authenticated":true,"user":{...}}` 并设置 `satoken` Cookie。
+
+## 3. 赛事与 Staff 角色
+
+### 3.1 赛事列表
+
+`GET /api/tournaments?page=1&size=12&status=&ruleset=&format=&q=&mine=false&sort=createdAt,desc`
+
+- 默认仅返回非 `DRAFT` 赛事；`mine=true` 需要登录，返回当前用户创建或担任 Staff 的赛事（超管返回全部，含草稿）。
+- 排序白名单：`createdAt|startDate|name`，方向 `asc|desc`；非法排序字段回退默认。
+- 响应 `PageResponse<TournamentSummary>`：
+
+```json
+{
+  "id": 1, "name": "Winter Star Cup", "ruleset": "OSU", "format": "SOLO_1V1", "status": "BRACKET",
+  "startDate": "2026-12-20", "description": "...", "creatorName": "DemoHost",
+  "entrantCount": 8, "registrationCount": 8, "approvedTeamCount": 0,
+  "createdAt": "2026-12-01T10:00:00"
+}
+```
+
+### 3.2 赛事详情 / 创建 / 更新
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}` | 公开（草稿仅创建者/Staff/超管） | 详情，含当前用户的 `myRoles` / `myPermissions` |
+| POST | `/api/tournaments` | 登录 | 创建，创建者自动成为 HOST，初始 `DRAFT`；201 |
+| PUT | `/api/tournaments/{id}` | HOST/ADMIN/超管 | 全量配置更新（不修改状态）；已归档返回 409 |
+| POST | `/api/tournaments/{id}/status` | HOST/ADMIN/超管 | 生命周期流转 `{status}`；非法边返回 409 |
+
+创建/更新请求体：
+
+```json
+{
+  "name": "Winter Star Cup",
+  "ruleset": "OSU",
+  "format": "SOLO_1V1",
+  "startDate": "2026-12-20",
+  "description": "welcome",
+  "registrationOpensAt": null,
+  "registrationClosesAt": null,
+  "minRank": 1, "maxRank": 100000,
+  "minBws": null, "maxBws": null,
+  "teamMinSize": null, "teamMaxSize": null,
+  "seedingMethod": "Z_SCORE",
+  "bracketType": "SINGLE_ELIMINATION"
+}
+```
+
+- `name` 1–120；`description` ≤2000；`ruleset` 必填；`format` 缺省 `SOLO_1V1`；`TEAM_PREMADE` 的 `teamMinSize` 缺省 2、`teamMaxSize` 缺省 4，范围 2–16 且下限≤上限。
+- `ruleset`/`format` 仅 `DRAFT` 阶段可改；对阵已生成后不可改 `bracketType`（409）。
+- 赛事详情响应在 Summary 基础上增加：`registrationOpensAt`、`registrationClosesAt`、`minRank/maxRank/minBws/maxBws`、`teamMinSize/teamMaxSize`、`seedingMethod`、`bracketType`、`creator:{osuUserId,username,avatarUrl}`、`myRoles:["HOST"|...|"PLAYER"|"SUPER_ADMIN"]`、`myPermissions:["manage","review","mappool","qualifier","bracket","match","staff","view","obs"]`、`updatedAt`。
+
+生命周期合法边：
+
+| 当前 | 可流转至 |
+| --- | --- |
+| DRAFT | REGISTRATION, ARCHIVED |
+| REGISTRATION | QUALIFIERS, ARCHIVED |
+| QUALIFIERS | BRACKET, ARCHIVED |
+| BRACKET | COMPLETED, ARCHIVED |
+| COMPLETED | ARCHIVED |
+| ARCHIVED | —（所有写操作 409 `TOURNAMENT_ARCHIVED`） |
+
+### 3.3 Staff
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/staff` | 公开（草稿需可见） | `[{id, role, osuUserId, username, createdAt}]` |
+| POST | `/api/tournaments/{id}/staff` | HOST/ADMIN/超管；授予 HOST 仅 HOST/超管 | `{osuUserId, username?, role}`；201 |
+| DELETE | `/api/tournaments/{id}/staff/{staffRoleId}` | 同上；移除 HOST 仅 HOST/超管 | 204；最后一位 HOST 不可移除（409 `LAST_HOST`） |
+
+## 4. 个人赛报名、审核与名单
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/tournaments/{id}/registrations` | 登录 | 提交/重新提交个人报名，201 |
+| GET | `/api/tournaments/{id}/registrations/me` | 登录 | `{registration: RegistrationView|null}`，始终 200 |
+| POST | `/api/tournaments/{id}/registrations/me/withdraw` | 登录 | 撤回自己的报名/退赛，返回更新后的报名 |
+| GET | `/api/tournaments/{id}/registrations?status=&page=&size=` | HOST/ADMIN/超管 | 审核列表，`PageResponse<RegistrationView>` |
+| POST | `/api/tournaments/{id}/registrations/{registrationId}/review` | HOST/ADMIN/超管 | `{status, note?}`；审核结果见状态表 |
+| GET | `/api/tournaments/{id}/roster` | 公开 | 公示名单（仅 ACTIVE entrant） |
+
+报名请求：
+
+```json
+{"rank": 1200, "badgeCount": 1, "note": "晚上有空"}
+```
+
+- 仅 `SOLO_1V1` 且赛事状态为 `REGISTRATION`，并需处于报名时间窗口。
+- `rank` 缺省取用户档案 `globalRank`；必须 >0。
+- `badgeCount` 0–20，缺省 0；BWS 计算：`round2(rank × 100 / (100 + 15 × badgeCount))`，数值越低越强。
+- 校验 `minRank ≤ rank ≤ maxRank`、`minBws ≤ bws ≤ maxBws`（配置了才校验），不满足返回 400 `RANK_OUT_OF_RANGE` / `BWS_OUT_OF_RANGE`。
+- 同赛事同 osu 用户仅一条记录；`PENDING/APPROVED/WAITLISTED` 重复提交返回 409；`REJECTED/WITHDRAWN` 可重新提交并重置为 `PENDING`。
+
+审核状态合法边：
+
+| 当前 | 可流转至 |
+| --- | --- |
+| PENDING | APPROVED, WAITLISTED, REJECTED, WITHDRAWN |
+| WAITLISTED | APPROVED, REJECTED, WITHDRAWN |
+| APPROVED | WITHDRAWN |
+| REJECTED / WITHDRAWN | —（选手可重新报名） |
+
+- 审核仅允许赛事处于 `REGISTRATION` 或 `QUALIFIERS`。
+- `APPROVED` 时创建/激活 `entrant`（kind=`PLAYER`）；其他结果使已激活 entrant 变为 `WITHDRAWN`。
+- `RegistrationView`: `{id, tournamentId, osuUserId, username, rank, badgeCount, bwsScore, status, playerNote, reviewNote, reviewedAt, entrantId, createdAt, updatedAt}`。
+
+`GET /api/tournaments/{id}/roster` 响应：
+
+```json
+{
+  "tournamentId": 1,
+  "format": "SOLO_1V1",
+  "entrants": [
+    {"entrantId": 1, "seed": 1, "kind": "PLAYER", "displayName": "AoiSora", "osuUserId": 2001, "rank": 1200, "bwsScore": 1200.00, "team": null}
+  ]
+}
+```
+
+战队赛的 `entrants[].team` 为 `{id,name,tag,description,members:[{osuUserId,username,rank,bwsScore,role}]}`。
+
+## 5. 自由组队战队赛（TEAM_PREMADE）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/teams?status=&all=false&recruiting=false&page=&size=` | 公开：默认 APPROVED，`recruiting=true` 为招募中的 DRAFT 队伍；`status`/`all` 需审核权限 | `PageResponse<TeamSummary>`；`recruiting` 与 `status`/`all` 同时使用返回 400 |
+| POST | `/api/tournaments/{id}/teams` | 登录 | 队长建队 `{name, tag?, description?, rank?, badgeCount?}`；201；初始 DRAFT |
+| GET | `/api/tournaments/{id}/teams/mine` | 登录 | 我的队伍、收到的邀请、我的入队申请 |
+| GET | `/api/teams/{teamId}` | 公开（APPROVED 与招募中的 DRAFT）；审核中/被拒/已退出的队伍仅成员与 Staff 可见，其他人 404 | 队伍详情 |
+| PATCH | `/api/teams/{teamId}` | 队长 | 修改名称/简称/简介（DRAFT/PENDING/WAITLISTED/REJECTED） |
+| POST | `/api/teams/{teamId}/submit` | 队长 | 提交审核（DRAFT/REJECTED → PENDING，校验人数上下限） |
+| POST | `/api/teams/{teamId}/withdraw` | 队长 | 退赛（REGISTRATION/QUALIFIERS），entrant 置 WITHDRAWN |
+| POST | `/api/teams/{teamId}/invite` | 队长 | 邀请 `{osuUserId, username?}`；201 成员记录（INVITED） |
+| POST | `/api/teams/{teamId}/invitations/{memberId}/accept` | 被邀请人 | 接受邀请并加入（校验上限与是否已在其他队伍） |
+| POST | `/api/teams/{teamId}/invitations/{memberId}/decline` | 被邀请人 | 拒绝邀请，204 |
+| POST | `/api/teams/{teamId}/leave` | 普通成员 | 离队，204；队长不可直接离队 |
+| DELETE | `/api/teams/{teamId}/members/{memberId}` | 队长 | 移除成员，204；不可移除队长 |
+| POST | `/api/teams/{teamId}/join-requests` | 登录 | 申请加入 `{message?}`；201 |
+| POST | `/api/teams/{teamId}/join-requests/{requestId}/cancel` | 申请人本人 | 撤回仍为 PENDING 的申请 → CANCELLED；之后可重新申请 |
+| GET | `/api/teams/{teamId}/join-requests` | 队长/成员/审核 Staff | 申请列表 |
+| POST | `/api/teams/{teamId}/join-requests/{requestId}/review` | 队长 | `{decision:"APPROVE"\|"REJECT"}`；返回 TeamView |
+| POST | `/api/teams/{teamId}/review` | HOST/ADMIN/超管 | `{status, note?}`；通过时校验人数并创建/激活 TEAM entrant |
+
+- 仅 `TEAM_PREMADE` 且赛事处于 `REGISTRATION` 可建队、邀请、接受、申请；审核允许 `REGISTRATION/QUALIFIERS`。
+- 队伍名称在赛事内忽略大小写唯一；`name` 1–80、`tag` ≤12、`description` ≤500。
+- 队长建队时自动成为 ACTIVE `CAPTAIN`；同一玩家在同一赛事只能属于一支 ACTIVE 队伍。
+- 成员变更仅在队伍状态为 `DRAFT/PENDING/WAITLISTED/REJECTED` 时允许；`APPROVED` 后锁定。同意入队/接受邀请时校验 `ACTIVE 成员数 < teamMaxSize`。
+- 队伍审核合法边：`PENDING → APPROVED|WAITLISTED|REJECTED|WITHDRAWN`；`WAITLISTED → APPROVED|REJECTED|WITHDRAWN`；`APPROVED → WITHDRAWN`。
+- `APPROVED` 时校验 `teamMinSize ≤ ACTIVE 成员数 ≤ teamMaxSize` 并创建/激活 TEAM entrant。
+- `TeamView`：`{id, tournamentId, name, tag, description, captainOsuUserId, captainUsername, status, reviewNote, members:[{id, osuUserId, username, rank, bwsScore, memberRole, status, captain}], joinRequests: [...]|null, myRole, myJoinRequestStatus, entrantId, createdAt, updatedAt}`。
+- 公开视图不包含 INVITED 成员、joinRequests 与审核备注（`reviewNote` 仅 Staff 与本队成员可见）；`TeamSummary` 为 `{id, tournamentId, name, tag, description, captainName, status, memberCount, createdAt}`。
+- `MyTeams`: `{team: TeamView|null, invitations:[{memberId, teamId, tournamentId, teamName, teamTag, inviterName, invitedAt}], joinRequests:[{requestId, teamId, teamName, status, message, createdAt}]}`。
+
+## 6. 赛段、图池与 osu! 谱面元数据
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/stages` | 公开 | `StageView[]`（见下） |
+| POST | `/api/tournaments/{id}/stages` | HOST/ADMIN/MAPPOOLER | `{name, type, sortOrder?}`；自动创建未发布空图池；201 |
+| PATCH | `/api/stages/{stageId}` | 同上 | `{name?, sortOrder?}` |
+| DELETE | `/api/stages/{stageId}` | 同上 | 204；被对阵或资格赛场次引用时 409 |
+| GET | `/api/stages/{stageId}/mappool` | 公开（仅已发布）；未发布仅 HOST/ADMIN/MAPPOOLER | 未发布且无权限返回 403 `MAPPOOL_UNPUBLISHED` |
+| GET | `/api/mappools/{mappoolId}` | HOST/ADMIN/MAPPOOLER | 编辑用，可读取未发布 |
+| PATCH | `/api/mappools/{mappoolId}` | HOST/ADMIN/MAPPOOLER | `{name, description}` |
+| POST | `/api/mappools/{mappoolId}/publish` / `unpublish` | 同上 | 发布/撤回发布，返回 MappoolView |
+| POST | `/api/mappools/{mappoolId}/slots` | 同上 | 新增槽位，201 |
+| PUT | `/api/mappool-slots/{slotId}` | 同上 | 全量更新槽位 |
+| DELETE | `/api/mappool-slots/{slotId}` | 同上 | 204；被成绩/对局引用时 409 |
+| GET | `/api/osu/beatmaps/{beatmapId}` | 登录 | 返回 osu! 谱面元数据（帮助编辑器预填） |
+
+`StageView`: `{id, tournamentId, name, type, sortOrder, mappool:{id,name,published,slotCount,publishedAt,updatedAt}|null}`。
+`MappoolView`: `{id, stageId, stageName, stageType, name, description, published, publishedAt, slots:SlotView[], updatedAt}`。
+`SlotView`: `{id, mappoolId, category, orderIndex, label, beatmapId, beatmapsetId, artist, title, version, mapper, starRating, mode, totalLength, bpm, customNote, updatedAt}`。
+
+槽位请求体（新增与 PUT 相同）：
+
+```json
+{
+  "category": "NM", "orderIndex": 1,
+  "beatmapId": 1234567, "beatmapsetId": 765432,
+  "artist": "Artist", "title": "Title", "version": "Insane", "mapper": "Mapper",
+  "starRating": 5.42, "mode": "osu", "totalLength": 125, "bpm": 180.00,
+  "customNote": "pool note"
+}
+```
+
+- `category`：`NM/HD/HR/DT/FM/TB`；`orderIndex` 1–99；`label` 由服务端生成：`NM1`/`HR2`/`TB`；同图池 `(category, orderIndex)` 唯一；TB 每池最多 1 个。
+- 若 `artist/title/version` 任一缺失，服务端通过 `OsuApiClient` 按 `beatmapId` 拉取元数据；拉取失败返回 502/503 并提示可手工填写。手填三者齐全时不触发外部请求。
+- 谱面元数据也可由 `GET /api/osu/beatmaps/{id}` 预先拉取：
+
+```json
+{"id":123,"beatmapsetId":456,"artist":"A","title":"T","version":"Hard","mapper":"M","starRating":5.42,"mode":"osu","totalLength":125,"bpm":180.00,"coverUrl":"https://..."}
+```
+
+## 7. 资格赛与 Seeding
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/qualifier-sessions` | 公开（非草稿） | 场次列表 `SessionView[]` |
+| POST | `/api/tournaments/{id}/qualifier-sessions` | HOST/ADMIN/REFEREE | `{stageId, name, mpLink?, playedAt?}`；stage 必须为 `QUALIFIERS`；201 |
+| PATCH | `/api/qualifier-sessions/{sessionId}` | 同上 | `{name?, mpLink?, playedAt?, status?}`；状态合法边见下 |
+| GET | `/api/qualifier-sessions/{sessionId}/detail` | 同上 | 场次 + 当前成绩 + 可用 entrants/slots |
+| PUT | `/api/qualifier-sessions/{sessionId}/scores/{entrantId}/{slotId}` | 同上 | `{score, accuracy?, maxCombo?, mods?}`，upsert，200 |
+| DELETE | `/api/qualifier-sessions/{sessionId}/scores/{entrantId}/{slotId}` | 同上 | 204 |
+| POST | `/api/qualifier-sessions/{sessionId}/import` | 同上 | `{mpLink}`；导入 osu! 多人房间记录 |
+| POST | `/api/tournaments/{id}/seeding/generate` | 同上（HOST/ADMIN/REFEREE） | 可选 body `{stageId?, method?}`；需赛事处于 `QUALIFIERS`；写入 entrant.seed |
+| GET | `/api/tournaments/{id}/seeding?stageId=&method=` | 公开（非草稿） | 实时计算榜单（不写库），默认使用赛事配置方法 |
+
+`SessionView`: `{id, tournamentId, stageId, stageName, name, mpLink, mpMatchId, status, playedAt, createdByUsername, createdAt, updatedAt, scoreCount}`。
+`SessionDetail`: `{session: SessionView, slots: SlotView[], entrants: [{entrantId, displayName, kind, osuUserId}], scores: ScoreView[]}`。
+`ScoreView`: `{id, sessionId, entrantId, entrantName, slotId, slotLabel, score, accuracy, maxCombo, mods, gameIndex, source, updatedAt}`。
+
+- 场次状态：`SCHEDULED → LIVE → COMPLETED`；任意非 `VOID` 可转 `VOID`。
+- `mpLink` 支持 `https://osu.ppy.sh/community/matches/{id}`、`https://osu.ppy.sh/mp/{id}` 或纯数字 ID，服务端统一规范化为 `community/matches` 形式；其他域名或格式返回 400 `INVALID_MP_LINK`。导入时按 `beatmap_id` 匹配当前赛段图池槽位，按 `osu_user_id` 匹配 entrant（战队为成员分数求和）；不在图池的局忽略（暖场），同一槽位重复局以最后一局覆盖（`overwritten` 计数）；未匹配玩家计入 `unmatchedOsuUserIds`。
+- 未配置 osu! Client 凭据时导入返回 503 `OSU_API_NOT_CONFIGURED`；上游错误 502/503。手工录入始终可用。
+
+`ImportSummary`:
+
+```json
+{"sessionId": 1, "mpLink": "https://osu.ppy.sh/community/matches/123", "matchId": 123, "gamesFetched": 15,
+ "imported": 12, "overwritten": 2, "ignoredWarmup": 1, "ignoredUnmatched": 0, "unmatchedOsuUserIds": []}
+```
+
+### Seeding 计算规则
+
+- 计入槽位：资格赛赛段图池中除 `TB` 外的全部槽位；若无非 TB 槽位则计入全部槽位。无槽位或无可计算成绩时榜单为空。
+- 对每个 ACTIVE entrant 取每个槽位在所有非 `VOID` 场次中的最高分；没有成绩的槽位视为 0 参与排名，但完全没有成绩的 entrant 不进入榜单。
+- `AVG_RANK`：每个槽位按分数降序做并列排名（1,2,2,4…），取平均排名升序；同分时总分高者优先，其次名称、entrantId。
+- `Z_SCORE`：每个槽位以所有参与 entrant（缺失为 0）计算均值与总体标准差 `z=(score-mean)/std`（std=0 时 z=0），取平均 z 降序；同分时总分高者优先，其次名称、entrantId。
+- `TOTAL_SCORE`：各槽位最高分求和降序；同分按名称、entrantId。
+- `POST generate` 先清空该赛事 entrants 的 seed，再按榜单顺序写入 `seed=1..N`；`generated` 为本次是否写入。
+
+`SeedingResponse`: `{tournamentId, stageId, method, generated, slots:[{id,label,category,orderIndex}], standings:[{seed, entrantId, displayName, kind, osuUserId, teamId, totalScore, averageRank, averageZ, mapsPlayed, scores:{"12": 123456}}]}`（`scores` 键为 slotId 的字符串形式）。
+
+## 8. 对阵、裁判复核与 OBS
+
+### 8.1 对阵
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/tournaments/{id}/bracket/generate` | HOST/ADMIN/超管 | 可选 body `{bracketType?, force?, bestOf?}`；要求状态 `BRACKET` 且 ≥2 个 ACTIVE entrants；自动创建所需赛段与空图池；返回 BracketResponse |
+| GET | `/api/tournaments/{id}/bracket` | 公开（非草稿） | BracketResponse |
+| GET | `/api/tournaments/{id}/matches?status=&section=` | 公开（非草稿） | `MatchSummary[]` |
+| GET | `/api/matches/{matchId}` | 公开（非草稿） | MatchDetail |
+
+- 生成时取 ACTIVE entrants：有 seed 按 seed 升序，无 seed 按 id 升序，依次分配种子 1..N；对阵规模为不小于 N 的最小 2 的幂（双败至少 4）；轮空（BYE）自动晋级/落位，生成时即可自动完成轮空场次。最大 256。
+- `force=true` 仅当现有对阵没有任何 `LIVE/COMPLETED/FORFEIT` 场次时允许清空重建。
+- 单败：种子折叠顺序（如 8 人 `[1,8,4,5,2,7,3,6]`），胜者晋级。
+- 双败：胜者组（WB）、败者组（LB）、总决赛（GF）。WB 首轮负者进入 LB 第 1 轮；WB 后续轮负者进入 LB 对应偶数轮；LB 内部胜者按标准路径推进；LB 决赛胜者进入 GF 第二席，WB 冠军进入 GF 第一席。若 GF 第一场由败者组冠军（entrant2）获胜，自动创建 `GRAND_FINAL_RESET` 重置赛；重置赛胜者为冠军。单场 BO 由 `bestOf` 决定（奇数，1–15，默认 5）。
+- 自动创建赛段类型映射：按实际轮数使用 `FINALS/SF/QF/RO16/RO32/RO64/RO128/RO256`，双败另建 `GF` 赛段；LB 各轮复用对应 WB 赛段的图池。
+- `BracketResponse`:
+```json
+{
+  "tournamentId": 1, "bracketType": "DOUBLE_ELIMINATION",
+  "stages": [{"id": 2, "name": "Quarterfinals", "type": "QF", "sortOrder": 1, "mappoolPublished": true}],
+  "entrants": [{"entrantId": 1, "displayName": "AoiSora", "seed": 1, "kind": "PLAYER", "osuUserId": 2001, "teamId": null}],
+  "rounds": [{"section": "WINNERS", "roundNumber": 1, "roundName": "Winners Round 1", "stageId": 2, "matches": [MatchSummary]}],
+  "championEntrantId": null, "totalMatches": 14, "completedMatches": 0
+}
+```
+- `MatchSummary`: `{id, stageId, stageName, section, roundNumber, roundName, matchNumber, bestOf, entrant1: EntrantInfo|null, entrant2: EntrantInfo|null, entrant1Score, entrant2Score, winnerEntrantId, status, scheduledAt, mpLink, slot1Bye, slot2Bye, nextMatchId, nextMatchSlot, loserNextMatchId, loserNextMatchSlot, gamesCount, pendingReviewCount, notes}`。
+- `EntrantInfo`: `{entrantId, displayName, seed, kind, osuUserId, teamId}`。
+- 冠军判定：存在重置赛时取重置赛胜者；否则 GF 胜者；单败取决赛胜者；未结束则为 null。
+
+### 8.2 单场比赛与状态机
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| PATCH | `/api/matches/{matchId}` | HOST/ADMIN/REFEREE | `{scheduledAt?, bestOf?, mpLink?, notes?}`；终态不可改；bestOf 仅 SCHEDULED 可改（否则 409 `BEST_OF_LOCKED`） |
+| POST | `/api/matches/{matchId}/start` | 同上 | `SCHEDULED → LIVE`，要求双方 entrant 均已确定 |
+| POST | `/api/matches/{matchId}/import` | 同上 | 仅在 `LIVE` 下导入 mp link，追加/覆盖对局并重新计分 |
+| POST | `/api/matches/{matchId}/games` | 同上 | 手工添加一局（仅在 `LIVE`） |
+| PATCH | `/api/matches/{matchId}/games/{gameId}/review` | 同上 | 人工复核/裁定某一局 |
+| POST | `/api/matches/{matchId}/finalize` | 同上 | `LIVE → COMPLETED`，校验赛点且无待复核局，晋级/落位 |
+| POST | `/api/matches/{matchId}/forfeit` | 同上 | `SCHEDULED/LIVE → FORFEIT`，`{winnerEntrantId, reason?}`，晋级/落位 |
+| POST | `/api/matches/{matchId}/banpicks` | 同上 | `{phase, entrantId, slotId, actionOrder?}`；201 |
+| DELETE | `/api/matches/{matchId}/banpicks/{banpickId}` | 同上 | 204 |
+
+- 合法状态边：`SCHEDULED → LIVE | FORFEIT`；`LIVE → COMPLETED | FORFEIT`；`COMPLETED/FORFEIT` 终态。归档赛事禁止所有写操作。
+- `MatchDetail`: `{id, tournamentId, stageId, stageName, section, roundNumber, roundName, matchNumber, bestOf, status, entrant1, entrant2, entrant1Score, entrant2Score, winnerEntrantId, scheduledAt, startedAt, completedAt, mpLink, notes, slot1Bye, slot2Bye, nextMatchId, nextMatchSlot, loserNextMatchId, loserNextMatchSlot, pendingReviewCount, games: GameView[], banPicks: BanPickView[], mappool: {id,name,published,slots:SlotView[]}|null}`。`mappool` 在图池已发布、或请求者有 `match`/`mappool` 权限时返回。
+- `GameView`: `{id, gameIndex, slotId, slotLabel, beatmapId, beatmapTitle, mods, entrant1Score, entrant2Score, winnerEntrantId, status, reviewNote, mpGameId}`；`reviewNote` 仅 Staff 返回；未发布图池不返回 `mappool`，此时 `slotLabel` 为 null。
+- `BanPickView`: `{id, phase, actionOrder, entrantId, slotId, slot: SlotView|null}`。
+
+`POST /api/matches/{matchId}/import` 请求 `{mpLink}`，响应 `ImportSummary`：
+
+```json
+{"matchId": 7, "mpLink": "https://osu.ppy.sh/community/matches/9001", "mpMatchId": 9001, "gamesFetched": 5,
+ "imported": 5, "skippedExisting": 0, "warmup": 1, "replayed": 1, "disconnectReview": 1,
+ "unmatchedOsuUserIds": [555], "entrant1Score": 1, "entrant2Score": 1}
+```
+
+重复导入同一 mp link 时，已存在的 osu! game id 计入 `skippedExisting`，不会重复写入。
+
+导入分类规则：
+
+1. 若 `beatmap_id` 不属于当前赛段图池，记为 `WARMUP`（忽略）。
+2. 按 `osu_user_id` 归属双方 entrant（战队累加 ACTIVE 成员得分）；没有任何匹配玩家的局记为 `WARMUP`。
+3. 同一槽位再次出现时，先前 `ACTIVE`/`DISCONNECT_REVIEW` 的局自动改为 `REPLAYED`（重开覆盖），新局生效。
+4. 存在 `pass=false` 的参战分数、或一方有分另一方全 0 的局记为 `DISCONNECT_REVIEW`，等待裁判裁定；平分局为 `ACTIVE` 但 `winnerEntrantId=null`，同样需裁定。
+5. 系列比分只统计 `status=ACTIVE` 且胜者已确定的局。
+
+人工复核请求：
+
+```json
+{"status": "ACTIVE", "entrant1Score": 980000, "entrant2Score": 950000, "winnerEntrantId": null, "reviewNote": "掉线裁定：保留成绩"}
+```
+
+- 可修改 `status`、双方分数、`winnerEntrantId`、`reviewNote`（≤500）。
+- 将局设为 `ACTIVE` 时：显式 `winnerEntrantId` 优先；否则按分数比较；分数相同且无显式胜者返回 400。
+- 非 `ACTIVE` 状态会清空胜者（除非显式指定无效）；`DISCONNECT_REVIEW` 必须在 finalize 前处理。
+- 掉线裁定典型用法：保留原分并指定胜者/改分（`ACTIVE`）；或改为 `VOID` 忽略该局；或 `REPLAYED` 标记被重开覆盖。
+
+手工添加一局：
+
+```json
+{"slotId": 5, "beatmapId": null, "beatmapTitle": null, "mods": "HD", "entrant1Score": 1000000, "entrant2Score": 900000, "winnerEntrantId": null}
+```
+
+- 提供 `slotId` 时使用槽位的 beatmap 信息并校验属于当前赛段图池；否则必须提供 `beatmapId`。
+- `status` 缺省 `ACTIVE`；平局需显式 `winnerEntrantId`。
+
+`forfeit` 请求：`{"winnerEntrantId": 1, "reason": "对手未到场"}`；`winnerEntrantId` 必须为参赛双方之一。弃权后仍执行晋级/败者组落位；若为 GF 第一场且 entrant2 获胜，同样触发重置赛。
+
+`finalize`：仅 `LIVE`；待复核局数必须为 0；获胜局数达到 `bestOf/2 + 1` 方可结束（否则 409 `MATCH_NOT_DECIDED`）；结束后写入比分、胜者、`completedAt`，并执行晋级/落位/轮空自动晋级/GF 重置赛逻辑。
+
+### 8.3 OBS 公开视图
+
+`GET /api/obs/tournaments/{id}?matchId=`
+
+- 公开只读；DRAFT 赛事 404。未指定 `matchId` 时按以下顺序选择：`LIVE` → 最早 `SCHEDULED` → 最近 `COMPLETED/FORFEIT`；无对阵时 `match=null`。
+- 仅返回公开字段；未发布图池不返回；不包含 reviewNote 等内部信息。
+- 响应：
+
+```json
+{
+  "tournament": {"id": 1, "name": "Winter Star Cup", "ruleset": "OSU", "format": "SOLO_1V1", "status": "BRACKET"},
+  "match": { "...MatchDetail 公共视图（无复核备注；图池未发布时 mappool 为 null）..." },
+  "mappool": {"id": 3, "name": "Quarterfinals Mappool", "published": true, "slots": [SlotView]},
+  "stageName": "Quarterfinals",
+  "generatedAt": "2026-12-23T20:00:00"
+}
+```
+
+`matchId` 不属于该赛事时返回 404。
+
+## 9. RBAC 权限矩阵
+
+| 能力 | 公开 | PLAYER | MAPPOOLER | REFEREE | STREAMER / COMMENTATOR | HOST / ADMIN | 超管 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 浏览公开赛事/已发布图池/名单/对阵/榜单/OBS | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 查看未发布图池（GET mappool / mappools） | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ |
+| 赛段/图池/槽位管理、发布、谱面拉取辅助 | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ |
+| 个人报名/退赛、建队/邀请/申请 | ❌ | ✅（登录用户） | — | — | — | — | — |
+| 审核报名与队伍 | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| 资格赛场次/成绩/mp 导入/生成种子 | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ |
+| 生成/重建对阵 | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| 比赛开始/导入/复核/结束/弃权/B-P | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ |
+| 生命周期流转、编辑赛事 | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Staff 角色管理 | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| 授予/移除 HOST | ❌ | ❌ | ❌ | ❌ | ❌ | 仅 HOST | ✅ |
+
+- `HOST/ADMIN` 拥有该赛事全部权限；仅 `HOST` 或超管可授予/移除 `HOST`，且最后一位 HOST 不可移除。
+- 超管由 `OSU_ADMIN_IDS` / `OSU_STAFF_IDS` 配置，拥有全部赛事的全部权限；创建赛事时创建者自动成为 HOST。
+- `PLAYER` 为派生角色：存在 APPROVED 个人报名或属于任一 APPROVED/ACTIVE 队伍成员；不存储在 Staff 表中。
+- 前端依据 `myPermissions` 隐藏按钮仅用于交互；后端接口始终独立鉴权。
+
+## 10. 健康检查
+
+`GET /api/health` → `{"status":"ok"}`，公开。

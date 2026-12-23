@@ -1,0 +1,47 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import ElementPlus from 'element-plus'
+
+import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import './styles/tokens.css'
+import './styles/base.css'
+import './styles/element.css'
+
+import App from './App.vue'
+import router from './router'
+import { useThemeStore } from './stores/theme'
+import { toApiError } from './api/client'
+
+const app = createApp(App)
+const pinia = createPinia()
+
+app.use(pinia)
+app.use(ElementPlus)
+app.use(router)
+
+useThemeStore(pinia).init()
+
+// Last-resort safety nets: API errors are always handled in views, but never let
+// a stray rejection surface as an uncaught console error.
+app.config.errorHandler = (err, _instance, info) => {
+  if (import.meta.env.DEV) console.warn('[app] unhandled component error:', info, err)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason
+    if (reason && (reason.name === 'ApiError' || reason.name === 'AbortError')) {
+      event.preventDefault()
+      if (import.meta.env.DEV) {
+        const e = toApiError(reason)
+        if (e.code !== 'ABORTED') console.warn('[api] unhandled rejection:', e.code, e.message)
+      }
+    }
+  })
+}
+
+router
+  .isReady()
+  .catch(() => {})
+  .finally(() => app.mount('#app'))

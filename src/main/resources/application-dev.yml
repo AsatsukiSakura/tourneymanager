@@ -1,0 +1,15 @@
+# Development profile:
+# - enables the local quick-login endpoint (/api/auth/dev/*)
+# - seeds a deterministic demo tournament and staff accounts on first start
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+tourney:
+  dev:
+    seed-demo: ${DEV_SEED_DEMO:true}
+
+logging:
+  level:
+    com.tourneymanager: DEBUG

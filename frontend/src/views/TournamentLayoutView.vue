@@ -260,6 +260,10 @@ watch(
   overflow-wrap: anywhere;
 }
 
+:lang(zh) .tl__title {
+  letter-spacing: normal;
+}
+
 .tl__meta {
   display: flex;
   flex-wrap: wrap;

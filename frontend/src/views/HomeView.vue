@@ -445,6 +445,13 @@ function scrollToLobby() {
   padding: 4px 0;
 }
 
+@media (pointer: coarse) {
+  .filters__clear {
+    min-height: 44px;
+    padding: 8px 4px;
+  }
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

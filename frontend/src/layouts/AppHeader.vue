@@ -366,6 +366,18 @@ async function logout() {
   }
 }
 
+@media (pointer: coarse) {
+  .hdr__user,
+  .hdr__menu {
+    min-height: 44px;
+  }
+
+  .hdr__menu {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 @media (max-width: 767px) {
   .hdr__nav,
   .hdr__account,

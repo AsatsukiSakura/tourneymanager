@@ -30,4 +30,11 @@ const label = computed(() => (theme.isDark ? '切换到浅色主题' : '切换�
   border-color: var(--border-control);
   background: var(--surface-2);
 }
+
+@media (pointer: coarse) {
+  .theme-toggle {
+    width: 44px;
+    height: 44px;
+  }
+}
 </style>

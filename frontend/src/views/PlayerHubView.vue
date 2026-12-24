@@ -202,6 +202,10 @@ function onCreated(t) {
   overflow-wrap: anywhere;
 }
 
+:lang(zh) .hub__name {
+  letter-spacing: normal;
+}
+
 .hub__stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(80px, auto));

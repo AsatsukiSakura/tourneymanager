@@ -34,6 +34,11 @@ body {
   transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
 }
 
+/* zh-CN body copy gets a slightly looser measure than Latin (design doc §3). */
+:lang(zh) body {
+  line-height: 1.65;
+}
+
 h1,
 h2,
 h3,
@@ -237,6 +242,20 @@ button:disabled {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-muted);
+}
+
+/* CJK letter-spacing reset: negative display tracking is designed for Latin only.
+   On zh strings it tightens glyphs and hurts legibility, so headings fall back to normal. */
+:lang(zh) h1,
+:lang(zh) h2,
+:lang(zh) h3,
+:lang(zh) h4,
+:lang(zh) .tm-display-xl,
+:lang(zh) .tm-display-l,
+:lang(zh) .tm-h1,
+:lang(zh) .tm-h2,
+:lang(zh) .tm-h3 {
+  letter-spacing: normal;
 }
 
 /* Highlighter — never text on light; ink text on volt fill */
@@ -485,6 +504,36 @@ button:disabled {
   .tm-table button,
   .tm-table a {
     min-height: 44px;
+  }
+}
+
+/* Touch ergonomics: Element Plus controls meet the 44px target on coarse pointers. */
+@media (pointer: coarse) {
+  .el-button,
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-checkbox,
+  .el-radio,
+  .el-dropdown-menu__item {
+    min-height: 44px;
+  }
+
+  .el-checkbox__inner,
+  .el-radio__inner {
+    width: 18px;
+    height: 18px;
+  }
+
+  .el-dialog__headerbtn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .el-pagination button,
+  .el-pagination .el-pager li {
+    min-width: 44px;
+    height: 44px;
+    line-height: 44px;
   }
 }
 

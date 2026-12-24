@@ -2,7 +2,8 @@
    INK & FLOODLIGHT — design tokens
    "A printed matchday programme by day, a broadcast control room by night."
    Primitives + semantic light (:root) / dark ([data-theme='dark'] & html.dark).
-   System font stacks only — no external CDN assets.
+   Self-hosted fonts via @fontsource (Archivo Variable wght+wdth, Chivo Mono 500/600/700);
+   no external CDN assets.
    ========================================================================== */
 
 :root {
@@ -48,8 +49,8 @@
   --ink-950: #12161D;
   --ink-975: #0B0E13;
 
-  /* Typography (system stacks) */
-  --font-sans: 'Archivo', 'Archivo Expanded', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC',
+  /* Typography (self-hosted Archivo Variable + Chivo Mono; CJK uses the system stack) */
+  --font-sans: 'Archivo Variable', 'Archivo', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'Chivo Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
     'Liberation Mono', monospace;

@@ -225,6 +225,10 @@ html.dark {
   color: var(--text);
 }
 
+:lang(zh) .el-dialog__title {
+  letter-spacing: normal;
+}
+
 .el-dialog__headerbtn {
   top: 14px;
   right: 14px;

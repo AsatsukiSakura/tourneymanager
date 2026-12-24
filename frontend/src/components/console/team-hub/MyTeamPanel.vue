@@ -409,6 +409,10 @@ async function saveEdit() {
   letter-spacing: -0.01em;
 }
 
+:lang(zh) .mt__name {
+  letter-spacing: normal;
+}
+
 .mt__you {
   padding: 1px 6px;
   border-radius: var(--radius-stamp);

@@ -387,6 +387,10 @@ html.obs-mode body {
   text-overflow: ellipsis;
 }
 
+:lang(zh) .lockup__name {
+  letter-spacing: normal;
+}
+
 .lockup__meta {
   font-size: 16px;
   color: var(--obs-muted);
@@ -448,6 +452,10 @@ html.obs-mode body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+:lang(zh) .bug__name {
+  letter-spacing: normal;
 }
 
 .is-empty .bug__name {
@@ -744,6 +752,10 @@ html.obs-mode body {
   font-stretch: 120%;
   letter-spacing: -0.02em;
   line-height: 1;
+}
+
+:lang(zh) .standby__big {
+  letter-spacing: normal;
 }
 
 .standby__sub {

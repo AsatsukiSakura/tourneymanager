@@ -201,6 +201,10 @@ const mpUrl = computed(() => OSU_MATCH_URL(m.value.mpLink))
   max-width: 100%;
 }
 
+:lang(zh) .msh__name {
+  letter-spacing: normal;
+}
+
 .is-empty .msh__name {
   color: var(--text-muted);
   font-weight: 600;

@@ -123,6 +123,10 @@ const to = computed(() => ({ name: 'tournament-overview', params: { id: String(t
   overflow-wrap: anywhere;
 }
 
+:lang(zh) .tc__name {
+  letter-spacing: normal;
+}
+
 .tc__desc {
   font-size: 0.8125rem;
   color: var(--text-muted);

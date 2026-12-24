@@ -514,26 +514,42 @@ button:disabled {
   .el-select__wrapper,
   .el-checkbox,
   .el-radio,
+  .el-radio-button__inner,
+  .el-textarea__inner,
   .el-dropdown-menu__item {
     min-height: 44px;
   }
 
-  .el-checkbox__inner,
-  .el-radio__inner {
-    width: 18px;
-    height: 18px;
+  .el-checkbox,
+  .el-radio {
+    --el-checkbox-input-width: 18px;
+    --el-checkbox-input-height: 18px;
+    --el-radio-input-width: 18px;
+    --el-radio-input-height: 18px;
   }
 
-  .el-dialog__headerbtn {
+  .el-dialog .el-dialog__headerbtn {
     width: 44px;
     height: 44px;
   }
 
-  .el-pagination button,
-  .el-pagination .el-pager li {
+  .el-pagination .btn-prev,
+  .el-pagination .btn-next,
+  .el-pagination .el-pager li:not(.more) {
     min-width: 44px;
     height: 44px;
     line-height: 44px;
+  }
+
+  .el-pagination .el-pager li.more {
+    height: 44px;
+    line-height: 44px;
+  }
+
+  .el-pagination .el-pager {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 4px;
   }
 }
 

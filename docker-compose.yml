@@ -10,7 +10,7 @@ services:
     environment:
       MYSQL_DATABASE: ${DB_NAME:-tourney_manager}
       MYSQL_USER: ${DB_USERNAME:-tourney}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-Tourney@2026}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
       TZ: Asia/Shanghai
     command:

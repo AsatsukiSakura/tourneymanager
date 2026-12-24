@@ -61,7 +61,7 @@ public class ObsController {
             }
             if (selected.isEmpty()) {
                 selected = matches.stream()
-                        .filter(m -> m.getStatus().terminal() && !Boolean.TRUE.equals(m.getSlot1Bye()) && !Boolean.TRUE.equals(m.getSlot2Bye()))
+                        .filter(m -> m.getStatus().terminal())
                         .max(Comparator.comparing((BracketMatch m) -> m.getCompletedAt() == null ? LocalDateTime.MIN : m.getCompletedAt())
                                 .thenComparing(BracketMatch::getId));
             }
@@ -75,6 +75,7 @@ public class ObsController {
                 Mappool candidate = mappoolMapper.findByStageId(stage.getId()).orElse(null);
                 if (candidate != null && Boolean.TRUE.equals(candidate.getPublished())) {
                     stageName = stage.getName();
+                    pool = bracketService.toMatchMappool(candidate);
                 }
             }
         }

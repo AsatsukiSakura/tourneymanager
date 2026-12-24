@@ -37,8 +37,10 @@ public class UserService {
         Optional<User> existing = mapper.findByOsuUserId(osuUserId);
         if (existing.isPresent()) {
             User user = existing.get();
-            // Allow replacing a generated placeholder or a name supplied with an invite.
-            if (username != null && !username.isBlank() && !cleanName.equals(user.getUsername())) {
+            // Only replace the auto-generated placeholder; never overwrite a real stored username.
+            String placeholder = cleanUsername(null, osuUserId);
+            if (username != null && !username.isBlank() && placeholder.equals(user.getUsername())
+                    && !cleanName.equals(user.getUsername())) {
                 mapper.updateUsername(user.getId(), cleanName);
                 user.setUsername(cleanName);
             }

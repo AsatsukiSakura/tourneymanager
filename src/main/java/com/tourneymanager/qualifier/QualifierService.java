@@ -404,7 +404,7 @@ public class QualifierService {
         for (SeedingRow row : computed.standings()) {
             entrantMapper.updateSeed(row.entrantId(), seed++);
         }
-        return computeSeeding(tournament, stage, method, true);
+        return computeSeeding(tournament, stage, method, !computed.standings().isEmpty());
     }
 
     private SeedingResponse computeSeeding(Tournament tournament, Stage stage, SeedingMethod method, boolean generated) {

@@ -584,11 +584,12 @@ public class TeamService {
                 || auth.isStaff(team.getTournamentId(), viewer.id()));
         boolean captain = viewer != null && team.getCaptainUserId().equals(viewer.id());
         TeamMember ownMembership = viewer == null ? null : memberMapper.findByTeamAndUser(team.getId(), viewer.id()).orElse(null);
-        boolean own = ownMembership != null && ownMembership.getStatus() != TeamMemberStatus.REMOVED;
+        boolean own = ownMembership != null && ownMembership.getStatus() == TeamMemberStatus.ACTIVE;
+        boolean invitee = ownMembership != null && ownMembership.getStatus() == TeamMemberStatus.INVITED;
         // APPROVED teams are on the public roster and DRAFT teams are publicly recruiting.
         // Submitted-but-undecided teams (PENDING/WAITLISTED/REJECTED/WITHDRAWN) stay private.
         boolean publiclyVisible = team.getStatus() == TeamStatus.APPROVED || team.getStatus() == TeamStatus.DRAFT;
-        if (!publiclyVisible && !privileged && !own) {
+        if (!publiclyVisible && !privileged && !own && !invitee) {
             throw ApiException.notFound("队伍不存在");
         }
         boolean canSeePending = privileged || captain || own;
@@ -609,7 +610,7 @@ public class TeamService {
         JoinRequestStatus myJoinStatus = viewer == null ? null
                 : joinRequestMapper.findByTeamAndUser(team.getId(), viewer.id()).map(TeamJoinRequest::getStatus).orElse(null);
         String myRole = null;
-        if (own) {
+        if (own || invitee) {
             myRole = ownMembership.getStatus() == TeamMemberStatus.INVITED ? "INVITED" : ownMembership.getMemberRole().name();
         }
         Long entrantId = entrantMapper.findByTeamId(team.getTournamentId(), team.getId())

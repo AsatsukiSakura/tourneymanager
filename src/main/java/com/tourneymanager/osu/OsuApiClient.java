@@ -236,6 +236,9 @@ public class OsuApiClient {
                 int status = ex.getStatusCode().value();
                 if (status == 401 && clientToken) {
                     invalidateToken();
+                    if (attempt < maxAttempts) {
+                        continue;
+                    }
                 }
                 if (status == 429 && attempt < maxAttempts) {
                     sleep(retryAfterMillis(ex));

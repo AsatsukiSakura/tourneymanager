@@ -33,13 +33,18 @@
 docker compose up -d mysql
 ```
 
-默认创建数据库 `tourney_manager` 与用户 `tourney` / `Tourney@2026`（可用 `DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`、`MYSQL_ROOT_PASSWORD` 覆盖）。
+默认创建数据库 `tourney_manager` 与用户 `tourney`。**必须先设置 `DB_PASSWORD`**（无默认值，未设置时 compose 启动失败、后端启动报错），可同时覆盖 `DB_NAME`、`DB_USERNAME`、`MYSQL_ROOT_PASSWORD`：
+
+```powershell
+$env:DB_PASSWORD = "<your-strong-password>"
+docker compose up -d mysql
+```
 
 **方式 B：已有 MySQL 8**
 
 ```sql
 CREATE DATABASE tourney_manager CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER 'tourney'@'localhost' IDENTIFIED BY 'Tourney@2026';
+CREATE USER 'tourney'@'localhost' IDENTIFIED BY '<your-strong-password>';
 GRANT ALL PRIVILEGES ON tourney_manager.* TO 'tourney'@'localhost';
 ```
 
@@ -52,7 +57,7 @@ GRANT ALL PRIVILEGES ON tourney_manager.* TO 'tourney'@'localhost';
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `PORT` / `SERVER_ADDRESS` | `8080` / `127.0.0.1` | 后端监听地址 |
-| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 本机 `tourney_manager` / `tourney` / `Tourney@2026` | MySQL 连接 |
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 本机 `tourney_manager` / `tourney` / **无默认值，必须设置** | MySQL 连接 |
 | `OSU_CLIENT_ID` / `OSU_CLIENT_SECRET` | 空 | osu! OAuth 应用凭据；为空时 osu! 登录与 API 拉取不可用（返回 503），手工录入不受影响 |
 | `OSU_REDIRECT_URI` | `http://127.0.0.1:8080/api/auth/osu/callback` | 必须与 osu! 应用中登记的回调地址一致 |
 | `FRONTEND_BASE_URL` | `http://127.0.0.1:5173` | OAuth 回调后跳回的前端地址 |

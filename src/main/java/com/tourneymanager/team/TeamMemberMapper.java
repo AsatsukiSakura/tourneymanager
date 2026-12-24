@@ -22,6 +22,7 @@ public interface TeamMemberMapper {
     @Select("""
             SELECT m.* FROM team_members m JOIN teams t ON t.id = m.team_id
             WHERE t.tournament_id = #{tournamentId} AND m.user_id = #{userId} AND m.status = 'ACTIVE'
+              AND t.status <> 'WITHDRAWN'
             """)
     List<TeamMember> findActiveInTournament(@Param("tournamentId") long tournamentId, @Param("userId") long userId);
 

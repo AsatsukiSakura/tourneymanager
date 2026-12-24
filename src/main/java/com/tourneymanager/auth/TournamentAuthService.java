@@ -6,7 +6,9 @@ import com.tourneymanager.config.TourneyProperties;
 import com.tourneymanager.registration.Registration;
 import com.tourneymanager.registration.RegistrationMapper;
 import com.tourneymanager.registration.RegistrationStatus;
+import com.tourneymanager.team.TeamMapper;
 import com.tourneymanager.team.TeamMemberMapper;
+import com.tourneymanager.team.TeamStatus;
 import com.tourneymanager.tournament.StaffRole;
 import com.tourneymanager.tournament.Tournament;
 import com.tourneymanager.tournament.TournamentStaffRole;
@@ -47,6 +49,7 @@ public class TournamentAuthService {
     private final TournamentStaffRoleMapper staffRoleMapper;
     private final RegistrationMapper registrationMapper;
     private final TeamMemberMapper teamMemberMapper;
+    private final TeamMapper teamMapper;
 
     public Optional<AuthUser> currentUser() {
         if (!StpUtil.isLogin()) {
@@ -106,7 +109,9 @@ public class TournamentAuthService {
         if (approvedSolo) {
             return true;
         }
-        return !teamMemberMapper.findActiveInTournament(tournamentId, userId).isEmpty();
+        return teamMemberMapper.findActiveInTournament(tournamentId, userId).stream()
+                .anyMatch(m -> teamMapper.findById(m.getTeamId())
+                        .map(t -> t.getStatus() == TeamStatus.APPROVED).orElse(false));
     }
 
     public Set<String> permissionsFor(long tournamentId, AuthUser user) {

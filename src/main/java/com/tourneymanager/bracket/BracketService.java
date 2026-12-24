@@ -344,6 +344,12 @@ public class BracketService {
                 pending, gameViews, banPicks, mappool);
     }
 
+    /** Public read-side view of a whole mappool (published flag and sorted slots). */
+    public MatchMappool toMatchMappool(Mappool pool) {
+        return new MatchMappool(pool.getId(), pool.getName(), Boolean.TRUE.equals(pool.getPublished()),
+                sortedSlots(pool.getId()).stream().map(BracketService::toSlotView).toList());
+    }
+
     // ---------------------------------------------------------- match writes
 
     @Transactional
@@ -917,7 +923,7 @@ public class BracketService {
         if (upper.contains("DT") || upper.contains("NC")) priority.add("DT");
         if (upper.contains("HR")) priority.add("HR");
         if (upper.contains("HD")) priority.add("HD");
-        priority.add("FM");
+        if (upper.contains("FM") || upper.contains("FREEMOD")) priority.add("FM");
         priority.add("NM");
         priority.add("TB");
         for (String category : priority) {

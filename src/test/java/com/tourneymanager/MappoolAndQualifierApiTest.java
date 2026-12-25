@@ -268,6 +268,10 @@ class MappoolAndQualifierApiTest extends ApiTestBase {
         long sid = body(post("/api/tournaments/" + id + "/stages", host, "{\"name\":\"Q\",\"type\":\"QUALIFIERS\"}")).get("id").asLong();
         get("/api/tournaments/" + id + "/seeding", null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.standings.length()").value(0));
+        setStatus(id, host, "QUALIFIERS");
+        post("/api/tournaments/" + id + "/seeding/generate", host, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.standings.length()").value(0))
+                .andExpect(jsonPath("$.generated").value(false));
         long ro16 = body(post("/api/tournaments/" + id + "/stages", host, "{\"name\":\"R\",\"type\":\"RO16\"}")).get("id").asLong();
         get("/api/tournaments/" + id + "/seeding?stageId=" + ro16, null).andExpect(status().isBadRequest());
         post("/api/tournaments/" + id + "/qualifier-sessions", host, "{\"stageId\":" + ro16 + ",\"name\":\"X\"}")

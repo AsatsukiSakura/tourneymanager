@@ -213,9 +213,12 @@ class TournamentApiTest extends ApiTestBase {
         long id = createTournament(host, null);
         post("/api/tournaments/" + id + "/staff", host, "{\"osuUserId\":131,\"role\":\"ADMIN\"}").andExpect(status().isCreated());
         post("/api/tournaments/" + id + "/staff", host, "{\"osuUserId\":132,\"username\":\"Pooler\",\"role\":\"MAPPOOLER\"}")
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("Pooler"));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("User132"));
         // ADMIN can add non-HOST roles, but not HOST.
-        post("/api/tournaments/" + id + "/staff", admin, "{\"osuUserId\":133,\"role\":\"REFEREE\"}").andExpect(status().isCreated());
+        post("/api/tournaments/" + id + "/staff", admin, "{\"osuUserId\":133,\"role\":\"REFEREE\"}")
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("Player 133"));
+        post("/api/tournaments/" + id + "/staff", admin, "{\"osuUserId\":133,\"username\":\"Ref\",\"role\":\"COMMENTATOR\"}")
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("Ref"));
         post("/api/tournaments/" + id + "/staff", admin, "{\"osuUserId\":133,\"role\":\"HOST\"}").andExpect(status().isForbidden());
         // MAPPOOLER cannot manage staff at all.
         post("/api/tournaments/" + id + "/staff", mappooler, "{\"osuUserId\":134,\"role\":\"REFEREE\"}").andExpect(status().isForbidden());

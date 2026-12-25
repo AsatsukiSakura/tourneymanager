@@ -111,6 +111,21 @@ class OsuApiClientTest {
     }
 
     @Test
+    void unauthorizedClientTokenIsReplacedBeforeRetry() {
+        String path = "/api/v2/beatmaps/129891";
+        stub.enqueue("/oauth/token", StubResponse.json(200, TOKEN));
+        stub.setDefault("/oauth/token", StubResponse.json(200, "{\"access_token\":\"fresh-token\",\"expires_in\":86400}"));
+        stub.enqueue(path, StubResponse.json(401, "{}"));
+        stub.setDefault(path, StubResponse.json(200, BEATMAP));
+
+        assertThat(client(1, Duration.ZERO).getBeatmap(129891).id()).isEqualTo(129891);
+        assertThat(stub.hits("/oauth/token")).isEqualTo(2);
+        assertThat(stub.requests()).filteredOn(r -> r.path().equals(path))
+                .extracting(OsuStubServer.RecordedRequest::authorization)
+                .containsExactly("Bearer client-token", "Bearer fresh-token");
+    }
+
+    @Test
     void retriesAfter429ThenSucceeds() {
         stub.enqueue("/api/v2/beatmaps/9", new StubResponse(429, "{}", Map.of("Retry-After", "0")));
         stub.setDefault("/api/v2/beatmaps/9", StubResponse.json(200, BEATMAP));

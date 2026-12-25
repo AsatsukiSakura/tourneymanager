@@ -164,7 +164,7 @@
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/tournaments/{id}/staff` | 公开（草稿需可见） | `[{id, role, osuUserId, username, createdAt}]` |
-| POST | `/api/tournaments/{id}/staff` | HOST/ADMIN/超管；授予 HOST 仅 HOST/超管 | `{osuUserId, username?, role}`；201 |
+| POST | `/api/tournaments/{id}/staff` | HOST/ADMIN/超管；授予 HOST 仅 HOST/超管 | `{osuUserId, username?, role}`；`username` 用于首次录入或替换占位名；201 |
 | DELETE | `/api/tournaments/{id}/staff/{staffRoleId}` | 同上；移除 HOST 仅 HOST/超管 | 204；最后一位 HOST 不可移除（409 `LAST_HOST`） |
 
 ## 4. 个人赛报名、审核与名单
@@ -228,7 +228,7 @@
 | PATCH | `/api/teams/{teamId}` | 队长 | 修改名称/简称/简介（DRAFT/PENDING/WAITLISTED/REJECTED） |
 | POST | `/api/teams/{teamId}/submit` | 队长 | 提交审核（DRAFT/REJECTED → PENDING，校验人数上下限） |
 | POST | `/api/teams/{teamId}/withdraw` | 队长 | 退赛（REGISTRATION/QUALIFIERS），entrant 置 WITHDRAWN |
-| POST | `/api/teams/{teamId}/invite` | 队长 | 邀请 `{osuUserId, username?}`；201 成员记录（INVITED） |
+| POST | `/api/teams/{teamId}/invite` | 队长 | 邀请 `{osuUserId, username?}`；`username` 用于首次录入或替换占位名；201 成员记录（INVITED） |
 | POST | `/api/teams/{teamId}/invitations/{memberId}/accept` | 被邀请人 | 接受邀请并加入（校验上限与是否已在其他队伍） |
 | POST | `/api/teams/{teamId}/invitations/{memberId}/decline` | 被邀请人 | 拒绝邀请，204 |
 | POST | `/api/teams/{teamId}/leave` | 普通成员 | 离队，204；队长不可直接离队 |
@@ -426,6 +426,7 @@
 `GET /api/obs/tournaments/{id}?matchId=`
 
 - 公开只读；DRAFT 赛事 404。未指定 `matchId` 时按以下顺序选择：`LIVE` → 最早 `SCHEDULED` → 最近 `COMPLETED/FORFEIT`；无对阵时 `match=null`。
+- 未选中对阵时，`mappool` 和 `stageName` 取自赛段排序最后的已发布淘汰赛图池；没有符合条件的图池时，两者均为 `null`。
 - 仅返回公开字段；未发布图池不返回；不包含 reviewNote 等内部信息。
 - 响应：
 

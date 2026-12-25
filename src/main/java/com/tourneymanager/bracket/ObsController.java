@@ -70,12 +70,18 @@ public class ObsController {
         BracketService.MatchMappool pool = detail == null ? null : detail.mappool();
         String stageName = detail == null ? null : detail.stageName();
         if (detail == null) {
-            // Show the latest published knockout pool, if any, for intermission scenes.
-            for (Stage stage : stageMapper.findByTournament(tournamentId)) {
+            // Use the published knockout pool furthest along in stage order.
+            List<Stage> stages = stageMapper.findByTournament(tournamentId);
+            for (int i = stages.size() - 1; i >= 0; i--) {
+                Stage stage = stages.get(i);
+                if (!stage.getType().knockout()) {
+                    continue;
+                }
                 Mappool candidate = mappoolMapper.findByStageId(stage.getId()).orElse(null);
                 if (candidate != null && Boolean.TRUE.equals(candidate.getPublished())) {
                     stageName = stage.getName();
                     pool = bracketService.toMatchMappool(candidate);
+                    break;
                 }
             }
         }

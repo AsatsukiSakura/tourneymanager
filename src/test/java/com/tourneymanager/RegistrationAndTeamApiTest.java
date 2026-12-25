@@ -160,8 +160,8 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
 
         // Only the captain invites; the invitee accepts.
         post("/api/teams/" + teamId + "/invite", friend, "{\"osuUserId\":302}").andExpect(status().isForbidden());
-        JsonNode invite = body(post("/api/teams/" + teamId + "/invite", captain, "{\"osuUserId\":302}")
-                .andExpect(status().isCreated()));
+        JsonNode invite = body(post("/api/teams/" + teamId + "/invite", captain, "{\"osuUserId\":302,\"username\":\"Alternate\"}")
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("User302")));
         long memberId = invite.get("id").asLong();
         post("/api/teams/" + teamId + "/invite", captain, "{\"osuUserId\":302}").andExpect(status().isConflict());
         post("/api/teams/" + teamId + "/invitations/" + memberId + "/accept", outsider, null).andExpect(status().isForbidden());
@@ -198,13 +198,19 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         delete("/api/teams/" + teamId + "/members/" + applicantMemberId, captain).andExpect(status().isNoContent());
         post("/api/teams/" + teamId + "/leave", captain, null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CAPTAIN_CANNOT_LEAVE"));
+        post("/api/teams/" + teamId + "/invite", captain, "{\"osuUserId\":303}").andExpect(status().isCreated());
 
         // Submit → staff approve → becomes an ACTIVE TEAM entrant with public members.
         post("/api/teams/" + teamId + "/submit", captain, null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
         // While under review the team is private again and leaves the recruiting list.
         get("/api/teams/" + teamId, outsider).andExpect(status().isNotFound());
         get("/api/teams/" + teamId, null).andExpect(status().isNotFound());
-        get("/api/teams/" + teamId, friend).andExpect(status().isOk());
+        get("/api/teams/" + teamId, friend).andExpect(status().isOk())
+                .andExpect(jsonPath("$.members.length()").value(3));
+        get("/api/teams/" + teamId, applicant).andExpect(status().isOk())
+                .andExpect(jsonPath("$.myRole").value("INVITED"))
+                .andExpect(jsonPath("$.members.length()").value(2));
+        get("/api/tournaments/" + id, friend).andExpect(jsonPath("$.myRoles.length()").value(0));
         get("/api/tournaments/" + id + "/teams?recruiting=true", null).andExpect(jsonPath("$.total").value(0));
         post("/api/teams/" + teamId + "/review", captain, "{\"status\":\"APPROVED\"}").andExpect(status().isForbidden());
         get("/api/tournaments/" + id + "/teams?all=true", host).andExpect(jsonPath("$.total").value(1));
@@ -217,6 +223,7 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.joinRequests").value(nullValue()))
                 .andExpect(jsonPath("$.reviewNote").value(nullValue()));
         get("/api/teams/" + teamId, captain).andExpect(jsonPath("$.reviewNote").value("internal: checked ranks"));
+        get("/api/teams/" + teamId, applicant).andExpect(jsonPath("$.reviewNote").value(nullValue()));
         get("/api/tournaments/" + id + "/roster", null)
                 .andExpect(jsonPath("$.entrants[0].kind").value("TEAM"))
                 .andExpect(jsonPath("$.entrants[0].team.members.length()").value(2));
@@ -227,9 +234,11 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         JsonNode friendDetail = body(get("/api/tournaments/" + id, friend));
         assertThat(friendDetail.get("myRoles").toString()).contains("PLAYER");
 
-        // Withdraw removes it from the roster.
+        // Withdraw removes it from the roster and releases active members to join another team.
         post("/api/teams/" + teamId + "/withdraw", captain, null).andExpect(status().isOk());
         get("/api/tournaments/" + id + "/roster", null).andExpect(jsonPath("$.entrants.length()").value(0));
+        get("/api/tournaments/" + id + "/teams/mine", friend).andExpect(jsonPath("$.team").value(nullValue()));
+        post("/api/tournaments/" + id + "/teams", friend, "{\"name\":\"New Team\"}").andExpect(status().isCreated());
     }
 
     @Test

@@ -83,6 +83,7 @@ class MpImportApiTest extends ApiTestBase {
             if (s.get("id").asLong() == stageId) pool = s.at("/mappool/id").asLong();
         }
         post("/api/mappools/" + pool + "/slots", host, slot("NM", 1, 101)).andExpect(status().isCreated());
+        post("/api/mappools/" + pool + "/slots", host, slot("FM", 1, 101)).andExpect(status().isCreated());
         post("/api/mappools/" + pool + "/slots", host, slot("HD", 1, 102)).andExpect(status().isCreated());
         post("/api/mappools/" + pool + "/slots", host, slot("DT", 1, 103)).andExpect(status().isCreated());
         boolean osu701First = match.at("/entrant1/osuUserId").asLong() == 701;
@@ -93,7 +94,9 @@ class MpImportApiTest extends ApiTestBase {
                 + game(2, 101, "", score(701, 900_000, true), score(702, 800_000, true)) + "," // NM1: 701 wins
                 + game(3, 102, "\"HD\"", score(701, 50_000, false), score(702, 700_000, true)) + "," // HD1: fail → review
                 + game(4, 101, "", score(701, 600_000, true), score(702, 650_000, true)) + "," // NM1 replayed: 702 wins
-                + game(5, 103, "{\"acronym\":\"DT\"}", score(701, 990_000, true), score(702, 100_000, true), score(555, 5, true))
+                + game(5, 103, "{\"acronym\":\"DT\"}", score(701, 990_000, true), score(702, 100_000, true), score(555, 5, true)) + ","
+                + game(6, 101, "\"FM\"") + "," // Scoreless games still exercise slot selection without changing the result.
+                + game(7, 101, "\"FREEMOD\"")
                 + "]}"));
 
         post("/api/matches/" + matchId + "/import", host, "{\"mpLink\":\"9001\"}").andExpect(status().isConflict())
@@ -102,9 +105,9 @@ class MpImportApiTest extends ApiTestBase {
         post("/api/matches/" + matchId + "/import", host, "{\"mpLink\":\"https://evil.example/9001\"}").andExpect(status().isBadRequest());
         JsonNode summary = body(post("/api/matches/" + matchId + "/import", host,
                 "{\"mpLink\":\"https://osu.ppy.sh/community/matches/9001\"}").andExpect(status().isOk()));
-        assertThat(summary.get("gamesFetched").asInt()).isEqualTo(5);
-        assertThat(summary.get("imported").asInt()).isEqualTo(5);
-        assertThat(summary.get("warmup").asInt()).isEqualTo(1);
+        assertThat(summary.get("gamesFetched").asInt()).isEqualTo(7);
+        assertThat(summary.get("imported").asInt()).isEqualTo(7);
+        assertThat(summary.get("warmup").asInt()).isEqualTo(3);
         assertThat(summary.get("replayed").asInt()).isEqualTo(1);
         assertThat(summary.get("disconnectReview").asInt()).isEqualTo(1);
         assertThat(summary.get("unmatchedOsuUserIds").toString()).isEqualTo("[555]");
@@ -119,6 +122,8 @@ class MpImportApiTest extends ApiTestBase {
         assertThat(games.get(3).get("slotLabel").asText()).isEqualTo("NM1");
         assertThat(games.get(4).get("slotLabel").asText()).isEqualTo("DT1");
         assertThat(games.get(4).get("mpGameId").asLong()).isEqualTo(5);
+        assertThat(games.get(5).get("slotLabel").asText()).isEqualTo("FM1");
+        assertThat(games.get(6).get("slotLabel").asText()).isEqualTo("FM1");
         assertThat(detail.get("pendingReviewCount").asInt()).isEqualTo(1);
         // Counted: NM1 replay (702) + DT1 (701) → 1:1 regardless of side order.
         assertThat(detail.get("entrant1Score").asInt() + detail.get("entrant2Score").asInt()).isEqualTo(2);
@@ -127,7 +132,7 @@ class MpImportApiTest extends ApiTestBase {
         // Re-import is idempotent by osu! game id.
         JsonNode again = body(post("/api/matches/" + matchId + "/import", host, "{\"mpLink\":\"9001\"}").andExpect(status().isOk()));
         assertThat(again.get("imported").asInt()).isZero();
-        assertThat(again.get("skippedExisting").asInt()).isEqualTo(5);
+        assertThat(again.get("skippedExisting").asInt()).isEqualTo(7);
 
         // Referee rules the HD1 disconnect for 701, then finalizes 2:1.
         long dcGame = games.get(2).get("id").asLong();

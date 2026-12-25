@@ -369,4 +369,40 @@ class BracketApiTest extends ApiTestBase {
         long draft = createTournament(host, null);
         get("/api/obs/tournaments/" + draft, null).andExpect(status().isNotFound());
     }
+
+    @Test
+    void obsIntermissionSelectsTheLastPublishedKnockoutPoolInStageOrder() throws Exception {
+        setUp(2, "SINGLE_ELIMINATION");
+        String snapshotPath = "/api/obs/tournaments/" + tournamentId;
+        long qualifierPool = createStagePool("Qualifiers", "QUALIFIERS", 30);
+        long quarterfinalsPool = createStagePool("Quarterfinals", "QF", 10);
+        long semifinalsPool = createStagePool("Semifinals", "SF", 20);
+        post("/api/mappools/" + qualifierPool + "/publish", host, null).andExpect(status().isOk());
+        get(snapshotPath, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.match").doesNotExist())
+                .andExpect(jsonPath("$.mappool").doesNotExist())
+                .andExpect(jsonPath("$.stageName").doesNotExist());
+
+        post("/api/mappools/" + quarterfinalsPool + "/slots", host,
+                "{\"category\":\"NM\",\"orderIndex\":1,\"beatmapId\":123,\"artist\":\"A\",\"title\":\"T\",\"version\":\"V\"}")
+                .andExpect(status().isCreated());
+        post("/api/mappools/" + quarterfinalsPool + "/publish", host, null).andExpect(status().isOk());
+        get(snapshotPath, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.match").doesNotExist())
+                .andExpect(jsonPath("$.stageName").value("Quarterfinals"))
+                .andExpect(jsonPath("$.mappool.id").value(quarterfinalsPool))
+                .andExpect(jsonPath("$.mappool.published").value(true))
+                .andExpect(jsonPath("$.mappool.slots[0].label").value("NM1"));
+
+        post("/api/mappools/" + semifinalsPool + "/publish", host, null).andExpect(status().isOk());
+        get(snapshotPath, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.stageName").value("Semifinals"))
+                .andExpect(jsonPath("$.mappool.id").value(semifinalsPool));
+    }
+
+    private long createStagePool(String name, String type, int sortOrder) throws Exception {
+        return body(post("/api/tournaments/" + tournamentId + "/stages", host,
+                "{\"name\":\"%s\",\"type\":\"%s\",\"sortOrder\":%d}".formatted(name, type, sortOrder))
+                .andExpect(status().isCreated())).at("/mappool/id").asLong();
+    }
 }

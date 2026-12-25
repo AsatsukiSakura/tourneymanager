@@ -19,7 +19,7 @@ const showImg = computed(() => !!props.url && !failed.value && /^https:\/\//.tes
 </script>
 
 <template>
-  <span class="avatar" :style="{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.max(11, size * 0.38)}px` }">
+  <span class="avatar" :style="{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.max(12, size * 0.38)}px` }">
     <img v-if="showImg" :src="url" :alt="''" loading="lazy" referrerpolicy="no-referrer" @error="failed = true" />
     <span v-else aria-hidden="true">{{ monogram(name) }}</span>
   </span>

@@ -345,7 +345,7 @@ async function logout() {
 
 .mnav__en {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   color: var(--text-muted);
 }

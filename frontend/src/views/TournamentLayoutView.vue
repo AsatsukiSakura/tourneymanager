@@ -6,7 +6,7 @@ import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { provideTournamentContext } from '@/composables/tournamentContext'
 import { useAuthStore } from '@/stores/auth'
-import { formatDate, formatNumber, hasCjk, registrationWindowState } from '@/utils/format'
+import { formatDate, formatNumber, hasCjk, needsPlainCjk, registrationWindowState } from '@/utils/format'
 import { roleLabel } from '@/utils/labels'
 import CoverPattern from '@/components/CoverPattern.vue'
 import RulesetChip from '@/components/RulesetChip.vue'
@@ -135,7 +135,12 @@ watch(
               <RulesetChip :ruleset="detail.ruleset" :format="detail.format" />
               <span class="tl__id tm-num">#{{ String(detail.id).padStart(3, '0') }}</span>
             </div>
-            <h1 class="tl__title" :class="{ 'has-cjk': hasCjk(detail.name) }">{{ detail.name }}</h1>
+            <h1
+              class="tl__title"
+              :class="{ 'has-cjk': hasCjk(detail.name), 'is-plain-cjk': needsPlainCjk(detail.name) }"
+            >
+              {{ detail.name }}
+            </h1>
             <dl class="tl__meta">
               <div>
                 <dt><TmIcon name="calendar" :size="14" /><span class="sr-only">{{ tr('tournament.layout.startDate') }}</span></dt>
@@ -257,6 +262,7 @@ watch(
 
 .tl__title {
   margin: 14px 0 12px;
+  font-family: var(--font-display);
   font-size: clamp(2rem, 1.3rem + 2.8vw, 3.5rem);
   line-height: 1;
   font-weight: 800;
@@ -267,6 +273,10 @@ watch(
 
 .tl__title.has-cjk {
   letter-spacing: normal;
+}
+
+.tl__title.is-plain-cjk {
+  font-family: var(--font-sans);
 }
 
 .tl__meta {
@@ -341,7 +351,7 @@ watch(
 }
 
 .tl__tabno {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
 }
 

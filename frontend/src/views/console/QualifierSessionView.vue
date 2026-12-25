@@ -900,7 +900,7 @@ watch(
 
 .qs-stats dt {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -1218,7 +1218,7 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
 }
 
@@ -1232,7 +1232,7 @@ watch(
   border: 1px solid var(--border-strong);
   border-radius: 2px;
   font-family: var(--font-mono);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   line-height: 1.5;
   color: var(--text-muted);
   letter-spacing: 0.04em;

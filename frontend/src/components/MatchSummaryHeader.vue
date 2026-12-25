@@ -177,7 +177,7 @@ const mpUrl = computed(() => OSU_MATCH_URL(m.value.mpLink))
 }
 
 .msh__side {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   color: var(--text-muted);
@@ -271,7 +271,7 @@ html.dark .msh__digits .is-lead {
 }
 
 .msh__bo {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   opacity: 0.8;
   white-space: nowrap;
@@ -295,7 +295,7 @@ html.dark .msh__digits .is-lead {
 
 .msh__facts dt {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.06em;
   color: var(--text-muted);
 }

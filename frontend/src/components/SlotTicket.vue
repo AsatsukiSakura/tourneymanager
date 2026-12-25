@@ -53,7 +53,7 @@ const aria = computed(() => {
   min-width: 26px;
   height: 20px;
   padding: 0 4px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .slot--lg {

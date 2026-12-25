@@ -1330,7 +1330,7 @@ function bpmText(v) {
 
 .mpe-row__stats dt {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.06em;
   color: var(--text-muted);
 }

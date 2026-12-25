@@ -338,7 +338,7 @@ const errorKind = computed(() => {
 
 .cs__n {
   grid-row: 1 / span 2;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -355,7 +355,7 @@ const errorKind = computed(() => {
 .cs__en {
   grid-column: 3;
   font-family: var(--font-mono);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   color: var(--text-muted);
 }

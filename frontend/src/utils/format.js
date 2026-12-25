@@ -122,6 +122,15 @@ export function hasCjk(text) {
 }
 
 /**
+ * The zh-CN display face (TM Display CJK) has Han glyphs but no kana or Hangul. A name mixing
+ * them would render half in the display face and half in the system font, so such names opt out
+ * and keep the plain sans stack.
+ */
+export function needsPlainCjk(text) {
+  return /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text || '')
+}
+
+/**
  * Effective registration window state for a SOLO tournament.
  * Returns 'open' | 'upcoming' | 'closed' | 'not-registration' | 'unknown'
  */

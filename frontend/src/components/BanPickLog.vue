@@ -86,7 +86,7 @@ const steps = computed(() =>
 }
 
 .bpl__phase {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   padding: 3px 6px;
@@ -123,7 +123,7 @@ const steps = computed(() =>
 .side-b { background: var(--side-b); }
 
 .bpl__sideletter {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-muted);
 }

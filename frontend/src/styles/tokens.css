@@ -2,7 +2,8 @@
    INK & FLOODLIGHT — design tokens
    "A printed matchday programme by day, a broadcast control room by night."
    Primitives + semantic light (:root) / dark ([data-theme='dark'] & html.dark).
-   Self-hosted fonts via @fontsource (Archivo Variable wght+wdth, Chivo Mono 500/600/700);
+   Self-hosted fonts via @fontsource (Archivo Variable wght+wdth, Chivo Mono 500/600/700)
+   plus the chunked zh-CN display face TM Display CJK (fonts-display-cjk.css);
    no external CDN assets.
    ========================================================================== */
 
@@ -54,6 +55,8 @@
     'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'Chivo Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
     'Liberation Mono', monospace;
+  /* Display headlines. Same as sans everywhere except zh-CN (see DISPLAY CJK below). */
+  --font-display: var(--font-sans);
 
   /* Geometry */
   --radius-panel: 10px;
@@ -309,4 +312,17 @@ html.dark {
   --cover-ink: #F3F1EA;
   --cover-accent: #6E86FF;
   --cover-signal: #C9F24E;
+}
+
+/* --------------------------------------------------------------------------
+   DISPLAY CJK — Simplified Chinese only
+   Display headlines keep Archivo for Latin and digits; Han glyphs fall through to
+   'TM Display CJK', a renamed, unicode-range-chunked subset of Smiley Sans (得意黑, OFL)
+   declared in fonts-display-cjk.css. zh-TW and ja keep the system stack because the
+   face covers GB 2312 only and has no kana.
+   -------------------------------------------------------------------------- */
+:root:lang(zh-CN) {
+  --font-display: 'Archivo Variable', 'Archivo', 'TM Display CJK', 'Noto Sans SC', 'Noto Sans CJK SC',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
 }

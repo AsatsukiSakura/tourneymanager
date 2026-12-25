@@ -298,7 +298,7 @@ a.sr__name:hover {
   border-radius: var(--radius-stamp);
   background: var(--signal);
   color: var(--text-on-signal);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 

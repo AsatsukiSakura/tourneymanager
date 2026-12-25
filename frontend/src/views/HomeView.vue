@@ -331,6 +331,12 @@ function scrollToLobby() {
   line-height: 1.06;
 }
 
+/* Break Chinese headlines at punctuation, not mid-phrase, so narrow screens never strand
+   a lone character; overflow-wrap: anywhere (base h1) still prevents overflow. */
+.hero__title:lang(zh) {
+  word-break: keep-all;
+}
+
 .hero__ctas {
   --cluster-gap: 12px;
   margin-top: 4px;
@@ -356,7 +362,7 @@ function scrollToLobby() {
   background: var(--obs-plate);
   color: var(--obs-text);
   border: 1px solid var(--obs-line);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
 }
 
@@ -397,7 +403,7 @@ function scrollToLobby() {
 }
 
 .hero__legend dt {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--obs-muted);
 }
 

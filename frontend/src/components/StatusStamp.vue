@@ -93,7 +93,7 @@ const struck = computed(() => ['WITHDRAWN', 'VOID', 'REPLAYED'].includes(props.s
 .stamp--sm {
   height: 20px;
   padding: 0 6px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .stamp--lg {

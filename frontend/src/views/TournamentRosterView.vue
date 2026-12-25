@@ -221,7 +221,7 @@ function isMine(e) {
 }
 
 .ros__you {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 2px;
@@ -276,7 +276,7 @@ function isMine(e) {
 }
 
 .ros__cap {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--accent-text);
 }

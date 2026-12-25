@@ -152,7 +152,7 @@ function onClick() {
   padding: 0 14px 0 8px;
   background: var(--surface-2);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -203,7 +203,7 @@ function onClick() {
 }
 
 .bmc__seed {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-muted);
   text-align: right;

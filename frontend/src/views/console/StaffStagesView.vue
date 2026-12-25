@@ -394,7 +394,7 @@ function editorTo(stage) {
   border-radius: var(--radius-stamp);
   background: var(--surface-inverse);
   color: var(--text-inverse);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
 }

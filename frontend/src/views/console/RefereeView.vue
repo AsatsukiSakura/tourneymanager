@@ -1234,7 +1234,7 @@ watch(
   height: 20px;
   border-radius: var(--radius-stamp);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   background: var(--surface-3);
   color: var(--text-secondary);
@@ -1582,7 +1582,7 @@ watch(
   height: 20px;
   padding: 0 6px;
   border-radius: 10px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   border: 1px solid var(--border-strong);
   color: var(--text-muted);
@@ -1711,7 +1711,7 @@ watch(
   height: 20px;
   border-radius: var(--radius-stamp);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.06em;
 }

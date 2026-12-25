@@ -52,7 +52,7 @@ const formatLabel = computed(() => (props.format ? formatShortLabel(props.format
 
 .chip--sm {
   height: 20px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 
 .chip__dot {

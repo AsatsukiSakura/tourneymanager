@@ -31,5 +31,8 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1600,
+    // Display-font chunks must stay separate files: unicode-range only saves bytes if each chunk
+    // is fetched on demand. Inlining the small ones would put them in every zh-CN page's CSS.
+    assetsInlineLimit: (filePath) => (filePath.includes('tm-display-cjk') ? false : undefined),
   },
 })

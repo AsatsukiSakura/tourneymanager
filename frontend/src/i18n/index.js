@@ -95,11 +95,27 @@ export function getI18nLocale() {
   return i18n.global.locale.value
 }
 
+let displayCjkRequested = false
+
+/**
+ * zh-CN display headlines use 'TM Display CJK' (see tokens.css). Its @font-face sheet is ~79 KB of
+ * unicode-range lists, so it is split into its own CSS chunk and fetched only once a page is zh-CN.
+ * The woff2 chunks themselves load on demand per glyph range.
+ */
+function ensureDisplayFont(locale) {
+  if (locale !== 'zh-CN' || displayCjkRequested) return
+  displayCjkRequested = true
+  import('@/styles/fonts-display-cjk.css').catch(() => {
+    displayCjkRequested = false
+  })
+}
+
 export function setI18nLocale(next) {
   const resolved = normalizeLocale(next) || DEFAULT_LOCALE
   i18n.global.locale.value = resolved
   if (typeof document !== 'undefined') {
     document.documentElement.lang = resolved
   }
+  ensureDisplayFont(resolved)
   return resolved
 }

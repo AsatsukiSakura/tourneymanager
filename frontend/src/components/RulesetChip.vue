@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
-import { FORMAT_SHORT, RULESET_LABELS } from '@/utils/labels'
+import { useI18n } from 'vue-i18n'
+import { RULESET_LABELS, formatShortLabel } from '@/utils/labels'
 
 const props = defineProps({
   ruleset: { type: String, default: '' },
@@ -8,9 +9,10 @@ const props = defineProps({
   size: { type: String, default: 'md' },
 })
 
+const { t } = useI18n()
 const key = computed(() => (props.ruleset || 'OSU').toLowerCase())
 const label = computed(() => RULESET_LABELS[props.ruleset] || props.ruleset || '—')
-const formatLabel = computed(() => (props.format ? FORMAT_SHORT[props.format] || props.format : ''))
+const formatLabel = computed(() => (props.format ? formatShortLabel(props.format, t) || props.format : ''))
 </script>
 
 <template>

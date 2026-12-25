@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { bracket as bracketApi, obs as obsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useConsole } from '@/components/console/consoleContext'
-import { MATCH_STATUS_LABELS } from '@/utils/labels'
+import { LOCALE_OPTIONS } from '@/i18n'
+import { matchStatusLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -11,12 +13,14 @@ import ErrorState from '@/components/ErrorState.vue'
 import CopyField from '@/components/console/CopyField.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 
+const { t: tr } = useI18n()
 const c = useConsole()
 const tid = computed(() => c.id.value)
 const t = computed(() => c.tournament.value)
 
 /* -------------------------------------------------------------- options */
 const matchId = ref('')
+const obsLang = ref('')
 const opaqueBg = ref(false)
 const debug = ref(false)
 const backdrop = ref('checker')
@@ -60,6 +64,7 @@ const path = computed(() => `/obs/${tid.value}`)
 function buildQuery(extra = {}) {
   const q = new URLSearchParams()
   if (matchId.value) q.set('match', matchId.value)
+  if (obsLang.value) q.set('lang', obsLang.value)
   if (opaqueBg.value || extra.bg) q.set('bg', '1')
   if (debug.value) q.set('debug', '1')
   const s = q.toString()
@@ -105,51 +110,58 @@ function openPreview() {
   window.open(`${path.value}${buildQuery()}`, '_blank', 'noopener')
 }
 
-const steps = [
-  { n: '01', title: '添加浏览器源', text: 'OBS → 来源 → 添加 → 浏览器（Browser Source），粘贴上方链接。' },
-  { n: '02', title: '尺寸 1920 × 1080', text: '宽 1920、高 1080；不要填写自定义 CSS，页面背景本身透明。' },
-  { n: '03', title: '不可见时关闭源', text: '勾选「当不可见时关闭源」与「场景激活时刷新浏览器」，节省资源。' },
-  { n: '04', title: '固定比赛（可选）', text: '默认自动跟随：进行中 → 最早未开始 → 最近结束。需要多路直播时为每路固定一场比赛。' },
-]
+const steps = computed(() => [
+  { n: '01', title: tr('console.obs.step1Title'), text: tr('console.obs.step1Desc') },
+  { n: '02', title: tr('console.obs.step2Title'), text: tr('console.obs.step2Desc') },
+  { n: '03', title: tr('console.obs.step3Title'), text: tr('console.obs.step3Desc') },
+  { n: '04', title: tr('console.obs.step4Title'), text: tr('console.obs.step4Desc') },
+])
 </script>
 
 <template>
   <div class="ob">
-    <SectionHeading index="08" eyebrow="直播叠加 OBS" title="OBS 直播叠加层" description="公开只读的 1920×1080 透明叠加页，无需登录；只显示已发布的图池与公开比分。">
+    <SectionHeading index="08" :eyebrow="tr('console.obs.eyebrow')" :title="tr('console.obs.title')" :description="tr('console.obs.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="matchesReq.loading.value || snapReq.loading.value" @click="load">刷新</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="matchesReq.loading.value || snapReq.loading.value" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
-    <ConsoleNotice v-if="t && t.status === 'DRAFT'" tone="warn" title="草稿赛事不会显示叠加层">
-      OBS 页面对草稿赛事返回 404，开放报名后才可使用。
+    <ConsoleNotice v-if="t && t.status === 'DRAFT'" tone="warn" :title="tr('console.obs.draftTitle')">
+      {{ tr('console.obs.draftDesc') }}
     </ConsoleNotice>
 
     <div class="ob__grid">
       <section class="ob__controls panel panel--pad">
-        <CopyField :value="obsUrl" label="浏览器源链接 BROWSER SOURCE URL" />
+        <CopyField :value="obsUrl" :label="tr('console.obs.urlLabel')" />
 
         <div class="ob__opts">
           <label class="ob__field">
-            <span class="tm-eyebrow">比赛 MATCH</span>
-            <el-select v-model="matchId" style="width: 100%" :loading="matchesReq.loading.value" :teleported="true" placeholder="自动跟随">
-              <el-option value="" label="自动跟随（推荐）" />
+            <span class="tm-eyebrow">{{ tr('console.obs.matchLabel') }}</span>
+            <el-select v-model="matchId" style="width: 100%" :loading="matchesReq.loading.value" :teleported="true" :placeholder="tr('console.obs.autoFollowPlaceholder')">
+              <el-option value="" :label="tr('console.obs.autoFollow')" />
               <el-option v-for="o in matchOptions" :key="o.value" :value="o.value" :label="o.label">
                 <span class="ob__opt">
                   <span class="break-anywhere">{{ o.label }}</span>
-                  <span class="tm-xs tm-muted">{{ MATCH_STATUS_LABELS[o.status] }}</span>
+                  <span class="tm-xs tm-muted">{{ matchStatusLabel(o.status, tr) }}</span>
                 </span>
               </el-option>
             </el-select>
           </label>
-          <el-checkbox v-model="opaqueBg">不透明背景（?bg=1，便于在浏览器中查看）</el-checkbox>
-          <el-checkbox v-model="debug">调试信息（?debug=1，显示安全区与连接状态）</el-checkbox>
+          <label class="ob__field">
+            <span class="tm-eyebrow">{{ tr('console.obs.langLabel') }}</span>
+            <el-select v-model="obsLang" style="width: 100%" :teleported="true" :placeholder="tr('console.obs.langFollowBrowser')">
+              <el-option value="" :label="tr('console.obs.langFollowBrowser')" />
+              <el-option v-for="opt in LOCALE_OPTIONS" :key="opt.code" :value="opt.code" :label="opt.label" />
+            </el-select>
+          </label>
+          <el-checkbox v-model="opaqueBg">{{ tr('console.obs.opaqueOpt') }}</el-checkbox>
+          <el-checkbox v-model="debug">{{ tr('console.obs.debugOpt') }}</el-checkbox>
         </div>
 
         <div class="ob__now">
-          <p class="tm-eyebrow">当前输出 NOW SHOWING</p>
-          <ErrorState v-if="snapReq.error.value" compact title="无法读取叠加数据" :error="snapReq.error.value" @retry="loadSnapshot" />
-          <p v-else-if="snapReq.loading.value && !snapReq.loaded.value" class="tm-sm tm-muted">读取中…</p>
+          <p class="tm-eyebrow">{{ tr('console.obs.nowShowing') }}</p>
+          <ErrorState v-if="snapReq.error.value" compact :title="tr('console.obs.snapError')" :error="snapReq.error.value" @retry="loadSnapshot" />
+          <p v-else-if="snapReq.loading.value && !snapReq.loaded.value" class="tm-sm tm-muted">{{ tr('console.obs.reading') }}</p>
           <div v-else-if="snapMatch" class="ob__now-match">
             <StatusStamp type="match" :status="snapMatch.status" size="sm" />
             <span class="tm-num"><strong>M{{ snapMatch.matchNumber ?? snapMatch.id }}</strong></span>
@@ -159,41 +171,41 @@ const steps = [
               {{ snapMatch.entrant2?.displayName || 'TBD' }}
             </span>
           </div>
-          <p v-else class="tm-sm tm-muted">暂无对阵，叠加层仅显示待机内容。</p>
+          <p v-else class="tm-sm tm-muted">{{ tr('console.obs.standby') }}</p>
         </div>
 
         <div class="ob__actions">
-          <TmButton variant="primary" icon-right="external" @click="openPreview">新窗口打开</TmButton>
-          <TmButton variant="secondary" icon-left="refresh" @click="reloadPreview">重新加载预览</TmButton>
+          <TmButton variant="primary" icon-right="external" @click="openPreview">{{ tr('console.obs.openWindow') }}</TmButton>
+          <TmButton variant="secondary" icon-left="refresh" @click="reloadPreview">{{ tr('console.obs.reloadPreview') }}</TmButton>
         </div>
       </section>
 
       <section class="ob__preview">
         <div class="ob__preview-head">
-          <p class="tm-eyebrow">预览 PREVIEW · 16:9</p>
-          <div class="ob__backdrop" role="radiogroup" aria-label="预览背景">
-            <button type="button" role="radio" :aria-checked="backdrop === 'checker'" :class="{ 'is-active': backdrop === 'checker' }" @click="backdrop = 'checker'">棋盘</button>
-            <button type="button" role="radio" :aria-checked="backdrop === 'ink'" :class="{ 'is-active': backdrop === 'ink' }" @click="backdrop = 'ink'">深色</button>
-            <button type="button" role="radio" :aria-checked="backdrop === 'paper'" :class="{ 'is-active': backdrop === 'paper' }" @click="backdrop = 'paper'">浅色</button>
+          <p class="tm-eyebrow">{{ tr('console.obs.previewEyebrow') }}</p>
+          <div class="ob__backdrop" role="radiogroup" :aria-label="tr('console.obs.backdropAria')">
+            <button type="button" role="radio" :aria-checked="backdrop === 'checker'" :class="{ 'is-active': backdrop === 'checker' }" @click="backdrop = 'checker'">{{ tr('console.obs.backdropChecker') }}</button>
+            <button type="button" role="radio" :aria-checked="backdrop === 'ink'" :class="{ 'is-active': backdrop === 'ink' }" @click="backdrop = 'ink'">{{ tr('console.obs.backdropInk') }}</button>
+            <button type="button" role="radio" :aria-checked="backdrop === 'paper'" :class="{ 'is-active': backdrop === 'paper' }" @click="backdrop = 'paper'">{{ tr('console.obs.backdropPaper') }}</button>
           </div>
         </div>
         <div ref="frameBox" class="ob__frame" :class="`is-${backdrop}`">
           <iframe
             :key="`${frameKey}-${previewSrc}`"
             :src="previewSrc"
-            title="OBS 叠加层预览"
+            :title="tr('console.obs.iframeTitle')"
             class="ob__iframe"
             :style="{ transform: `scale(${scale})` }"
             loading="lazy"
             tabindex="-1"
           />
         </div>
-        <p class="tm-xs tm-muted">预览按容器宽度等比缩放 1920×1080 舞台；实际直播请以 OBS 中显示为准。</p>
+        <p class="tm-xs tm-muted">{{ tr('console.obs.previewNote') }}</p>
       </section>
     </div>
 
     <section class="ob__steps">
-      <p class="tm-eyebrow">设置步骤 SETUP</p>
+      <p class="tm-eyebrow">{{ tr('console.obs.setupEyebrow') }}</p>
       <ol>
         <li v-for="s in steps" :key="s.n" class="panel">
           <span class="ob__n tm-num">{{ s.n }}</span>

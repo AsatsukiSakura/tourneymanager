@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useAuthStore } from '@/stores/auth'
-import { formatDecimal, formatNumber } from '@/utils/format'
-import { STAFF_ROLE_LABELS, STAFF_ROLES } from '@/utils/labels'
+import { formatDecimal, formatNumber, hasCjk } from '@/utils/format'
+import { STAFF_ROLES, roleLabel, staffRoleLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import RulesetChip from '@/components/RulesetChip.vue'
@@ -17,6 +18,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TournamentFormDialog from '@/components/TournamentFormDialog.vue'
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 const user = computed(() => auth.user || {})
@@ -53,9 +55,9 @@ const otherTournaments = computed(() => list.value.filter((t) => !assignments.va
 
 const profile = computed(() => [
   { k: 'osu! ID', v: user.value.osuUserId ?? '—' },
-  { k: '全球排名', v: user.value.globalRank != null ? `#${formatNumber(user.value.globalRank)}` : '—' },
+  { k: t('player.globalRank'), v: user.value.globalRank != null ? `#${formatNumber(user.value.globalRank)}` : '—' },
   { k: 'PP', v: user.value.pp != null ? formatDecimal(user.value.pp, 0) : '—' },
-  { k: '地区', v: user.value.countryCode || '—' },
+  { k: t('player.region'), v: user.value.countryCode || '—' },
 ])
 
 const showCreate = ref(false)
@@ -71,11 +73,11 @@ function onCreated(t) {
       <div class="hub__card ticket-lg">
         <UserAvatar :url="user.avatarUrl || ''" :name="user.username" :size="72" />
         <div class="hub__who">
-          <p class="tm-eyebrow hub__eyebrow">PLAYER CARD · 我的</p>
-          <h1 class="hub__name">{{ user.username || '—' }}</h1>
+          <p class="tm-eyebrow hub__eyebrow">{{ t('player.eyebrow') }}</p>
+          <h1 class="hub__name" :class="{ 'has-cjk': hasCjk(user.username) }">{{ user.username || '—' }}</h1>
           <div class="cluster">
-            <StatusStamp v-if="auth.superAdmin" kind="signal" label="超级管理员" />
-            <StatusStamp v-if="assignments.length" kind="accent" :label="`${assignments.length} 项赛事工作`" />
+            <StatusStamp v-if="auth.superAdmin" kind="signal" :label="roleLabel('SUPER_ADMIN', t)" />
+            <StatusStamp v-if="assignments.length" kind="accent" :label="t('player.assignmentsCount', { count: assignments.length })" />
           </div>
         </div>
         <dl class="hub__stats">
@@ -89,22 +91,22 @@ function onCreated(t) {
 
     <div class="hub__grid">
       <section id="staff" class="hub__section">
-        <SectionHeading index="01" eyebrow="工作 STAFF" title="我的赛事工作">
+        <SectionHeading index="01" :eyebrow="t('player.staffEyebrow')" :title="t('player.staffTitle')">
           <template #actions>
-            <TmButton variant="primary" icon-left="plus" @click="showCreate = true">创建赛事</TmButton>
+            <TmButton variant="primary" icon-left="plus" @click="showCreate = true">{{ t('home.createTournament') }}</TmButton>
           </template>
         </SectionHeading>
         <EmptyState
           v-if="!assignments.length && !auth.superAdmin"
           icon="console"
-          title="你还没有担任任何赛事的工作人员"
-          description="创建一项赛事即可成为主办，或请主办为你分配角色。"
+          :title="t('player.noStaffTitle')"
+          :description="t('player.noStaffDesc')"
         />
         <EmptyState
           v-else-if="!assignments.length"
           icon="shield"
-          title="超级管理员可管理所有赛事"
-          description="从赛事页面的「管理台」按钮进入对应赛事的控制台。"
+          :title="t('player.superAdminTitle')"
+          :description="t('player.superAdminDesc')"
         />
         <ul v-else class="hub__assign">
           <li v-for="a in assignments" :key="a.id" class="hub__arow panel">
@@ -114,31 +116,31 @@ function onCreated(t) {
                 <span class="tm-num tm-xs tm-muted">#{{ String(a.id).padStart(3, '0') }}</span>
               </div>
               <RouterLink :to="{ name: 'tournament-overview', params: { id: String(a.id) } }" class="hub__tname">
-                {{ a.t?.name || `赛事 #${a.id}` }}
+                {{ a.t?.name || t('player.tournamentFallback', { id: a.id }) }}
               </RouterLink>
               <div class="cluster">
-                <span v-for="r in a.roles" :key="r" class="hub__role">{{ STAFF_ROLE_LABELS[r] || r }}</span>
+                <span v-for="r in a.roles" :key="r" class="hub__role">{{ staffRoleLabel(r, t) }}</span>
               </div>
             </div>
             <TmButton variant="secondary" size="sm" icon-right="arrowRight" :to="{ name: 'console-overview', params: { id: String(a.id) } }">
-              管理台
+              {{ t('nav.staffConsole') }}
             </TmButton>
           </li>
         </ul>
       </section>
 
       <section class="hub__section">
-        <SectionHeading index="02" eyebrow="参与 ENTRIES" title="我相关的赛事" />
+        <SectionHeading index="02" :eyebrow="t('player.entriesEyebrow')" :title="t('player.entriesTitle')" />
         <LoadingSkeleton v-if="mine.loading.value && !mine.loaded.value" variant="lines" :count="4" />
-        <ErrorState v-else-if="mine.error.value" compact title="无法加载赛事" :error="mine.error.value" @retry="load" />
+        <ErrorState v-else-if="mine.error.value" compact :title="t('player.loadError')" :error="mine.error.value" @retry="load" />
         <EmptyState
           v-else-if="!otherTournaments.length"
           compact
           icon="trophy"
-          title="暂无其他相关赛事"
-          description="报名状态可在各赛事的「报名」或「战队」页查看。"
+          :title="t('player.noEntriesTitle')"
+          :description="t('player.noEntriesDesc')"
         >
-          <TmButton variant="secondary" size="sm" :to="{ name: 'home' }">浏览赛事大厅</TmButton>
+          <TmButton variant="secondary" size="sm" :to="{ name: 'home' }">{{ t('player.browseLobby') }}</TmButton>
         </EmptyState>
         <ul v-else class="hub__list">
           <li v-for="t in otherTournaments" :key="t.id">
@@ -151,11 +153,11 @@ function onCreated(t) {
         </ul>
 
         <div class="hub__guide panel panel--pad panel--quiet">
-          <p class="tm-eyebrow">快速指南 HOW-TO</p>
+          <p class="tm-eyebrow">{{ t('player.howToEyebrow') }}</p>
           <ol>
-            <li><TmIcon name="ticket" :size="16" /><span><strong>个人赛：</strong>进入赛事 →「报名」页填写排名与徽章数，审核结果会实时显示。</span></li>
-            <li><TmIcon name="users" :size="16" /><span><strong>战队赛：</strong>进入赛事 →「战队」页建队或申请加入，队长人数达标后提交审核。</span></li>
-            <li><TmIcon name="broadcast" :size="16" /><span><strong>直播：</strong>工作人员可在管理台获取 OBS 叠加地址。</span></li>
+            <li><TmIcon name="ticket" :size="16" /><span><strong>{{ t('player.guideSoloTitle') }}</strong>{{ t('player.guideSoloBody') }}</span></li>
+            <li><TmIcon name="users" :size="16" /><span><strong>{{ t('player.guideTeamTitle') }}</strong>{{ t('player.guideTeamBody') }}</span></li>
+            <li><TmIcon name="broadcast" :size="16" /><span><strong>{{ t('player.guideObsTitle') }}</strong>{{ t('player.guideObsBody') }}</span></li>
           </ol>
         </div>
       </section>
@@ -202,7 +204,7 @@ function onCreated(t) {
   overflow-wrap: anywhere;
 }
 
-:lang(zh) .hub__name {
+.hub__name.has-cjk {
   letter-spacing: normal;
 }
 

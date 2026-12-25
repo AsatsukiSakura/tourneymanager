@@ -1,18 +1,24 @@
 <script setup>
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
 /**
  * Skeleton blocks that mirror final layouts.
  * variant: lines | cards | table | header | block
  */
-defineProps({
+const props = defineProps({
   variant: { type: String, default: 'lines' },
   count: { type: Number, default: 3 },
   height: { type: [Number, String], default: 120 },
-  label: { type: String, default: '正在加载' },
+  label: { type: String, default: '' },
 })
+
+const { t } = useI18n()
+const resolvedLabel = computed(() => props.label || t('common.loading'))
 </script>
 
 <template>
-  <div class="sk" :class="`sk--${variant}`" role="status" aria-busy="true" :aria-label="label">
+  <div class="sk" :class="`sk--${variant}`" role="status" aria-busy="true" :aria-label="resolvedLabel">
     <template v-if="variant === 'cards'">
       <div v-for="i in count" :key="i" class="sk-card">
         <div class="sk-bar sk-card__cover" />
@@ -43,7 +49,7 @@ defineProps({
     <template v-else>
       <div v-for="i in count" :key="i" class="sk-bar" :style="{ width: `${96 - ((i * 23) % 40)}%`, height: '14px' }" />
     </template>
-    <span class="sr-only">{{ label }}…</span>
+    <span class="sr-only">{{ resolvedLabel }}…</span>
   </div>
 </template>
 

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { qualifiers as qualifiersApi, seeding as seedingApi, stages as stagesApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
@@ -9,10 +10,10 @@ import { confirmAction, SESSION_EDGES, toastError, useConsole } from '@/componen
 import { formatDateTime, formatDecimal, formatScore, formatSeed, formatSigned } from '@/utils/format'
 import {
   OSU_MATCH_URL,
-  QUALIFIER_SESSION_STATUS_LABELS,
   SEEDING_METHODS,
-  SEEDING_METHOD_LABELS,
-  TOURNAMENT_STATUS_LABELS,
+  qualifierSessionStatusLabel,
+  seedingMethodLabel,
+  tournamentStatusLabel,
 } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
@@ -25,6 +26,7 @@ import SeedingExplainer from '@/components/SeedingExplainer.vue'
 import SlotTicket from '@/components/SlotTicket.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 
+const { t: tr } = useI18n()
 const c = useConsole()
 const isMobile = useIsMobile()
 const t = computed(() => c.tournament.value)
@@ -82,9 +84,9 @@ async function createQualifierStage() {
   creatingStage.value = true
   try {
     await stagesApi.create(tid.value, { name: 'Qualifiers', type: 'QUALIFIERS', sortOrder: 0 })
-    ElMessage.success('已创建资格赛赛段，请在「赛段与图池」中添加图池槽位')
+    ElMessage.success(tr('console.qualifiers.stageCreatedToast'))
   } catch (error) {
-    toastError(error, '创建资格赛赛段失败')
+    toastError(error, tr('console.qualifiers.stageCreateFailed'))
   } finally {
     creatingStage.value = false
     loadAll()
@@ -121,16 +123,16 @@ async function saveSession() {
   dlg.fieldErrors = {}
   const name = form.name.trim()
   if (!name) {
-    dlg.fieldErrors = { name: '请填写场次名称' }
+    dlg.fieldErrors = { name: tr('console.qualifiers.sessionNameRequired') }
     return
   }
   if (dlg.mode === 'create' && !form.stageId) {
-    dlg.fieldErrors = { stageId: '请选择资格赛赛段' }
+    dlg.fieldErrors = { stageId: tr('console.qualifiers.stageRequired') }
     return
   }
   const mpLink = form.mpLink.trim()
   if (mpLink && !/^\d+$/.test(mpLink) && !/^https?:\/\//i.test(mpLink)) {
-    dlg.fieldErrors = { mpLink: '请输入 osu! 多人房间链接或纯数字房间 ID' }
+    dlg.fieldErrors = { mpLink: tr('console.qualifiers.mpLinkInvalid') }
     return
   }
   dlg.saving = true
@@ -142,50 +144,50 @@ async function saveSession() {
         mpLink: mpLink || null,
         playedAt: normalizeDateTime(form.playedAt),
       })
-      ElMessage.success('场次已创建')
+      ElMessage.success(tr('console.qualifiers.createdToast'))
     } else {
       const body = { name }
       if (mpLink) body.mpLink = mpLink
       if (form.playedAt) body.playedAt = normalizeDateTime(form.playedAt)
       await qualifiersApi.updateSession(dlg.session.id, body)
-      ElMessage.success('场次已更新')
+      ElMessage.success(tr('console.qualifiers.updatedToast'))
     }
     dlg.open = false
     sessionsReq.run(tid.value)
   } catch (error) {
     const err = toApiError(error)
     dlg.fieldErrors = err.fieldErrors || {}
-    dlg.error = errorMessage(err, '保存失败')
+    dlg.error = errorMessage(err, tr('console.qualifiers.saveFailed'))
   } finally {
     dlg.saving = false
   }
 }
 
 /* ------------------------------------------------------ status changes */
-const STATUS_ACTIONS = {
-  LIVE: { label: '开始', icon: 'broadcast', variant: 'secondary' },
-  COMPLETED: { label: '完成', icon: 'check', variant: 'primary' },
-  VOID: { label: '作废', icon: 'ban', variant: 'ghost' },
-}
+const STATUS_ACTIONS = computed(() => ({
+  LIVE: { label: tr('console.qualifiers.actionStart'), icon: 'broadcast', variant: 'secondary' },
+  COMPLETED: { label: tr('console.qualifiers.actionComplete'), icon: 'check', variant: 'primary' },
+  VOID: { label: tr('console.qualifiers.actionVoid'), icon: 'ban', variant: 'ghost' },
+}))
 const busy = ref('')
 
 function sessionActions(s) {
-  return (SESSION_EDGES[s.status] || []).map((st) => ({ status: st, ...STATUS_ACTIONS[st] }))
+  return (SESSION_EDGES[s.status] || []).map((st) => ({ status: st, ...STATUS_ACTIONS.value[st] }))
 }
 
 async function setStatus(s, status) {
   if (status === 'VOID') {
-    const ok = await confirmAction(`作废后「${s.name}」的成绩将不再计入种子计算，且不可恢复为其他状态。`, '作废场次', {
-      confirmText: '确认作废',
+    const ok = await confirmAction(tr('console.qualifiers.voidConfirm', { name: s.name }), tr('console.qualifiers.voidTitle'), {
+      confirmText: tr('console.qualifiers.voidOk'),
     })
     if (!ok) return
   }
   busy.value = `${s.id}-${status}`
   try {
     await qualifiersApi.updateSession(s.id, { status })
-    ElMessage.success(`「${s.name}」已标记为${QUALIFIER_SESSION_STATUS_LABELS[status]}`)
+    ElMessage.success(tr('console.qualifiers.statusToast', { name: s.name, status: qualifierSessionStatusLabel(status, tr) }))
   } catch (error) {
-    toastError(error, '状态变更失败')
+    toastError(error, tr('console.qualifiers.statusFailed'))
   } finally {
     busy.value = ''
     sessionsReq.run(tid.value)
@@ -197,29 +199,29 @@ async function setStatus(s, status) {
 const generating = ref(false)
 const canGenerate = computed(() => canQualifier.value && t.value?.status === 'QUALIFIERS' && !!qStage.value)
 const generateReason = computed(() => {
-  if (!c.can('qualifier')) return '需要主办、管理员或裁判角色'
-  if (c.isArchived.value) return '赛事已归档'
-  if (t.value?.status !== 'QUALIFIERS') return `仅「资格赛」阶段可生成种子，当前为「${TOURNAMENT_STATUS_LABELS[t.value?.status] || '—'}」`
-  if (!standings.value.length) return '榜单为空，生成后所有种子将被清空'
+  if (!c.can('qualifier')) return tr('console.qualifiers.needRole')
+  if (c.isArchived.value) return tr('console.qualifiers.archived')
+  if (t.value?.status !== 'QUALIFIERS') return tr('console.qualifiers.onlyQualifiersPhase', { status: tournamentStatusLabel(t.value?.status, tr) })
+  if (!standings.value.length) return tr('console.qualifiers.emptyStandingsWarn')
   return ''
 })
 
 async function generate() {
   const n = standings.value.length
   const ok = await confirmAction(
-    `将清空当前所有参赛者的种子，并按「${SEEDING_METHOD_LABELS[method.value] || method.value}」榜单顺序写入 1–${n || 'N'}。若对阵已生成，需要重建对阵才会生效。`,
-    '生成种子',
-    { confirmText: '生成种子', type: 'warning' },
+    tr('console.qualifiers.generateConfirm', { method: seedingMethodLabel(method.value, tr), count: n || 'N' }),
+    tr('console.qualifiers.generate'),
+    { confirmText: tr('console.qualifiers.generate'), type: 'warning' },
   )
   if (!ok) return
   generating.value = true
   try {
     const res = await seedingApi.generate(tid.value, { stageId: qStage.value?.id ?? null, method: method.value || null })
     if (res && Array.isArray(res.standings)) seedingReq.data.value = res
-    ElMessage.success(res && res.generated === false ? '榜单为空，未写入种子' : '种子已写入')
+    ElMessage.success(res && res.generated === false ? tr('console.qualifiers.generatedEmpty') : tr('console.qualifiers.generatedOk'))
     c.reload()
   } catch (error) {
-    toastError(error, '生成种子失败')
+    toastError(error, tr('console.qualifiers.generateFailed'))
   } finally {
     generating.value = false
   }
@@ -233,7 +235,11 @@ function metric(row) {
 }
 const metricLabel = computed(() => {
   const m = seedingData.value?.method || method.value
-  return m === 'Z_SCORE' ? '平均 Z' : m === 'AVG_RANK' ? '平均排名' : '总分'
+  return m === 'Z_SCORE'
+    ? tr('tournament.standings.metricAvgZ')
+    : m === 'AVG_RANK'
+      ? tr('tournament.standings.metricAvgRank')
+      : tr('tournament.standings.metricTotal')
 })
 const showTotal = computed(() => (seedingData.value?.method || method.value) !== 'TOTAL_SCORE')
 
@@ -244,45 +250,48 @@ function refresh() {
 
 <template>
   <div class="qv">
-    <SectionHeading index="05" eyebrow="资格赛 QUALIFIERS" title="资格赛与种子" description="管理资格赛场次（多人房间），录入或导入成绩，最后按榜单生成种子。">
+    <SectionHeading index="05" :eyebrow="tr('console.qualifiers.eyebrow')" :title="tr('console.qualifiers.title')" :description="tr('console.qualifiers.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="sessionsReq.loading.value || stagesReq.loading.value" @click="refresh">刷新</TmButton>
-        <TmButton v-if="canQualifier && qStage" size="sm" variant="primary" icon-left="plus" @click="openCreate">新建场次</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="sessionsReq.loading.value || stagesReq.loading.value" @click="refresh">{{ tr('common.refresh') }}</TmButton>
+        <TmButton v-if="canQualifier && qStage" size="sm" variant="primary" icon-left="plus" @click="openCreate">{{ tr('console.qualifiers.newSession') }}</TmButton>
       </template>
     </SectionHeading>
 
-    <ConsoleNotice v-if="!c.can('qualifier')" tone="lock" title="只读模式">资格赛场次与种子生成需要主办、管理员或裁判角色。</ConsoleNotice>
+    <ConsoleNotice v-if="!c.can('qualifier')" tone="lock" :title="tr('common.readonlyMode')">{{ tr('console.qualifiers.readonlyDesc') }}</ConsoleNotice>
 
     <LoadingSkeleton v-if="stagesReq.loading.value && !stagesReq.loaded.value" variant="block" :height="120" />
-    <ErrorState v-else-if="stagesReq.error.value && !stagesReq.loaded.value" title="无法加载赛段" :error="stagesReq.error.value" @retry="loadAll" />
+    <ErrorState v-else-if="stagesReq.error.value && !stagesReq.loaded.value" :title="tr('console.qualifiers.loadStagesError')" :error="stagesReq.error.value" @retry="loadAll" />
 
     <EmptyState
       v-else-if="stagesReq.loaded.value && !qStage"
       icon="target"
-      title="还没有资格赛赛段"
-      description="资格赛场次必须挂在 QUALIFIERS 类型的赛段下，其图池槽位决定计入种子的谱面。"
+      :title="tr('console.qualifiers.noStageTitle')"
+      :description="tr('console.qualifiers.noStageDesc')"
     >
-      <TmButton v-if="canCreateStage" variant="primary" icon-left="plus" :loading="creatingStage" @click="createQualifierStage">创建资格赛赛段</TmButton>
-      <TmButton variant="secondary" :to="{ name: 'console-stages', params: { id: tid } }" icon-right="arrowRight">前往赛段与图池</TmButton>
+      <TmButton v-if="canCreateStage" variant="primary" icon-left="plus" :loading="creatingStage" @click="createQualifierStage">{{ tr('console.qualifiers.createStageBtn') }}</TmButton>
+      <TmButton variant="secondary" :to="{ name: 'console-stages', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.qualifiers.goToStages') }}</TmButton>
     </EmptyState>
 
     <template v-else-if="qStage">
       <!-- Sessions -->
       <section class="qv__section">
         <div class="qv__subhead">
-          <p class="tm-eyebrow"><span class="qv__idx">A</span> / 场次 SESSIONS</p>
+          <p class="tm-eyebrow"><span class="qv__idx">A</span> / {{ tr('console.qualifiers.sessionsEyebrow') }}</p>
           <span class="tm-xs tm-muted">
-            赛段 <strong>{{ qStage.name }}</strong> ·
-            图池
-            <template v-if="qStage.mappool">
-              <span class="tm-num">{{ qStage.mappool.slotCount ?? 0 }}</span> 个槽位{{ qStage.mappool.published ? '（已发布）' : '（未发布）' }}
-            </template>
-            <template v-else>—</template>
+            {{ tr('console.qualifiers.stageInfo', {
+              stage: qStage.name,
+              slots: qStage.mappool
+                ? tr('console.qualifiers.slotsStatus', {
+                    count: qStage.mappool.slotCount ?? 0,
+                    state: qStage.mappool.published ? tr('console.qualifiers.statePublished') : tr('console.qualifiers.stateDraft'),
+                  })
+                : '—',
+            }) }}
           </span>
         </div>
 
-        <ConsoleNotice v-if="qStage.mappool && !(qStage.mappool.slotCount > 0)" tone="warn" title="资格赛图池为空">
-          没有槽位时无法录入成绩，也无法计算种子。
+        <ConsoleNotice v-if="qStage.mappool && !(qStage.mappool.slotCount > 0)" tone="warn" :title="tr('console.qualifiers.emptyPoolTitle')">
+          {{ tr('console.qualifiers.emptyPoolDesc') }}
           <template #actions>
             <TmButton
               v-if="c.can('mappool')"
@@ -290,15 +299,15 @@ function refresh() {
               :to="{ name: 'console-mappool-editor', params: { id: tid, mappoolId: String(qStage.mappool.id) } }"
               icon-right="arrowRight"
             >
-              编辑图池
+              {{ tr('console.stages.editPool') }}
             </TmButton>
           </template>
         </ConsoleNotice>
 
         <LoadingSkeleton v-if="sessionsReq.loading.value && !sessionsReq.loaded.value" variant="table" :count="3" />
-        <ErrorState v-else-if="sessionsReq.error.value" title="无法加载场次" :error="sessionsReq.error.value" @retry="sessionsReq.run(tid)" />
-        <EmptyState v-else-if="!sessions.length" icon="calendar" title="还没有资格赛场次" description="为每个多人房间创建一个场次，然后录入或导入成绩。" compact>
-          <TmButton v-if="canQualifier" variant="primary" size="sm" icon-left="plus" @click="openCreate">新建场次</TmButton>
+        <ErrorState v-else-if="sessionsReq.error.value" :title="tr('console.qualifiers.loadSessionsError')" :error="sessionsReq.error.value" @retry="sessionsReq.run(tid)" />
+        <EmptyState v-else-if="!sessions.length" icon="calendar" :title="tr('console.qualifiers.emptySessionsTitle')" :description="tr('console.qualifiers.emptySessionsDesc')" compact>
+          <TmButton v-if="canQualifier" variant="primary" size="sm" icon-left="plus" @click="openCreate">{{ tr('console.qualifiers.newSession') }}</TmButton>
         </EmptyState>
 
         <ul v-else class="qv__sessions">
@@ -311,17 +320,17 @@ function refresh() {
                 <StatusStamp type="session" :status="s.status" size="sm" />
               </div>
               <div class="qv__s-meta">
-                <span><TmIcon name="clock" :size="13" /> <span class="tm-num">{{ s.playedAt ? formatDateTime(s.playedAt) + ' UTC+8' : '时间未定' }}</span></span>
-                <span><TmIcon name="list" :size="13" /> <span class="tm-num">{{ s.scoreCount ?? 0 }}</span> 条成绩</span>
+                <span><TmIcon name="clock" :size="13" /> <span class="tm-num">{{ s.playedAt ? formatDateTime(s.playedAt) + ' UTC+8' : tr('common.countdownUndefined') }}</span></span>
+                <span><TmIcon name="list" :size="13" /> {{ tr('console.qualifiers.scoresCount', { count: s.scoreCount ?? 0 }) }}</span>
                 <a v-if="OSU_MATCH_URL(s.mpLink)" :href="OSU_MATCH_URL(s.mpLink)" target="_blank" rel="noopener noreferrer">
                   <TmIcon name="external" :size="13" /> mp <span class="tm-num">{{ s.mpMatchId || '' }}</span>
                 </a>
-                <span v-if="s.createdByUsername" class="tm-muted">由 {{ s.createdByUsername }} 创建</span>
+                <span v-if="s.createdByUsername" class="tm-muted">{{ tr('common.createdBy', { name: s.createdByUsername }) }}</span>
               </div>
             </div>
             <div class="qv__s-actions">
               <TmButton size="sm" variant="secondary" icon-left="pencil" :to="{ name: 'console-qualifier-session', params: { id: tid, sessionId: String(s.id) } }">
-                {{ canQualifier && s.status !== 'VOID' ? '录入成绩' : '查看成绩' }}
+                {{ canQualifier && s.status !== 'VOID' ? tr('console.qualifiers.enterScores') : tr('console.qualifiers.viewScores') }}
               </TmButton>
               <template v-if="canQualifier">
                 <TmButton
@@ -336,7 +345,7 @@ function refresh() {
                 >
                   {{ a.label }}
                 </TmButton>
-                <TmButton v-if="s.status !== 'VOID'" size="sm" variant="ghost" aria-label="编辑场次" icon-left="menu" @click="openEdit(s)" />
+                <TmButton v-if="s.status !== 'VOID'" size="sm" variant="ghost" :aria-label="tr('console.qualifiers.editSession')" icon-left="menu" @click="openEdit(s)" />
               </template>
             </div>
           </li>
@@ -346,15 +355,15 @@ function refresh() {
       <!-- Seeding -->
       <section class="qv__section">
         <div class="qv__subhead">
-          <p class="tm-eyebrow"><span class="qv__idx">B</span> / 种子 SEEDING</p>
+          <p class="tm-eyebrow"><span class="qv__idx">B</span> / {{ tr('console.qualifiers.seedingEyebrow') }}</p>
           <div class="qv__seed-controls">
-            <el-select v-model="method" size="default" style="width: 180px" aria-label="种子方法" :teleported="true">
-              <el-option v-for="m in SEEDING_METHODS" :key="m" :value="m" :label="SEEDING_METHOD_LABELS[m]" />
+            <el-select v-model="method" size="default" style="width: 180px" :aria-label="tr('console.qualifiers.methodAria')" :teleported="true">
+              <el-option v-for="m in SEEDING_METHODS" :key="m" :value="m" :label="seedingMethodLabel(m, tr)" />
             </el-select>
-            <TmButton size="sm" icon-left="refresh" :loading="seedingReq.loading.value" @click="loadSeeding">预览</TmButton>
+            <TmButton size="sm" icon-left="refresh" :loading="seedingReq.loading.value" @click="loadSeeding">{{ tr('console.qualifiers.preview') }}</TmButton>
             <el-tooltip :disabled="!generateReason" :content="generateReason" placement="top">
               <span>
-                <TmButton variant="signal" size="sm" icon-left="star" :loading="generating" :disabled="!canGenerate" @click="generate">生成种子</TmButton>
+                <TmButton variant="signal" size="sm" icon-left="star" :loading="generating" :disabled="!canGenerate" @click="generate">{{ tr('console.qualifiers.generate') }}</TmButton>
               </span>
             </el-tooltip>
           </div>
@@ -363,15 +372,15 @@ function refresh() {
         <div class="qv__seed-grid">
           <div class="qv__seed-table">
             <p v-if="method && t && method !== t.seedingMethod" class="tm-xs qv__method-note">
-              当前预览方法与赛事配置（{{ SEEDING_METHOD_LABELS[t.seedingMethod] || t.seedingMethod }}）不同；生成种子将使用所选方法。
+              {{ tr('console.qualifiers.diffMethodNote', { configured: seedingMethodLabel(t.seedingMethod, tr) }) }}
             </p>
             <LoadingSkeleton v-if="seedingReq.loading.value && !seedingReq.loaded.value" variant="table" :count="5" />
-            <ErrorState v-else-if="seedingReq.error.value" title="无法计算榜单" :error="seedingReq.error.value" @retry="loadSeeding" />
+            <ErrorState v-else-if="seedingReq.error.value" :title="tr('tournament.standings.loadError')" :error="seedingReq.error.value" @retry="loadSeeding" />
             <EmptyState
               v-else-if="!standings.length"
               icon="star"
-              title="暂无可计算的成绩"
-              description="录入资格赛成绩后，这里会实时显示榜单预览（不写库）。"
+              :title="tr('console.qualifiers.noScoresTitle')"
+              :description="tr('console.qualifiers.noScoresDesc')"
               compact
             />
             <div v-else class="panel data-table-wrap" :class="{ 'is-busy': seedingReq.loading.value }">
@@ -379,10 +388,10 @@ function refresh() {
                 <thead>
                   <tr>
                     <th class="align-right">#</th>
-                    <th>参赛者</th>
+                    <th>{{ tr('common.entrant') }}</th>
                     <th class="align-right">{{ metricLabel }}</th>
-                    <th v-if="showTotal && !isMobile" class="align-right">总分</th>
-                    <th class="align-right">图数</th>
+                    <th v-if="showTotal && !isMobile" class="align-right">{{ tr('common.totalScore') }}</th>
+                    <th class="align-right">{{ tr('tournament.standings.colMaps') }}</th>
                     <template v-if="!isMobile">
                       <th v-for="sl in seedSlots" :key="sl.id" class="align-right">
                         <SlotTicket :category="sl.category" :label="sl.label" size="sm" />
@@ -406,7 +415,7 @@ function refresh() {
                 </tbody>
               </table>
             </div>
-            <p v-if="seedingData && seedingData.generated" class="tm-xs tm-muted">榜单顺序已写入参赛者种子。</p>
+            <p v-if="seedingData && seedingData.generated" class="tm-xs tm-muted">{{ tr('console.qualifiers.generatedNote') }}</p>
           </div>
           <aside class="qv__explain panel panel--pad">
             <SeedingExplainer :method="method || t?.seedingMethod || 'Z_SCORE'" />
@@ -415,37 +424,37 @@ function refresh() {
       </section>
     </template>
 
-    <el-dialog v-model="dlg.open" :title="dlg.mode === 'create' ? '新建资格赛场次' : '编辑场次'" :width="isMobile ? '94%' : '500px'" append-to-body>
+    <el-dialog v-model="dlg.open" :title="dlg.mode === 'create' ? tr('console.qualifiers.newSessionTitle') : tr('console.qualifiers.editSession')" :width="isMobile ? '94%' : '500px'" append-to-body>
       <el-form label-position="top" @submit.prevent="saveSession">
-        <el-form-item v-if="dlg.mode === 'create'" label="资格赛赛段" required :error="dlg.fieldErrors.stageId">
+        <el-form-item v-if="dlg.mode === 'create'" :label="tr('console.qualifiers.stageLabel')" required :error="dlg.fieldErrors.stageId">
           <el-select v-model="form.stageId" style="width: 100%" :teleported="true">
             <el-option v-for="s in qualifierStages" :key="s.id" :value="s.id" :label="s.name" />
           </el-select>
         </el-form-item>
-        <el-form-item label="场次名称" required :error="dlg.fieldErrors.name">
-          <el-input v-model="form.name" maxlength="80" show-word-limit placeholder="例如 Lobby 01" />
+        <el-form-item :label="tr('console.qualifiers.sessionName')" required :error="dlg.fieldErrors.name">
+          <el-input v-model="form.name" maxlength="80" show-word-limit :placeholder="tr('console.qualifiers.sessionNamePlaceholder')" />
         </el-form-item>
-        <el-form-item label="mp 链接（可选）" :error="dlg.fieldErrors.mpLink">
-          <el-input v-model="form.mpLink" maxlength="255" placeholder="https://osu.ppy.sh/community/matches/12345 或 12345" />
+        <el-form-item :label="tr('console.qualifiers.mpLinkOptional')" :error="dlg.fieldErrors.mpLink">
+          <el-input v-model="form.mpLink" maxlength="255" placeholder="https://osu.ppy.sh/community/matches/12345 / 12345" />
         </el-form-item>
-        <el-form-item label="比赛时间（UTC+8，可选）" :error="dlg.fieldErrors.playedAt">
+        <el-form-item :label="tr('console.qualifiers.playedAtLabel')" :error="dlg.fieldErrors.playedAt">
           <el-date-picker
             v-model="form.playedAt"
             type="datetime"
             value-format="YYYY-MM-DDTHH:mm:ss"
             format="YYYY-MM-DD HH:mm"
-            placeholder="选择时间"
+            :placeholder="tr('common.pickTime')"
             style="width: 100%"
             :teleported="true"
           />
         </el-form-item>
-        <p v-if="dlg.mode === 'edit'" class="tm-xs tm-muted">留空的 mp 链接与时间保持不变。</p>
+        <p v-if="dlg.mode === 'edit'" class="tm-xs tm-muted">{{ tr('console.qualifiers.editKeepHint') }}</p>
         <el-alert v-if="dlg.error" type="error" :title="dlg.error" :closable="false" show-icon />
       </el-form>
       <template #footer>
         <div class="qv__footer">
-          <TmButton variant="ghost" @click="dlg.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="dlg.saving" @click="saveSession">{{ dlg.mode === 'create' ? '创建场次' : '保存' }}</TmButton>
+          <TmButton variant="ghost" @click="dlg.open = false">{{ tr('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="dlg.saving" @click="saveSession">{{ dlg.mode === 'create' ? tr('console.qualifiers.createBtn') : tr('common.save') }}</TmButton>
         </div>
       </template>
     </el-dialog>

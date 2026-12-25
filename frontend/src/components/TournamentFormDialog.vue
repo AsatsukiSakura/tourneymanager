@@ -1,12 +1,15 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { tournaments as tournamentsApi, errorMessage, toApiError } from '@/api'
 import {
-  BRACKET_TYPE_LABELS,
-  FORMAT_LABELS,
+  BRACKET_TYPES,
   RULESET_LABELS,
-  SEEDING_METHOD_LABELS,
+  SEEDING_METHODS,
+  bracketTypeLabel,
+  formatLabel,
+  seedingMethodLabel,
 } from '@/utils/labels'
 import { useIsMobile } from '@/composables/useMediaQuery'
 
@@ -21,6 +24,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
+const { t: tr } = useI18n()
 const isMobile = useIsMobile()
 const formRef = ref(null)
 const saving = ref(false)
@@ -71,14 +75,14 @@ watch(
   { immediate: true },
 )
 
-const rules = {
+const rules = computed(() => ({
   name: [
-    { required: true, message: '请填写赛事名称', trigger: 'blur' },
-    { max: 120, message: '名称不超过 120 个字符', trigger: 'blur' },
+    { required: true, message: tr('tournament.form.nameRequired'), trigger: 'blur' },
+    { max: 120, message: tr('tournament.form.nameMax'), trigger: 'blur' },
   ],
-  ruleset: [{ required: true, message: '请选择模式', trigger: 'change' }],
-  description: [{ max: 2000, message: '简介不超过 2000 个字符', trigger: 'blur' }],
-}
+  ruleset: [{ required: true, message: tr('tournament.form.rulesetRequired'), trigger: 'change' }],
+  description: [{ max: 2000, message: tr('tournament.form.descriptionMax'), trigger: 'blur' }],
+}))
 
 function nullable(v) {
   return v === '' || v === undefined ? null : v
@@ -126,11 +130,11 @@ async function submit() {
   if (!valid) return
   const body = payload()
   if (body.minRank && body.maxRank && body.minRank > body.maxRank) {
-    fieldErrors.value = { maxRank: '最高排名需不小于最低排名' }
+    fieldErrors.value = { maxRank: tr('tournament.form.rankRangeError') }
     return
   }
   if (isTeam.value && body.teamMinSize && body.teamMaxSize && body.teamMinSize > body.teamMaxSize) {
-    fieldErrors.value = { teamMaxSize: '人数上限需不小于下限' }
+    fieldErrors.value = { teamMaxSize: tr('tournament.form.teamSizeError') }
     return
   }
   saving.value = true
@@ -138,7 +142,7 @@ async function submit() {
     const res = isEdit.value
       ? await tournamentsApi.update(props.tournament.id, body)
       : await tournamentsApi.create(body)
-    ElMessage.success(isEdit.value ? '赛事配置已保存' : '赛事已创建（草稿）')
+    ElMessage.success(isEdit.value ? tr('tournament.form.savedToast') : tr('tournament.form.createdToast'))
     emit('saved', res)
     close()
   } catch (error) {
@@ -154,7 +158,7 @@ async function submit() {
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="isEdit ? '编辑赛事配置' : '创建赛事'"
+    :title="isEdit ? tr('tournament.form.editTitle') : tr('tournament.form.createTitle')"
     width="640px"
     :fullscreen="isMobile"
     :close-on-click-modal="false"
@@ -163,65 +167,65 @@ async function submit() {
   >
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="tfd" @submit.prevent="submit">
       <p class="tfd__intro tm-sm tm-muted">
-        新赛事以「草稿」状态创建，你将自动成为主办（HOST）。时间均为 UTC+8（Asia/Shanghai）。
+        {{ tr('tournament.form.intro') }}
       </p>
 
-      <el-form-item label="赛事名称" prop="name" :error="fieldErrors.name">
-        <el-input v-model="form.name" maxlength="120" show-word-limit placeholder="例如 Winter Star Cup 2027" />
+      <el-form-item :label="tr('tournament.form.name')" prop="name" :error="fieldErrors.name">
+        <el-input v-model="form.name" maxlength="120" show-word-limit :placeholder="tr('tournament.form.namePlaceholder')" />
       </el-form-item>
 
       <div class="tfd__grid">
-        <el-form-item label="模式 Ruleset" prop="ruleset" :error="fieldErrors.ruleset">
+        <el-form-item :label="tr('tournament.form.ruleset')" prop="ruleset" :error="fieldErrors.ruleset">
           <el-select v-model="form.ruleset" :disabled="!isDraft">
             <el-option v-for="(label, key) in RULESET_LABELS" :key="key" :label="label" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item label="赛制 Format" :error="fieldErrors.format">
+        <el-form-item :label="tr('tournament.form.format')" :error="fieldErrors.format">
           <el-select v-model="form.format" :disabled="!isDraft">
-            <el-option label="1v1 个人赛" value="SOLO_1V1" />
-            <el-option label="战队赛 · 自由组队" value="TEAM_PREMADE" />
-            <el-option :label="`${FORMAT_LABELS.TEAM_DRAFT}（暂未开放）`" value="TEAM_DRAFT" disabled />
+            <el-option :label="formatLabel('SOLO_1V1', tr)" value="SOLO_1V1" />
+            <el-option :label="formatLabel('TEAM_PREMADE', tr)" value="TEAM_PREMADE" />
+            <el-option :label="tr('tournament.form.teamDraftDisabled', { label: formatLabel('TEAM_DRAFT', tr) })" value="TEAM_DRAFT" disabled />
           </el-select>
         </el-form-item>
-        <el-form-item label="开赛日期" :error="fieldErrors.startDate">
-          <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
+        <el-form-item :label="tr('tournament.form.startDate')" :error="fieldErrors.startDate">
+          <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" :placeholder="tr('common.pickDate')" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="种子计算方法" :error="fieldErrors.seedingMethod">
+        <el-form-item :label="tr('tournament.form.seedingMethod')" :error="fieldErrors.seedingMethod">
           <el-select v-model="form.seedingMethod">
-            <el-option v-for="(label, key) in SEEDING_METHOD_LABELS" :key="key" :label="label" :value="key" />
+            <el-option v-for="key in SEEDING_METHODS" :key="key" :label="seedingMethodLabel(key, tr)" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item label="淘汰赛类型" :error="fieldErrors.bracketType">
+        <el-form-item :label="tr('tournament.form.bracketType')" :error="fieldErrors.bracketType">
           <el-select v-model="form.bracketType">
-            <el-option v-for="(label, key) in BRACKET_TYPE_LABELS" :key="key" :label="label" :value="key" />
+            <el-option v-for="key in BRACKET_TYPES" :key="key" :label="bracketTypeLabel(key, tr)" :value="key" />
           </el-select>
         </el-form-item>
       </div>
 
-      <el-form-item label="赛事简介" prop="description" :error="fieldErrors.description">
-        <el-input v-model="form.description" type="textarea" :rows="4" maxlength="2000" show-word-limit placeholder="规则、奖励、联系方式……" />
+      <el-form-item :label="tr('tournament.form.description')" prop="description" :error="fieldErrors.description">
+        <el-input v-model="form.description" type="textarea" :rows="4" maxlength="2000" show-word-limit :placeholder="tr('tournament.form.descriptionPlaceholder')" />
       </el-form-item>
 
       <div class="tfd__group">
-        <p class="tm-eyebrow">报名窗口 · UTC+8</p>
+        <p class="tm-eyebrow">{{ tr('tournament.form.windowGroup') }}</p>
         <div class="tfd__grid">
-          <el-form-item label="开放时间" :error="fieldErrors.registrationOpensAt">
+          <el-form-item :label="tr('tournament.form.opensAt')" :error="fieldErrors.registrationOpensAt">
             <el-date-picker
               v-model="form.registrationOpensAt"
               type="datetime"
               value-format="YYYY-MM-DDTHH:mm:ss"
               format="YYYY-MM-DD HH:mm"
-              placeholder="不限"
+              :placeholder="tr('common.unlimited')"
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item label="截止时间" :error="fieldErrors.registrationClosesAt">
+          <el-form-item :label="tr('tournament.form.closesAt')" :error="fieldErrors.registrationClosesAt">
             <el-date-picker
               v-model="form.registrationClosesAt"
               type="datetime"
               value-format="YYYY-MM-DDTHH:mm:ss"
               format="YYYY-MM-DD HH:mm"
-              placeholder="不限"
+              :placeholder="tr('common.unlimited')"
               style="width: 100%"
             />
           </el-form-item>
@@ -229,30 +233,30 @@ async function submit() {
       </div>
 
       <div class="tfd__group">
-        <p class="tm-eyebrow">资格限制（留空表示不限）</p>
+        <p class="tm-eyebrow">{{ tr('tournament.form.eligibilityGroup') }}</p>
         <div class="tfd__grid tfd__grid--4">
-          <el-form-item label="最高排名（数字小）" :error="fieldErrors.minRank">
+          <el-form-item :label="tr('tournament.form.minRank')" :error="fieldErrors.minRank">
             <el-input-number v-model="form.minRank" :min="1" :step="1" step-strictly controls-position="right" placeholder="1" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="最低排名（数字大）" :error="fieldErrors.maxRank">
-            <el-input-number v-model="form.maxRank" :min="1" :step="1" step-strictly controls-position="right" placeholder="不限" style="width: 100%" />
+          <el-form-item :label="tr('tournament.form.maxRank')" :error="fieldErrors.maxRank">
+            <el-input-number v-model="form.maxRank" :min="1" :step="1" step-strictly controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="BWS 下限" :error="fieldErrors.minBws">
-            <el-input-number v-model="form.minBws" :min="0" :precision="2" controls-position="right" placeholder="不限" style="width: 100%" />
+          <el-form-item :label="tr('tournament.form.minBws')" :error="fieldErrors.minBws">
+            <el-input-number v-model="form.minBws" :min="0" :precision="2" controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="BWS 上限" :error="fieldErrors.maxBws">
-            <el-input-number v-model="form.maxBws" :min="0" :precision="2" controls-position="right" placeholder="不限" style="width: 100%" />
+          <el-form-item :label="tr('tournament.form.maxBws')" :error="fieldErrors.maxBws">
+            <el-input-number v-model="form.maxBws" :min="0" :precision="2" controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
           </el-form-item>
         </div>
       </div>
 
       <div v-if="isTeam" class="tfd__group">
-        <p class="tm-eyebrow">队伍人数（2–16）</p>
+        <p class="tm-eyebrow">{{ tr('tournament.form.teamSizeGroup') }}</p>
         <div class="tfd__grid">
-          <el-form-item label="人数下限" :error="fieldErrors.teamMinSize">
+          <el-form-item :label="tr('tournament.form.teamMinSize')" :error="fieldErrors.teamMinSize">
             <el-input-number v-model="form.teamMinSize" :min="2" :max="16" :step="1" step-strictly style="width: 100%" />
           </el-form-item>
-          <el-form-item label="人数上限" :error="fieldErrors.teamMaxSize">
+          <el-form-item :label="tr('tournament.form.teamMaxSize')" :error="fieldErrors.teamMaxSize">
             <el-input-number v-model="form.teamMaxSize" :min="2" :max="16" :step="1" step-strictly style="width: 100%" />
           </el-form-item>
         </div>
@@ -263,8 +267,8 @@ async function submit() {
 
     <template #footer>
       <div class="tfd__footer">
-        <el-button @click="close">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submit">{{ isEdit ? '保存配置' : '创建赛事' }}</el-button>
+        <el-button @click="close">{{ tr('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">{{ isEdit ? tr('tournament.form.saveConfig') : tr('tournament.form.createTitle') }}</el-button>
       </div>
     </template>
   </el-dialog>

@@ -1,10 +1,11 @@
 <script setup>
 import { computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useAuthStore } from '@/stores/auth'
-import { ROLE_LABELS } from '@/utils/labels'
+import { roleLabel } from '@/utils/labels'
 import { provideConsoleContext } from '@/components/console/consoleContext'
 import StatusStamp from '@/components/StatusStamp.vue'
 import RulesetChip from '@/components/RulesetChip.vue'
@@ -13,6 +14,7 @@ import TmIcon from '@/components/TmIcon.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ErrorState from '@/components/ErrorState.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -59,22 +61,22 @@ provideConsoleContext({
 
 const hasAccess = computed(() => can('view'))
 const staffRoleChips = computed(() =>
-  roles.value.filter((r) => r !== 'PLAYER').map((r) => ({ key: r, label: ROLE_LABELS[r] || r, host: r === 'HOST' || r === 'SUPER_ADMIN' })),
+  roles.value.filter((r) => r !== 'PLAYER').map((r) => ({ key: r, label: roleLabel(r, t), host: r === 'HOST' || r === 'SUPER_ADMIN' })),
 )
 
-const ITEMS = [
-  { name: 'console-overview', label: '概览', en: 'OVERVIEW', icon: 'grid', perm: 'view' },
-  { name: 'console-registrations', label: '报名审核', en: 'ENTRIES', icon: 'user', perm: 'review', solo: true },
-  { name: 'console-teams', label: '队伍审核', en: 'TEAMS', icon: 'users', perm: 'review', team: true },
-  { name: 'console-stages', label: '赛段与图池', en: 'STAGES', icon: 'music', perm: 'mappool' },
-  { name: 'console-qualifiers', label: '资格赛与种子', en: 'QUALIFIERS', icon: 'target', perm: 'qualifier' },
-  { name: 'console-bracket', label: '对阵与比赛', en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'] },
-  { name: 'console-roles', label: '工作人员', en: 'STAFF', icon: 'shield', perm: 'view' },
-  { name: 'console-obs', label: 'OBS 直播', en: 'OBS', icon: 'broadcast', perm: ['obs', 'view'] },
-]
+const ITEMS = computed(() => [
+  { name: 'console-overview', label: t('console.layout.navOverview'), en: 'OVERVIEW', icon: 'grid', perm: 'view' },
+  { name: 'console-registrations', label: t('console.layout.navRegistrations'), en: 'ENTRIES', icon: 'user', perm: 'review', solo: true },
+  { name: 'console-teams', label: t('console.layout.navTeams'), en: 'TEAMS', icon: 'users', perm: 'review', team: true },
+  { name: 'console-stages', label: t('console.layout.navStages'), en: 'STAGES', icon: 'music', perm: 'mappool' },
+  { name: 'console-qualifiers', label: t('console.layout.navQualifiers'), en: 'QUALIFIERS', icon: 'target', perm: 'qualifier' },
+  { name: 'console-bracket', label: t('console.layout.navBracket'), en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'] },
+  { name: 'console-roles', label: t('console.layout.navRoles'), en: 'STAFF', icon: 'shield', perm: 'view' },
+  { name: 'console-obs', label: t('console.layout.navObs'), en: 'OBS', icon: 'broadcast', perm: ['obs', 'view'] },
+])
 
 const navItems = computed(() =>
-  ITEMS.filter((item) => {
+  ITEMS.value.filter((item) => {
     const perms = Array.isArray(item.perm) ? item.perm : [item.perm]
     if (!perms.some((p) => can(p))) return false
     if (item.solo && isTeam.value) return false
@@ -106,11 +108,11 @@ const errorKind = computed(() => {
     <!-- Not signed in -->
     <section v-if="auth.loaded && !auth.isAuthenticated" class="cs__gate panel panel--pad">
       <p class="cs__code tm-num" aria-hidden="true">401</p>
-      <h1 class="tm-h2">请先登录</h1>
-      <p class="tm-secondary">管理台仅对该赛事的工作人员开放，请使用 osu! 账号登录后再访问。</p>
+      <h1 class="tm-h2">{{ t('console.layout.authTitle') }}</h1>
+      <p class="tm-secondary">{{ t('console.layout.authDesc') }}</p>
       <div class="cluster">
-        <TmButton variant="primary" :to="loginTo" icon-left="login">登录</TmButton>
-        <TmButton variant="ghost" :to="publicTo">查看公开页面</TmButton>
+        <TmButton variant="primary" :to="loginTo" icon-left="login">{{ t('nav.login') }}</TmButton>
+        <TmButton variant="ghost" :to="publicTo">{{ t('console.layout.viewPublic') }}</TmButton>
       </div>
     </section>
 
@@ -123,28 +125,28 @@ const errorKind = computed(() => {
     <!-- Load failure -->
     <section v-else-if="!tournament && errorKind && errorKind !== 'error'" class="cs__gate panel panel--pad">
       <p class="cs__code tm-num" aria-hidden="true">{{ errorKind === 'missing' ? '404' : errorKind === 'auth' ? '401' : '403' }}</p>
-      <h1 class="tm-h2">{{ errorKind === 'missing' ? '赛事不存在或尚未对你开放' : errorKind === 'auth' ? '登录已失效' : '没有访问权限' }}</h1>
+      <h1 class="tm-h2">{{ errorKind === 'missing' ? t('console.layout.notFoundTitle') : errorKind === 'auth' ? t('console.layout.expiredTitle') : t('console.layout.forbiddenTitle') }}</h1>
       <p class="tm-secondary">{{ req.error.value?.message }}</p>
       <div class="cluster">
-        <TmButton v-if="errorKind === 'auth'" variant="primary" :to="loginTo" icon-left="login">重新登录</TmButton>
-        <TmButton variant="secondary" :to="{ name: 'home' }" icon-left="arrowLeft">返回赛事大厅</TmButton>
+        <TmButton v-if="errorKind === 'auth'" variant="primary" :to="loginTo" icon-left="login">{{ t('auth.relogin') }}</TmButton>
+        <TmButton variant="secondary" :to="{ name: 'home' }" icon-left="arrowLeft">{{ t('console.layout.backToLobby') }}</TmButton>
       </div>
     </section>
-    <ErrorState v-else-if="!tournament && req.error.value" title="无法加载赛事" :error="req.error.value" @retry="reload" />
+    <ErrorState v-else-if="!tournament && req.error.value" :title="t('console.layout.loadError')" :error="req.error.value" @retry="reload" />
 
     <!-- Loaded without staff access -->
     <section v-else-if="tournament && !hasAccess" class="cs__gate panel panel--pad">
       <p class="cs__code tm-num" aria-hidden="true">403</p>
-      <h1 class="tm-h2">你不是「{{ tournament.name }}」的工作人员</h1>
+      <h1 class="tm-h2">{{ t('console.layout.notStaffTitle', { name: tournament.name }) }}</h1>
       <p class="tm-secondary">
-        管理台需要该赛事的 Staff 角色（主办、管理员、图池、裁判、直播或解说）。如需协助，请联系主办为你添加角色。
+        {{ t('console.layout.notStaffDesc') }}
       </p>
       <p v-if="roles.length" class="tm-sm tm-muted">
-        当前身份：<span v-for="r in roles" :key="r" class="cs__chip">{{ ROLE_LABELS[r] || r }}</span>
+        {{ t('console.layout.currentRoles') }}<span v-for="r in roles" :key="r" class="cs__chip">{{ roleLabel(r, t) }}</span>
       </p>
       <div class="cluster">
-        <TmButton variant="primary" :to="publicTo" icon-left="arrowLeft">返回赛事页面</TmButton>
-        <TmButton variant="ghost" :to="{ name: 'home' }">赛事大厅</TmButton>
+        <TmButton variant="primary" :to="publicTo" icon-left="arrowLeft">{{ t('console.layout.backToTournament') }}</TmButton>
+        <TmButton variant="ghost" :to="{ name: 'home' }">{{ t('nav.lobby') }}</TmButton>
       </div>
     </section>
 
@@ -153,7 +155,7 @@ const errorKind = computed(() => {
       <header class="cs__top">
         <div class="cs__title-block">
           <p class="tm-eyebrow">
-            管理台 CONSOLE · <span class="tm-num">#{{ tournament.id }}</span>
+            {{ t('console.layout.eyebrow') }} <span class="tm-num">#{{ tournament.id }}</span>
           </p>
           <h1 class="cs__title tm-h1 break-anywhere">{{ tournament.name }}</h1>
           <div class="cluster cs__meta">
@@ -163,13 +165,13 @@ const errorKind = computed(() => {
           </div>
         </div>
         <div class="cs__top-actions">
-          <TmButton variant="ghost" size="sm" icon-left="arrowLeft" @click="goBack">返回</TmButton>
-          <TmButton variant="secondary" size="sm" :to="publicTo" icon-right="external">公开页面</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="arrowLeft" @click="goBack">{{ t('common.back') }}</TmButton>
+          <TmButton variant="secondary" size="sm" :to="publicTo" icon-right="external">{{ t('console.layout.publicPage') }}</TmButton>
         </div>
       </header>
 
       <div class="cs__body">
-        <nav class="cs__rail" aria-label="管理台导航">
+        <nav class="cs__rail" :aria-label="t('a11y.consoleNav')">
           <p class="tm-eyebrow cs__rail-head">SECTIONS</p>
           <ul class="cs__nav">
             <li v-for="item in navItems" :key="item.name">
@@ -183,7 +185,7 @@ const errorKind = computed(() => {
           </ul>
           <div v-if="tournament.status === 'ARCHIVED'" class="cs__archived">
             <TmIcon name="lock" :size="15" />
-            <span>已归档：所有写操作将被拒绝</span>
+            <span>{{ t('console.layout.archivedNotice') }}</span>
           </div>
         </nav>
 

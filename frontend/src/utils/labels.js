@@ -1,6 +1,8 @@
 /**
- * Single source of truth for enum → zh-CN labels, stamp kinds and helper lookups.
+ * Single source of truth for enum constants, i18n label keys, stamp kinds and helper lookups.
+ * API/database enum values are never translated.
  */
+import { t } from '@/i18n'
 
 export const RULESETS = ['OSU', 'TAIKO', 'CATCH', 'MANIA']
 export const RULESET_LABELS = {
@@ -12,21 +14,25 @@ export const RULESET_LABELS = {
 export const RULESET_SHORT = { OSU: 'osu!', TAIKO: 'taiko', CATCH: 'catch', MANIA: 'mania' }
 
 export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT']
-export const FORMAT_LABELS = {
-  SOLO_1V1: '1v1 个人赛',
-  TEAM_PREMADE: '战队赛 · 自由组队',
-  TEAM_DRAFT: '战队赛 · 选秀',
+export const FORMAT_LABEL_KEYS = {
+  SOLO_1V1: 'labels.format.SOLO_1V1',
+  TEAM_PREMADE: 'labels.format.TEAM_PREMADE',
+  TEAM_DRAFT: 'labels.format.TEAM_DRAFT',
 }
-export const FORMAT_SHORT = { SOLO_1V1: '个人赛', TEAM_PREMADE: '战队赛', TEAM_DRAFT: '选秀赛' }
+export const FORMAT_SHORT_KEYS = {
+  SOLO_1V1: 'labels.formatShort.SOLO_1V1',
+  TEAM_PREMADE: 'labels.formatShort.TEAM_PREMADE',
+  TEAM_DRAFT: 'labels.formatShort.TEAM_DRAFT',
+}
 
 export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'QUALIFIERS', 'BRACKET', 'COMPLETED', 'ARCHIVED']
-export const TOURNAMENT_STATUS_LABELS = {
-  DRAFT: '草稿',
-  REGISTRATION: '报名中',
-  QUALIFIERS: '资格赛',
-  BRACKET: '对阵中',
-  COMPLETED: '已结束',
-  ARCHIVED: '已归档',
+export const TOURNAMENT_STATUS_LABEL_KEYS = {
+  DRAFT: 'labels.tournamentStatus.DRAFT',
+  REGISTRATION: 'labels.tournamentStatus.REGISTRATION',
+  QUALIFIERS: 'labels.tournamentStatus.QUALIFIERS',
+  BRACKET: 'labels.tournamentStatus.BRACKET',
+  COMPLETED: 'labels.tournamentStatus.COMPLETED',
+  ARCHIVED: 'labels.tournamentStatus.ARCHIVED',
 }
 export const TOURNAMENT_STATUS_KIND = {
   DRAFT: 'muted',
@@ -38,35 +44,35 @@ export const TOURNAMENT_STATUS_KIND = {
 }
 
 export const SEEDING_METHODS = ['Z_SCORE', 'AVG_RANK', 'TOTAL_SCORE']
-export const SEEDING_METHOD_LABELS = {
-  Z_SCORE: 'Z-Score 标准分',
-  AVG_RANK: '平均排名',
-  TOTAL_SCORE: '总分',
+export const SEEDING_METHOD_LABEL_KEYS = {
+  Z_SCORE: 'labels.seedingMethod.Z_SCORE',
+  AVG_RANK: 'labels.seedingMethod.AVG_RANK',
+  TOTAL_SCORE: 'labels.seedingMethod.TOTAL_SCORE',
 }
 export const SEEDING_METHOD_SHORT = { Z_SCORE: 'Z-SCORE', AVG_RANK: 'AVG RANK', TOTAL_SCORE: 'TOTAL' }
 
 export const BRACKET_TYPES = ['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION']
-export const BRACKET_TYPE_LABELS = {
-  SINGLE_ELIMINATION: '单败淘汰',
-  DOUBLE_ELIMINATION: '双败淘汰',
+export const BRACKET_TYPE_LABEL_KEYS = {
+  SINGLE_ELIMINATION: 'labels.bracketType.SINGLE_ELIMINATION',
+  DOUBLE_ELIMINATION: 'labels.bracketType.DOUBLE_ELIMINATION',
 }
 
 export const STAFF_ROLES = ['HOST', 'ADMIN', 'MAPPOOLER', 'REFEREE', 'STREAMER', 'COMMENTATOR']
-export const STAFF_ROLE_LABELS = {
-  HOST: '主办',
-  ADMIN: '管理员',
-  MAPPOOLER: '图池负责人',
-  REFEREE: '裁判',
-  STREAMER: '直播',
-  COMMENTATOR: '解说',
+export const STAFF_ROLE_LABEL_KEYS = {
+  HOST: 'labels.role.HOST',
+  ADMIN: 'labels.role.ADMIN',
+  MAPPOOLER: 'labels.role.MAPPOOLER',
+  REFEREE: 'labels.role.REFEREE',
+  STREAMER: 'labels.role.STREAMER',
+  COMMENTATOR: 'labels.role.COMMENTATOR',
 }
 
-export const REGISTRATION_STATUS_LABELS = {
-  PENDING: '待审核',
-  APPROVED: '已通过',
-  WAITLISTED: '候补',
-  REJECTED: '未通过',
-  WITHDRAWN: '已撤回',
+export const REGISTRATION_STATUS_LABEL_KEYS = {
+  PENDING: 'labels.registrationStatus.PENDING',
+  APPROVED: 'labels.registrationStatus.APPROVED',
+  WAITLISTED: 'labels.registrationStatus.WAITLISTED',
+  REJECTED: 'labels.registrationStatus.REJECTED',
+  WITHDRAWN: 'labels.registrationStatus.WITHDRAWN',
 }
 export const REGISTRATION_STATUS_KIND = {
   PENDING: 'warning',
@@ -76,13 +82,13 @@ export const REGISTRATION_STATUS_KIND = {
   WITHDRAWN: 'muted',
 }
 
-export const TEAM_STATUS_LABELS = {
-  DRAFT: '草稿',
-  PENDING: '待审核',
-  APPROVED: '已通过',
-  WAITLISTED: '候补',
-  REJECTED: '未通过',
-  WITHDRAWN: '已退出',
+export const TEAM_STATUS_LABEL_KEYS = {
+  DRAFT: 'labels.teamStatus.DRAFT',
+  PENDING: 'labels.teamStatus.PENDING',
+  APPROVED: 'labels.teamStatus.APPROVED',
+  WAITLISTED: 'labels.teamStatus.WAITLISTED',
+  REJECTED: 'labels.teamStatus.REJECTED',
+  WITHDRAWN: 'labels.teamStatus.WITHDRAWN',
 }
 export const TEAM_STATUS_KIND = {
   DRAFT: 'muted',
@@ -93,18 +99,31 @@ export const TEAM_STATUS_KIND = {
   WITHDRAWN: 'muted',
 }
 
+export const JOIN_REQUEST_STATUS_LABEL_KEYS = {
+  PENDING: 'labels.joinRequestStatus.PENDING',
+  APPROVED: 'labels.joinRequestStatus.APPROVED',
+  REJECTED: 'labels.joinRequestStatus.REJECTED',
+  CANCELLED: 'labels.joinRequestStatus.CANCELLED',
+}
+export const JOIN_REQUEST_STATUS_KIND = {
+  PENDING: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'muted',
+}
+
 export const STAGE_TYPES = ['QUALIFIERS', 'RO256', 'RO128', 'RO64', 'RO32', 'RO16', 'QF', 'SF', 'FINALS', 'GF']
-export const STAGE_TYPE_LABELS = {
-  QUALIFIERS: '资格赛',
-  RO256: '256 强',
-  RO128: '128 强',
-  RO64: '64 强',
-  RO32: '32 强',
-  RO16: '16 强',
-  QF: '四分之一决赛',
-  SF: '半决赛',
-  FINALS: '决赛',
-  GF: '总决赛',
+export const STAGE_TYPE_LABEL_KEYS = {
+  QUALIFIERS: 'labels.stageType.QUALIFIERS',
+  RO256: 'labels.stageType.RO256',
+  RO128: 'labels.stageType.RO128',
+  RO64: 'labels.stageType.RO64',
+  RO32: 'labels.stageType.RO32',
+  RO16: 'labels.stageType.RO16',
+  QF: 'labels.stageType.QF',
+  SF: 'labels.stageType.SF',
+  FINALS: 'labels.stageType.FINALS',
+  GF: 'labels.stageType.GF',
 }
 
 export const SLOT_CATEGORIES = ['NM', 'HD', 'HR', 'DT', 'FM', 'TB']
@@ -116,20 +135,20 @@ export const SLOT_NAMES = {
   FM: 'FreeMod',
   TB: 'Tiebreaker',
 }
-export const SLOT_NAMES_ZH = {
-  NM: '无模组',
-  HD: '隐藏',
-  HR: '硬摇滚',
-  DT: '双倍速',
-  FM: '自由模组',
-  TB: '决胜图',
+export const SLOT_NAME_LOCAL_KEYS = {
+  NM: 'labels.slotName.NM',
+  HD: 'labels.slotName.HD',
+  HR: 'labels.slotName.HR',
+  DT: 'labels.slotName.DT',
+  FM: 'labels.slotName.FM',
+  TB: 'labels.slotName.TB',
 }
 
-export const QUALIFIER_SESSION_STATUS_LABELS = {
-  SCHEDULED: '未开始',
-  LIVE: '进行中',
-  COMPLETED: '已完成',
-  VOID: '作废',
+export const QUALIFIER_SESSION_STATUS_LABEL_KEYS = {
+  SCHEDULED: 'labels.sessionStatus.SCHEDULED',
+  LIVE: 'labels.sessionStatus.LIVE',
+  COMPLETED: 'labels.sessionStatus.COMPLETED',
+  VOID: 'labels.sessionStatus.VOID',
 }
 export const QUALIFIER_SESSION_STATUS_KIND = {
   SCHEDULED: 'neutral',
@@ -139,18 +158,18 @@ export const QUALIFIER_SESSION_STATUS_KIND = {
 }
 
 export const BRACKET_SECTIONS = ['WINNERS', 'LOSERS', 'GRAND_FINAL', 'GRAND_FINAL_RESET']
-export const BRACKET_SECTION_LABELS = {
-  WINNERS: '胜者组',
-  LOSERS: '败者组',
-  GRAND_FINAL: '总决赛',
-  GRAND_FINAL_RESET: '总决赛重置赛',
+export const BRACKET_SECTION_LABEL_KEYS = {
+  WINNERS: 'labels.bracketSection.WINNERS',
+  LOSERS: 'labels.bracketSection.LOSERS',
+  GRAND_FINAL: 'labels.bracketSection.GRAND_FINAL',
+  GRAND_FINAL_RESET: 'labels.bracketSection.GRAND_FINAL_RESET',
 }
 
-export const MATCH_STATUS_LABELS = {
-  SCHEDULED: '未开始',
-  LIVE: '进行中',
-  COMPLETED: '已结束',
-  FORFEIT: '弃权',
+export const MATCH_STATUS_LABEL_KEYS = {
+  SCHEDULED: 'labels.matchStatus.SCHEDULED',
+  LIVE: 'labels.matchStatus.LIVE',
+  COMPLETED: 'labels.matchStatus.COMPLETED',
+  FORFEIT: 'labels.matchStatus.FORFEIT',
 }
 export const MATCH_STATUS_KIND = {
   SCHEDULED: 'neutral',
@@ -159,12 +178,12 @@ export const MATCH_STATUS_KIND = {
   FORFEIT: 'danger',
 }
 
-export const GAME_STATUS_LABELS = {
-  ACTIVE: '计入',
-  WARMUP: '暖场 · 不计入',
-  REPLAYED: '重开 · 原局不计入',
-  DISCONNECT_REVIEW: '掉线复核',
-  VOID: '作废 · 不计入',
+export const GAME_STATUS_LABEL_KEYS = {
+  ACTIVE: 'labels.gameStatus.ACTIVE',
+  WARMUP: 'labels.gameStatus.WARMUP',
+  REPLAYED: 'labels.gameStatus.REPLAYED',
+  DISCONNECT_REVIEW: 'labels.gameStatus.DISCONNECT_REVIEW',
+  VOID: 'labels.gameStatus.VOID',
 }
 export const GAME_STATUS_KIND = {
   ACTIVE: 'success',
@@ -174,18 +193,42 @@ export const GAME_STATUS_KIND = {
   VOID: 'muted',
 }
 
-export const BAN_PICK_PHASE_LABELS = { BAN: '禁用', PICK: '选用' }
-
-export const ROLE_LABELS = {
-  ...STAFF_ROLE_LABELS,
-  PLAYER: '选手',
-  SUPER_ADMIN: '超级管理员',
+export const BAN_PICK_PHASE_LABEL_KEYS = {
+  BAN: 'labels.banPickPhase.BAN',
+  PICK: 'labels.banPickPhase.PICK',
 }
 
-export function labelOf(map, key, fallback = '—') {
+export const ROLE_LABEL_KEYS = {
+  ...STAFF_ROLE_LABEL_KEYS,
+  PLAYER: 'labels.role.PLAYER',
+  SUPER_ADMIN: 'labels.role.SUPER_ADMIN',
+}
+
+export function labelOf(map, key, fallback = '—', tFn = t) {
   if (key === null || key === undefined || key === '') return fallback
-  return map[key] ?? String(key)
+  const entry = map ? map[key] : undefined
+  if (entry === undefined) return String(key)
+  if (typeof entry === 'string' && entry.startsWith('labels.')) return tFn(entry)
+  return entry
 }
+
+export const formatLabel = (key, tFn = t) => labelOf(FORMAT_LABEL_KEYS, key, '—', tFn)
+export const formatShortLabel = (key, tFn = t) => labelOf(FORMAT_SHORT_KEYS, key, '', tFn)
+export const tournamentStatusLabel = (key, tFn = t) => labelOf(TOURNAMENT_STATUS_LABEL_KEYS, key, '—', tFn)
+export const seedingMethodLabel = (key, tFn = t) => labelOf(SEEDING_METHOD_LABEL_KEYS, key, '—', tFn)
+export const bracketTypeLabel = (key, tFn = t) => labelOf(BRACKET_TYPE_LABEL_KEYS, key, '—', tFn)
+export const staffRoleLabel = (key, tFn = t) => labelOf(STAFF_ROLE_LABEL_KEYS, key, '—', tFn)
+export const roleLabel = (key, tFn = t) => labelOf(ROLE_LABEL_KEYS, key, '—', tFn)
+export const registrationStatusLabel = (key, tFn = t) => labelOf(REGISTRATION_STATUS_LABEL_KEYS, key, '—', tFn)
+export const teamStatusLabel = (key, tFn = t) => labelOf(TEAM_STATUS_LABEL_KEYS, key, '—', tFn)
+export const joinRequestStatusLabel = (key, tFn = t) => labelOf(JOIN_REQUEST_STATUS_LABEL_KEYS, key, '—', tFn)
+export const stageTypeLabel = (key, tFn = t) => labelOf(STAGE_TYPE_LABEL_KEYS, key, '—', tFn)
+export const slotNameLocal = (key, tFn = t) => labelOf(SLOT_NAME_LOCAL_KEYS, key, '', tFn)
+export const qualifierSessionStatusLabel = (key, tFn = t) => labelOf(QUALIFIER_SESSION_STATUS_LABEL_KEYS, key, '—', tFn)
+export const bracketSectionLabel = (key, tFn = t) => labelOf(BRACKET_SECTION_LABEL_KEYS, key, '—', tFn)
+export const matchStatusLabel = (key, tFn = t) => labelOf(MATCH_STATUS_LABEL_KEYS, key, '—', tFn)
+export const gameStatusLabel = (key, tFn = t) => labelOf(GAME_STATUS_LABEL_KEYS, key, '—', tFn)
+export const banPickPhaseLabel = (key, tFn = t) => labelOf(BAN_PICK_PHASE_LABEL_KEYS, key, '—', tFn)
 
 /** Builds the canonical slot label: TB, or category + orderIndex (e.g. NM1). */
 export function slotLabel(category, orderIndex) {

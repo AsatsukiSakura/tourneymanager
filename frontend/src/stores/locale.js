@@ -1,0 +1,93 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import {
+  DEFAULT_LOCALE,
+  LOCALE_OPTIONS,
+  LOCALE_STORAGE_KEY,
+  SUPPORTED_LOCALES,
+  getI18nLocale,
+  normalizeLocale,
+  setI18nLocale,
+} from '@/i18n'
+
+export const useLocaleStore = defineStore('locale', () => {
+  const locale = ref(getI18nLocale())
+  const override = ref(null)
+
+  const effectiveLocale = computed(() => override.value || locale.value)
+  const currentOption = computed(
+    () => LOCALE_OPTIONS.find((opt) => opt.code === effectiveLocale.value) || LOCALE_OPTIONS[0],
+  )
+
+  function apply() {
+    setI18nLocale(effectiveLocale.value)
+  }
+
+  function persist(value) {
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, value)
+    } catch {
+      /* storage unavailable — locale still applies for this page view */
+    }
+  }
+
+  function setLocale(next, { save = true } = {}) {
+    const value = normalizeLocale(next) || DEFAULT_LOCALE
+    locale.value = value
+    if (save) persist(value)
+    apply()
+  }
+
+  /** Temporary page-scoped override (e.g. OBS ?lang=ja) without touching localStorage. */
+  function setOverride(raw) {
+    const value = normalizeLocale(raw)
+    if (!value) {
+      clearOverride()
+      return
+    }
+    override.value = value
+    apply()
+  }
+
+  function clearOverride() {
+    if (override.value === null) return
+    override.value = null
+    apply()
+  }
+
+  function onStorage(event) {
+    if (event.key !== LOCALE_STORAGE_KEY) return
+    if (event.newValue && SUPPORTED_LOCALES.includes(event.newValue)) {
+      locale.value = event.newValue
+      apply()
+    }
+  }
+
+  function init() {
+    apply()
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', onStorage)
+    }
+  }
+
+  function dispose() {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage)
+    }
+  }
+
+  return {
+    locale,
+    override,
+    effectiveLocale,
+    currentOption,
+    options: LOCALE_OPTIONS,
+    supportedLocales: SUPPORTED_LOCALES,
+    setLocale,
+    setOverride,
+    clearOverride,
+    init,
+    apply,
+    dispose,
+  }
+})

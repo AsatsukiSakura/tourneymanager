@@ -1,20 +1,23 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import TmIcon from './TmIcon.vue'
 import TmButton from './TmButton.vue'
 
 const props = defineProps({
-  title: { type: String, default: '加载失败' },
+  title: { type: String, default: '' },
   error: { type: [Object, String, null], default: null },
   retryable: { type: Boolean, default: true },
   compact: { type: Boolean, default: false },
 })
 defineEmits(['retry'])
 
+const { t } = useI18n()
+const resolvedTitle = computed(() => props.title || t('common.loadFailed'))
 const message = computed(() => {
-  if (!props.error) return '请稍后重试。'
+  if (!props.error) return t('common.retryLater')
   if (typeof props.error === 'string') return props.error
-  return props.error.message || '请稍后重试。'
+  return props.error.message || t('common.retryLater')
 })
 const code = computed(() => {
   const e = props.error
@@ -30,13 +33,13 @@ const code = computed(() => {
   <div class="err" :class="{ 'err--compact': compact }" role="alert">
     <div class="err__icon" aria-hidden="true"><TmIcon name="alert" :size="20" /></div>
     <div class="err__body">
-      <p class="err__title">{{ title }}</p>
+      <p class="err__title">{{ resolvedTitle }}</p>
       <p class="err__msg">{{ message }}</p>
       <p v-if="code" class="err__code tm-num">{{ code }}</p>
     </div>
     <div v-if="retryable || $slots.default" class="err__actions">
       <slot />
-      <TmButton v-if="retryable" size="sm" icon-left="refresh" @click="$emit('retry')">重试</TmButton>
+      <TmButton v-if="retryable" size="sm" icon-left="refresh" @click="$emit('retry')">{{ t('common.retry') }}</TmButton>
     </div>
   </div>
 </template>

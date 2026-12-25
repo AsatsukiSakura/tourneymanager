@@ -1,12 +1,13 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { provideTournamentContext } from '@/composables/tournamentContext'
 import { useAuthStore } from '@/stores/auth'
-import { formatDate, formatNumber, registrationWindowState } from '@/utils/format'
-import { ROLE_LABELS } from '@/utils/labels'
+import { formatDate, formatNumber, hasCjk, registrationWindowState } from '@/utils/format'
+import { roleLabel } from '@/utils/labels'
 import CoverPattern from '@/components/CoverPattern.vue'
 import RulesetChip from '@/components/RulesetChip.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
@@ -16,6 +17,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
+const { t: tr } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 const id = computed(() => String(route.params.id || ''))
@@ -47,14 +49,14 @@ const isTeam = computed(() => detail.value?.format === 'TEAM_PREMADE' || detail.
 provideTournamentContext({ detail, loading: req.loading, error: req.error, reload, canConsole, myRoles, myPermissions, isTeam })
 
 const tabs = computed(() => {
-  const list = [{ name: 'tournament-overview', label: '总览', en: 'OVERVIEW' }]
-  if (isTeam.value) list.push({ name: 'tournament-teams', label: '战队', en: 'TEAMS' })
-  else list.push({ name: 'tournament-registration', label: '报名', en: 'ENTRY' })
+  const list = [{ name: 'tournament-overview', label: tr('tournament.layout.tabOverview'), en: 'OVERVIEW' }]
+  if (isTeam.value) list.push({ name: 'tournament-teams', label: tr('tournament.layout.tabTeams'), en: 'TEAMS' })
+  else list.push({ name: 'tournament-registration', label: tr('tournament.layout.tabEntry'), en: 'ENTRY' })
   list.push(
-    { name: 'tournament-roster', label: '名单', en: 'ROSTER' },
-    { name: 'tournament-mappools', label: '图池', en: 'MAPPOOLS' },
-    { name: 'tournament-standings', label: '资格赛榜单', en: 'STANDINGS' },
-    { name: 'tournament-bracket', label: '对阵', en: 'BRACKET' },
+    { name: 'tournament-roster', label: tr('tournament.layout.tabRoster'), en: 'ROSTER' },
+    { name: 'tournament-mappools', label: tr('tournament.layout.tabMappools'), en: 'MAPPOOLS' },
+    { name: 'tournament-standings', label: tr('tournament.layout.tabStandings'), en: 'STANDINGS' },
+    { name: 'tournament-bracket', label: tr('tournament.layout.tabBracket'), en: 'BRACKET' },
   )
   return list
 })
@@ -67,24 +69,27 @@ const cta = computed(() => {
     const w = registrationWindowState(t)
     if (w === 'open') {
       return isTeam.value
-        ? { label: '组队报名', to: { name: 'tournament-teams', params: p } }
-        : { label: '立即报名', to: { name: 'tournament-registration', params: p } }
+        ? { label: tr('tournament.layout.ctaTeamReg'), to: { name: 'tournament-teams', params: p } }
+        : { label: tr('tournament.layout.ctaSoloReg'), to: { name: 'tournament-registration', params: p } }
     }
-    return { label: w === 'upcoming' ? '报名即将开放' : '查看报名', to: { name: isTeam.value ? 'tournament-teams' : 'tournament-registration', params: p } }
+    return {
+      label: w === 'upcoming' ? tr('tournament.layout.ctaUpcoming') : tr('tournament.layout.ctaViewReg'),
+      to: { name: isTeam.value ? 'tournament-teams' : 'tournament-registration', params: p },
+    }
   }
-  if (t.status === 'QUALIFIERS') return { label: '资格赛榜单', to: { name: 'tournament-standings', params: p } }
-  if (t.status === 'BRACKET') return { label: '查看对阵', to: { name: 'tournament-bracket', params: p } }
-  if (t.status === 'COMPLETED' || t.status === 'ARCHIVED') return { label: '最终对阵', to: { name: 'tournament-bracket', params: p } }
+  if (t.status === 'QUALIFIERS') return { label: tr('tournament.layout.ctaStandings'), to: { name: 'tournament-standings', params: p } }
+  if (t.status === 'BRACKET') return { label: tr('tournament.layout.ctaBracket'), to: { name: 'tournament-bracket', params: p } }
+  if (t.status === 'COMPLETED' || t.status === 'ARCHIVED') return { label: tr('tournament.layout.ctaFinalBracket'), to: { name: 'tournament-bracket', params: p } }
   return null
 })
 
-const entrantLabel = computed(() => (isTeam.value ? '支队伍' : '名选手'))
+const entrantLabel = computed(() => (isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')))
 const entrantCount = computed(() => {
   const t = detail.value
   if (!t) return 0
   return isTeam.value ? t.approvedTeamCount ?? t.entrantCount ?? 0 : t.entrantCount ?? 0
 })
-const roleChips = computed(() => myRoles.value.map((r) => ROLE_LABELS[r] || r))
+const roleChips = computed(() => myRoles.value.map((r) => roleLabel(r, tr)))
 
 const tabsEl = ref(null)
 watch(
@@ -110,12 +115,12 @@ watch(
       <EmptyState
         v-if="req.error.value.status === 404"
         icon="search"
-        title="赛事不存在或尚未公开"
-        description="草稿状态的赛事只有主办和工作人员可见。"
+        :title="tr('tournament.layout.notFoundTitle')"
+        :description="tr('tournament.layout.notFoundDesc')"
       >
-        <TmButton variant="primary" :to="{ name: 'home' }" icon-left="arrowLeft">返回赛事大厅</TmButton>
+        <TmButton variant="primary" :to="{ name: 'home' }" icon-left="arrowLeft">{{ tr('tournament.layout.backToLobby') }}</TmButton>
       </EmptyState>
-      <ErrorState v-else title="无法加载赛事" :error="req.error.value" @retry="reload" />
+      <ErrorState v-else :title="tr('tournament.layout.loadError')" :error="req.error.value" @retry="reload" />
     </div>
 
     <template v-else-if="detail">
@@ -130,31 +135,31 @@ watch(
               <RulesetChip :ruleset="detail.ruleset" :format="detail.format" />
               <span class="tl__id tm-num">#{{ String(detail.id).padStart(3, '0') }}</span>
             </div>
-            <h1 class="tl__title">{{ detail.name }}</h1>
+            <h1 class="tl__title" :class="{ 'has-cjk': hasCjk(detail.name) }">{{ detail.name }}</h1>
             <dl class="tl__meta">
               <div>
-                <dt><TmIcon name="calendar" :size="14" /><span class="sr-only">开赛日期</span></dt>
-                <dd class="tm-num">{{ detail.startDate ? formatDate(detail.startDate) : '日期待定' }}</dd>
+                <dt><TmIcon name="calendar" :size="14" /><span class="sr-only">{{ tr('tournament.layout.startDate') }}</span></dt>
+                <dd class="tm-num">{{ detail.startDate ? formatDate(detail.startDate) : tr('home.dateTbd') }}</dd>
               </div>
               <div>
-                <dt><TmIcon :name="isTeam ? 'users' : 'user'" :size="14" /><span class="sr-only">参赛</span></dt>
+                <dt><TmIcon :name="isTeam ? 'users' : 'user'" :size="14" /><span class="sr-only">{{ tr('tournament.layout.entrants') }}</span></dt>
                 <dd><span class="tm-num">{{ formatNumber(entrantCount, '0') }}</span> {{ entrantLabel }}</dd>
               </div>
               <div v-if="!isTeam">
-                <dt><TmIcon name="ticket" :size="14" /><span class="sr-only">报名</span></dt>
-                <dd><span class="tm-num">{{ formatNumber(detail.registrationCount, '0') }}</span> 份报名</dd>
+                <dt><TmIcon name="ticket" :size="14" /><span class="sr-only">{{ tr('tournament.layout.registrations') }}</span></dt>
+                <dd><span class="tm-num">{{ formatNumber(detail.registrationCount, '0') }}</span> {{ tr('common.entriesCount') }}</dd>
               </div>
               <div v-if="detail.creator?.username || detail.creatorName">
-                <dt><TmIcon name="flag" :size="14" /><span class="sr-only">主办</span></dt>
+                <dt><TmIcon name="flag" :size="14" /><span class="sr-only">{{ tr('tournament.layout.host') }}</span></dt>
                 <dd>{{ detail.creator?.username || detail.creatorName }}</dd>
               </div>
               <div>
-                <dt><TmIcon name="clock" :size="14" /><span class="sr-only">时区</span></dt>
+                <dt><TmIcon name="clock" :size="14" /><span class="sr-only">{{ tr('tournament.layout.timezone') }}</span></dt>
                 <dd class="tm-num">UTC+8</dd>
               </div>
             </dl>
             <div v-if="roleChips.length" class="tl__roles">
-              <span class="tm-eyebrow">我的身份</span>
+              <span class="tm-eyebrow">{{ tr('tournament.layout.myRoles') }}</span>
               <StatusStamp v-for="r in roleChips" :key="r" kind="signal" :label="r" size="sm" />
             </div>
           </div>
@@ -167,13 +172,13 @@ watch(
               :to="{ name: 'console-overview', params: { id } }"
               icon-left="console"
             >
-              管理台
+              {{ tr('nav.staffConsole') }}
             </TmButton>
           </div>
         </div>
       </header>
 
-      <nav ref="tabsEl" class="tl__tabs" aria-label="赛事导航">
+      <nav ref="tabsEl" class="tl__tabs" :aria-label="tr('a11y.tournamentNav')">
         <div class="container container--wide tl__tabsinner scroll-tabs">
           <RouterLink
             v-for="(t, i) in tabs"
@@ -260,7 +265,7 @@ watch(
   overflow-wrap: anywhere;
 }
 
-:lang(zh) .tl__title {
+.tl__title.has-cjk {
   letter-spacing: normal;
 }
 

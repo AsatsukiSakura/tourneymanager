@@ -1,16 +1,19 @@
 <script setup>
+import { useI18n } from 'vue-i18n'
 import TmButton from '@/components/TmButton.vue'
+
+const { t } = useI18n()
 </script>
 
 <template>
   <section class="nf container page-section">
     <p class="tm-eyebrow">ERROR / 404</p>
     <p class="nf__code tm-num" aria-hidden="true">404</p>
-    <h1 class="tm-h1">这一页不在赛程表上</h1>
-    <p class="tm-lead">链接可能已失效，或者赛事仍处于草稿阶段、尚未公开。</p>
+    <h1 class="tm-h1">{{ t('notFound.title') }}</h1>
+    <p class="tm-lead">{{ t('notFound.desc') }}</p>
     <div class="cluster">
-      <TmButton variant="primary" :to="{ name: 'home' }" icon-left="arrowLeft">返回赛事大厅</TmButton>
-      <TmButton variant="ghost" :to="{ name: 'me' }">我的主页</TmButton>
+      <TmButton variant="primary" :to="{ name: 'home' }" icon-left="arrowLeft">{{ t('notFound.backToLobby') }}</TmButton>
+      <TmButton variant="ghost" :to="{ name: 'me' }">{{ t('notFound.myProfile') }}</TmButton>
     </div>
   </section>
 </template>

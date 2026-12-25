@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { seeding as seedingApi, stages as stagesApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
 import { useAuthStore } from '@/stores/auth'
 import { formatDecimal, formatScore, formatSeed, formatSigned } from '@/utils/format'
-import { SEEDING_METHOD_LABELS, SEEDING_METHODS } from '@/utils/labels'
+import { SEEDING_METHODS, seedingMethodLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import SeedingExplainer from '@/components/SeedingExplainer.vue'
 import SlotTicket from '@/components/SlotTicket.vue'
@@ -16,6 +17,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TmButton from '@/components/TmButton.vue'
 
+const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const auth = useAuthStore()
 const route = useRoute()
@@ -65,7 +67,11 @@ function metric(r) {
   if (method.value === 'AVG_RANK') return formatDecimal(r.averageRank, 2)
   return formatScore(r.totalScore)
 }
-const metricLabel = computed(() => ({ Z_SCORE: '平均 Z', AVG_RANK: '平均排名', TOTAL_SCORE: '总分' })[method.value])
+const metricLabel = computed(() => ({
+  Z_SCORE: tr('tournament.standings.metricAvgZ'),
+  AVG_RANK: tr('tournament.standings.metricAvgRank'),
+  TOTAL_SCORE: tr('tournament.standings.metricTotal'),
+})[method.value])
 
 function scoreFor(r, slotId) {
   const s = r.scores ? r.scores[String(slotId)] ?? r.scores[slotId] : null
@@ -85,13 +91,13 @@ const best = computed(() => {
 
 <template>
   <div class="st">
-    <SectionHeading index="01" eyebrow="榜单 STANDINGS" title="资格赛榜单">
-      <template #description>实时计算的种子排名，最终种子以工作人员生成结果为准。</template>
+    <SectionHeading index="01" :eyebrow="tr('tournament.standings.eyebrow')" :title="tr('tournament.standings.title')">
+      <template #description>{{ tr('tournament.standings.desc') }}</template>
       <template #actions>
         <el-select
           v-if="qualifierStages.length > 1"
           :model-value="stageId"
-          aria-label="选择资格赛赛段"
+          :aria-label="tr('tournament.standings.selectStageAria')"
           style="width: 180px"
           @update:model-value="setQuery({ stage: String($event) })"
         >
@@ -101,10 +107,10 @@ const best = computed(() => {
           :model-value="method"
           class="tm-segmented"
           size="default"
-          aria-label="种子计算方法"
+          :aria-label="tr('tournament.standings.methodAria')"
           @update:model-value="setQuery({ method: $event })"
         >
-          <el-radio-button v-for="m in SEEDING_METHODS" :key="m" :value="m">{{ SEEDING_METHOD_LABELS[m] }}</el-radio-button>
+          <el-radio-button v-for="m in SEEDING_METHODS" :key="m" :value="m">{{ seedingMethodLabel(m, tr) }}</el-radio-button>
         </el-radio-group>
       </template>
     </SectionHeading>
@@ -112,44 +118,44 @@ const best = computed(() => {
     <div class="st__layout">
       <div class="st__main">
         <LoadingSkeleton v-if="stageList.loading.value && !stageList.loaded.value" variant="table" :count="8" />
-        <ErrorState v-else-if="stageList.error.value" title="无法加载赛段" :error="stageList.error.value" @retry="loadStages" />
+        <ErrorState v-else-if="stageList.error.value" :title="tr('tournament.standings.loadStagesError')" :error="stageList.error.value" @retry="loadStages" />
         <EmptyState
           v-else-if="!qualifierStages.length"
           icon="target"
-          title="本赛事没有资格赛阶段"
-          description="种子可能按报名顺序或工作人员手动设定。"
+          :title="tr('tournament.standings.noQualTitle')"
+          :description="tr('tournament.standings.noQualDesc')"
         >
-          <TmButton variant="secondary" :to="{ name: 'tournament-roster', params: { id: String(t?.id) } }">查看名单</TmButton>
+          <TmButton variant="secondary" :to="{ name: 'tournament-roster', params: { id: String(t?.id) } }">{{ tr('tournament.standings.viewRoster') }}</TmButton>
         </EmptyState>
         <LoadingSkeleton v-else-if="standings.loading.value && !standings.loaded.value" variant="table" :count="8" />
-        <ErrorState v-else-if="standings.error.value" title="无法计算榜单" :error="standings.error.value" @retry="loadStandings" />
+        <ErrorState v-else-if="standings.error.value" :title="tr('tournament.standings.loadError')" :error="standings.error.value" @retry="loadStandings" />
         <EmptyState
           v-else-if="!rows.length"
           icon="target"
-          title="还没有资格赛成绩"
-          description="裁判录入或导入成绩后，榜单会实时更新。"
+          :title="tr('tournament.standings.noScoresTitle')"
+          :description="tr('tournament.standings.noScoresDesc')"
         >
-          <TmButton variant="secondary" :to="{ name: 'tournament-mappools', params: { id: String(t?.id) } }">查看图池</TmButton>
+          <TmButton variant="secondary" :to="{ name: 'tournament-mappools', params: { id: String(t?.id) } }">{{ tr('tournament.standings.viewPools') }}</TmButton>
         </EmptyState>
 
         <template v-else>
           <div class="st__bar">
-            <StatusStamp v-if="data.generated" kind="success" label="种子已生成" />
-            <StatusStamp v-else kind="warning" label="暂定 PROVISIONAL" />
-            <span class="tm-sm tm-muted">{{ rows.length }} 位参赛者 · {{ slots.length }} 张计分图</span>
+            <StatusStamp v-if="data.generated" kind="success" :label="tr('tournament.standings.generated')" />
+            <StatusStamp v-else kind="warning" :label="tr('tournament.standings.provisional')" />
+            <span class="tm-sm tm-muted">{{ tr('tournament.standings.summary', { entrants: rows.length, slots: slots.length }) }}</span>
           </div>
           <div class="st__table panel">
             <table class="tm-table st__t">
               <thead>
                 <tr>
                   <th class="st__sticky st__c-seed align-right" scope="col">#</th>
-                  <th class="st__sticky st__c-name" scope="col">参赛者</th>
+                  <th class="st__sticky st__c-name" scope="col">{{ tr('common.entrant') }}</th>
                   <th class="align-right" scope="col">{{ metricLabel }}</th>
                   <th v-for="s in slots" :key="s.id" class="align-right st__slot" scope="col">
                     <SlotTicket :label="s.label" :category="s.category" size="sm" />
                   </th>
-                  <th class="align-right" scope="col">图数</th>
-                  <th v-if="method !== 'TOTAL_SCORE'" class="align-right" scope="col">总分</th>
+                  <th class="align-right" scope="col">{{ tr('tournament.standings.colMaps') }}</th>
+                  <th v-if="method !== 'TOTAL_SCORE'" class="align-right" scope="col">{{ tr('common.totalScore') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -176,15 +182,15 @@ const best = computed(() => {
               </tbody>
             </table>
           </div>
-          <p class="tm-xs tm-muted st__foot">表格可横向滚动查看每张图成绩；高亮为单图最高分。</p>
+          <p class="tm-xs tm-muted st__foot">{{ tr('tournament.standings.scrollHint') }}</p>
         </template>
       </div>
 
       <aside class="st__side">
-        <p class="tm-eyebrow">计算方法 METHOD</p>
+        <p class="tm-eyebrow">{{ tr('tournament.standings.methodEyebrow') }}</p>
         <SeedingExplainer :method="method" />
         <p v-if="method !== configured" class="tm-xs tm-muted">
-          你正在预览「{{ SEEDING_METHOD_LABELS[method] }}」，本赛事配置为「{{ SEEDING_METHOD_LABELS[configured] }}」。
+          {{ tr('tournament.standings.previewNotice', { method: seedingMethodLabel(method, tr), configured: seedingMethodLabel(configured, tr) }) }}
         </p>
       </aside>
     </div>

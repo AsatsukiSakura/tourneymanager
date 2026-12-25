@@ -1,14 +1,17 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import BrandMark from '@/components/BrandMark.vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
+import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
 import TmIcon from '@/components/TmIcon.vue'
 import TmButton from '@/components/TmButton.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
@@ -29,11 +32,11 @@ const consoleTarget = computed(() => {
 
 const links = computed(() => {
   const out = [
-    { key: 'home', label: '赛事大厅', en: 'LOBBY', to: { name: 'home' }, active: route.name === 'home' || String(route.path).startsWith('/tournaments') },
-    { key: 'me', label: '我的', en: 'MY HUB', to: { name: 'me' }, active: route.name === 'me' },
+    { key: 'home', label: t('nav.lobby'), en: 'LOBBY', to: { name: 'home' }, active: route.name === 'home' || String(route.path).startsWith('/tournaments') },
+    { key: 'me', label: t('nav.me'), en: 'MY HUB', to: { name: 'me' }, active: route.name === 'me' },
   ]
   if (auth.hasAnyConsoleAccess) {
-    out.push({ key: 'console', label: '管理台', en: 'CONSOLE', to: consoleTarget.value, active: String(route.path).startsWith('/console') })
+    out.push({ key: 'console', label: t('nav.console'), en: 'CONSOLE', to: consoleTarget.value, active: String(route.path).startsWith('/console') })
   }
   return out
 })
@@ -52,7 +55,7 @@ async function onCommand(cmd) {
 
 async function logout() {
   await auth.logout()
-  ElMessage.success('已退出登录')
+  ElMessage.success(t('auth.loggedOut'))
   menuOpen.value = false
   if (route.matched.some((r) => r.meta?.requiresAuth)) router.push({ name: 'home' })
 }
@@ -61,11 +64,11 @@ async function logout() {
 <template>
   <header class="hdr">
     <div class="hdr__inner container container--wide">
-      <RouterLink to="/" class="hdr__brand" aria-label="Tourney Manager 首页">
+      <RouterLink to="/" class="hdr__brand" :aria-label="t('nav.homeAria')">
         <BrandMark :size="32" />
       </RouterLink>
 
-      <nav class="hdr__nav" aria-label="主导航">
+      <nav class="hdr__nav" :aria-label="t('nav.primaryNav')">
         <RouterLink
           v-for="l in links"
           :key="l.key"
@@ -80,33 +83,34 @@ async function logout() {
 
       <div class="hdr__actions">
         <ThemeToggle />
+        <LocaleSwitcher class="hdr__locale" />
         <template v-if="!auth.loaded">
           <span class="hdr__pending" aria-hidden="true" />
         </template>
         <template v-else-if="auth.isAuthenticated">
           <el-dropdown trigger="click" placement="bottom-end" class="hdr__account" @command="onCommand">
-            <button type="button" class="hdr__user" :aria-label="`账户菜单：${auth.user.username}`">
+            <button type="button" class="hdr__user" :aria-label="t('nav.accountMenu', { name: auth.user.username })">
               <UserAvatar :url="auth.user.avatarUrl || ''" :name="auth.user.username" :size="28" />
               <span class="hdr__username">{{ auth.user.username }}</span>
               <TmIcon name="chevronDown" :size="14" />
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="me">我的主页</el-dropdown-item>
-                <el-dropdown-item v-if="auth.hasAnyConsoleAccess" command="console">管理台</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                <el-dropdown-item command="me">{{ t('nav.myProfile') }}</el-dropdown-item>
+                <el-dropdown-item v-if="auth.hasAnyConsoleAccess" command="console">{{ t('nav.console') }}</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>{{ t('auth.logout') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
         </template>
-        <TmButton v-else variant="primary" size="sm" :to="loginTo" icon-left="login" class="hdr__login">登录</TmButton>
+        <TmButton v-else variant="primary" size="sm" :to="loginTo" icon-left="login" class="hdr__login">{{ t('auth.login') }}</TmButton>
 
         <button
           type="button"
           class="hdr__menu"
           :aria-expanded="menuOpen"
           aria-controls="mobile-nav"
-          aria-label="打开菜单"
+          :aria-label="t('nav.openMenu')"
           @click="menuOpen = true"
         >
           <TmIcon name="menu" :size="20" />
@@ -126,11 +130,11 @@ async function logout() {
       <div class="mnav">
         <div class="mnav__top">
           <BrandMark :size="28" />
-          <button type="button" class="mnav__close" aria-label="关闭菜单" @click="menuOpen = false">
+          <button type="button" class="mnav__close" :aria-label="t('nav.closeMenu')" @click="menuOpen = false">
             <TmIcon name="close" :size="20" />
           </button>
         </div>
-        <nav class="mnav__links" aria-label="移动端导航">
+        <nav class="mnav__links" :aria-label="t('nav.mobileNav')">
           <RouterLink
             v-for="(l, i) in links"
             :key="l.key"
@@ -143,6 +147,10 @@ async function logout() {
             <span class="mnav__en">{{ l.en }}</span>
           </RouterLink>
         </nav>
+        <div class="mnav__locale">
+          <p class="tm-eyebrow mnav__locale-label">{{ t('nav.languageSelect') }}</p>
+          <LocaleSwitcher mode="grid" />
+        </div>
         <div class="mnav__account">
           <template v-if="auth.isAuthenticated">
             <div class="mnav__who">
@@ -152,9 +160,9 @@ async function logout() {
                 <p class="tm-xs tm-muted tm-num">osu! #{{ auth.user.osuUserId }}</p>
               </div>
             </div>
-            <TmButton block variant="secondary" icon-left="logout" @click="logout">退出登录</TmButton>
+            <TmButton block variant="secondary" icon-left="logout" @click="logout">{{ t('auth.logout') }}</TmButton>
           </template>
-          <TmButton v-else block variant="primary" :to="loginTo" icon-left="login">登录</TmButton>
+          <TmButton v-else block variant="primary" :to="loginTo" icon-left="login">{{ t('auth.login') }}</TmButton>
         </div>
       </div>
     </el-drawer>
@@ -342,6 +350,16 @@ async function logout() {
   color: var(--text-muted);
 }
 
+.mnav__locale {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mnav__locale-label {
+  color: var(--text-muted);
+}
+
 .mnav__account {
   margin-top: auto;
   display: flex;
@@ -380,6 +398,7 @@ async function logout() {
 
 @media (max-width: 767px) {
   .hdr__nav,
+  .hdr__locale,
   .hdr__account,
   .hdr__login,
   .hdr__pending {

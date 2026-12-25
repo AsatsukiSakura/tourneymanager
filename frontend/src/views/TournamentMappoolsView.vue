@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { stages as stagesApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
 import { formatDateTime } from '@/utils/format'
-import { SLOT_NAMES, SLOT_NAMES_ZH, STAGE_TYPE_LABELS, STAGE_TYPES, groupSlotsByCategory } from '@/utils/labels'
+import { SLOT_NAMES, STAGE_TYPES, groupSlotsByCategory, slotNameLocal, stageTypeLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import BeatmapCard from '@/components/BeatmapCard.vue'
 import SlotTicket from '@/components/SlotTicket.vue'
@@ -15,6 +16,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TmIcon from '@/components/TmIcon.vue'
 
+const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const route = useRoute()
 const router = useRouter()
@@ -71,14 +73,14 @@ const forbidden = computed(() => pool.error.value?.status === 403)
 
 <template>
   <div class="mp">
-    <SectionHeading index="01" eyebrow="图池 MAPPOOLS" title="各阶段图池" description="图池由工作人员发布后公开；未发布的图池不会泄露任何谱面信息。" />
+    <SectionHeading index="01" :eyebrow="tr('tournament.mappools.eyebrow')" :title="tr('tournament.mappools.title')" :description="tr('tournament.mappools.desc')" />
 
     <LoadingSkeleton v-if="stageList.loading.value && !stageList.loaded.value" variant="lines" :count="4" />
-    <ErrorState v-else-if="stageList.error.value" title="无法加载赛段" :error="stageList.error.value" @retry="loadStages" />
-    <EmptyState v-else-if="!stages.length" icon="music" title="还没有设置赛段" description="工作人员创建赛段后，对应的图池会在这里发布。" />
+    <ErrorState v-else-if="stageList.error.value" :title="tr('tournament.mappools.loadStagesError')" :error="stageList.error.value" @retry="loadStages" />
+    <EmptyState v-else-if="!stages.length" icon="music" :title="tr('tournament.mappools.noStagesTitle')" :description="tr('tournament.mappools.noStagesDesc')" />
 
     <template v-else>
-      <div class="mp__tabs scroll-tabs" role="tablist" aria-label="选择赛段">
+      <div class="mp__tabs scroll-tabs" role="tablist" :aria-label="tr('tournament.mappools.selectStageAria')">
         <button
           v-for="s in stages"
           :key="s.id"
@@ -89,10 +91,10 @@ const forbidden = computed(() => pool.error.value?.status === 403)
           :aria-selected="s.id === selectedId"
           @click="selectStage(s.id)"
         >
-          <span class="mp__tabname">{{ s.name || STAGE_TYPE_LABELS[s.type] }}</span>
+          <span class="mp__tabname">{{ s.name || stageTypeLabel(s.type, tr) }}</span>
           <span class="mp__tabmeta tm-num">
             <TmIcon v-if="!s.mappool?.published" name="lock" :size="12" />
-            {{ s.mappool?.published ? `${s.mappool.slotCount ?? 0} MAPS` : 'LOCKED' }}
+            {{ s.mappool?.published ? tr('tournament.mappools.mapsCount', { count: s.mappool.slotCount ?? 0 }) : tr('tournament.mappools.locked') }}
           </span>
         </button>
       </div>
@@ -100,13 +102,13 @@ const forbidden = computed(() => pool.error.value?.status === 403)
       <section v-if="selected" class="mp__panel" role="tabpanel">
         <div v-if="locked || forbidden" class="mp__locked">
           <div class="mp__lockicon"><TmIcon name="lock" :size="28" :stroke="1.5" /></div>
-          <p class="tm-eyebrow">{{ STAGE_TYPE_LABELS[selected.type] || selected.type }} · MAPPOOL REVEAL SOON</p>
-          <h3 class="tm-h2">图池将在工作人员发布后揭晓</h3>
-          <p class="tm-muted tm-sm">发布前图池对公众完全保密。</p>
+          <p class="tm-eyebrow">{{ tr('tournament.mappools.revealSoon', { stage: stageTypeLabel(selected.type, tr) }) }}</p>
+          <h3 class="tm-h2">{{ tr('tournament.mappools.lockedTitle') }}</h3>
+          <p class="tm-muted tm-sm">{{ tr('tournament.mappools.lockedDesc') }}</p>
         </div>
-        <EmptyState v-else-if="!selected.mappool" icon="music" title="该赛段暂无图池" />
+        <EmptyState v-else-if="!selected.mappool" icon="music" :title="tr('tournament.mappools.noPoolTitle')" />
         <LoadingSkeleton v-else-if="pool.loading.value && !pool.loaded.value" variant="lines" :count="6" />
-        <ErrorState v-else-if="pool.error.value" title="无法加载图池" :error="pool.error.value" @retry="pool.run(selected.id)" />
+        <ErrorState v-else-if="pool.error.value" :title="tr('tournament.mappools.loadPoolError')" :error="pool.error.value" @retry="pool.run(selected.id)" />
         <template v-else-if="pool.data.value">
           <header class="mp__head">
             <div>
@@ -114,17 +116,17 @@ const forbidden = computed(() => pool.error.value?.status === 403)
               <p v-if="pool.data.value.description" class="mp__desc">{{ pool.data.value.description }}</p>
             </div>
             <div class="mp__headmeta">
-              <StatusStamp v-if="pool.data.value.published" kind="success" label="已发布" />
-              <StatusStamp v-else kind="warning" label="草稿 · 仅工作人员可见" />
+              <StatusStamp v-if="pool.data.value.published" kind="success" :label="tr('tournament.mappools.published')" />
+              <StatusStamp v-else kind="warning" :label="tr('tournament.mappools.draftOnly')" />
               <span v-if="pool.data.value.publishedAt" class="tm-xs tm-muted tm-num">{{ formatDateTime(pool.data.value.publishedAt) }} UTC+8</span>
             </div>
           </header>
-          <EmptyState v-if="!groups.length" compact icon="music" title="图池中还没有谱面" />
+          <EmptyState v-if="!groups.length" compact icon="music" :title="tr('tournament.mappools.emptySlots')" />
           <div v-for="g in groups" :key="g.category" class="mp__group">
             <div class="mp__grouphead">
               <SlotTicket :category="g.category" :show-index="false" size="lg" />
               <span class="mp__groupname">{{ SLOT_NAMES[g.category] }}</span>
-              <span class="tm-muted tm-sm">{{ SLOT_NAMES_ZH[g.category] }}</span>
+              <span v-if="slotNameLocal(g.category, tr) !== SLOT_NAMES[g.category]" class="tm-muted tm-sm">{{ slotNameLocal(g.category, tr) }}</span>
               <span class="mp__count tm-num">× {{ g.slots.length }}</span>
             </div>
             <div class="mp__grid">

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { teams as teamsApi } from '@/api'
@@ -13,7 +14,7 @@ import {
   useConsole,
 } from '@/components/console/consoleContext'
 import { formatDateTime, formatDecimal, formatNumber } from '@/utils/format'
-import { TEAM_STATUS_LABELS, TOURNAMENT_STATUS_LABELS } from '@/utils/labels'
+import { teamStatusLabel, tournamentStatusLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -25,6 +26,7 @@ import FilterChips from '@/components/console/FilterChips.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 import ReviewDialog from '@/components/console/ReviewDialog.vue'
 
+const { t: tr } = useI18n()
 const c = useConsole()
 const route = useRoute()
 const router = useRouter()
@@ -38,8 +40,8 @@ const status = ref(route.query.status === 'all' ? '' : STATUSES.includes(route.q
 const page = ref(Math.max(1, Number(route.query.page) || 1))
 
 const filterOptions = computed(() => [
-  { value: '', label: '全部' },
-  ...STATUSES.map((s) => ({ value: s, label: TEAM_STATUS_LABELS[s] })),
+  { value: '', label: tr('common.all') },
+  ...STATUSES.map((s) => ({ value: s, label: teamStatusLabel(s, tr) })),
 ])
 
 const allowed = computed(() => c.can('review'))
@@ -125,8 +127,8 @@ const dialogWarning = computed(() => {
   const row = dialog.value.row
   if (!row || dialog.value.target !== 'APPROVED') return ''
   const s = sizeState(row.memberCount ?? 0)
-  if (s === 'under') return `队伍仅 ${row.memberCount} 人，少于下限 ${minSize.value} 人，后端将拒绝通过。`
-  if (s === 'over') return `队伍 ${row.memberCount} 人，超过上限 ${maxSize.value} 人，后端将拒绝通过。`
+  if (s === 'under') return tr('console.teams.warnUnder', { count: row.memberCount, min: minSize.value })
+  if (s === 'over') return tr('console.teams.warnOver', { count: row.memberCount, max: maxSize.value })
   return ''
 })
 
@@ -137,13 +139,13 @@ async function confirmReview({ status: target, note }) {
   reviewError.value = ''
   try {
     await teamsApi.review(row.id, { status: target, note })
-    ElMessage.success(`队伍「${row.name}」已标记为「${TEAM_STATUS_LABELS[target]}」`)
+    ElMessage.success(tr('console.teams.reviewedToast', { name: row.name, status: teamStatusLabel(target, tr) }))
     dialog.value.open = false
     load()
     c.reload()
   } catch (error) {
     const err = toApiError(error)
-    reviewError.value = errorMessage(err, '审核失败')
+    reviewError.value = errorMessage(err, tr('console.teams.reviewFailed'))
     if (err.status === 409) load()
   } finally {
     reviewing.value = false
@@ -153,40 +155,40 @@ async function confirmReview({ status: target, note }) {
 
 <template>
   <div class="tv">
-    <SectionHeading index="03" eyebrow="队伍审核 TEAMS" title="战队审核队列" description="核对人数与成员后再通过；通过时后端会校验人数上下限并生成参赛队伍。">
+    <SectionHeading index="03" :eyebrow="tr('console.teams.eyebrow')" :title="tr('console.teams.title')" :description="tr('console.teams.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isTeam" @click="load">刷新</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isTeam" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
-    <ConsoleNotice v-if="!isTeam" tone="info" title="本赛事为个人赛">
-      个人赛通过报名审核完成参赛资格确认。
+    <ConsoleNotice v-if="!isTeam" tone="info" :title="tr('console.teams.isSoloTitle')">
+      {{ tr('console.teams.isSoloDesc') }}
       <template #actions>
-        <TmButton size="sm" variant="primary" :to="{ name: 'console-registrations', params: { id: tid } }" icon-right="arrowRight">报名审核</TmButton>
+        <TmButton size="sm" variant="primary" :to="{ name: 'console-registrations', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.teams.goToRegs') }}</TmButton>
       </template>
     </ConsoleNotice>
 
-    <ConsoleNotice v-else-if="!allowed" tone="lock" title="没有审核权限">队伍审核仅对主办（HOST）与管理员（ADMIN）开放。</ConsoleNotice>
+    <ConsoleNotice v-else-if="!allowed" tone="lock" :title="tr('console.teams.noPermTitle')">{{ tr('console.teams.noPermDesc') }}</ConsoleNotice>
 
     <template v-else>
-      <ConsoleNotice v-if="t && !windowOpen" tone="warn" title="当前阶段不可审核">
-        审核仅在「报名中」或「资格赛」阶段开放，赛事当前为「{{ TOURNAMENT_STATUS_LABELS[t.status] || t.status }}」。
+      <ConsoleNotice v-if="t && !windowOpen" tone="warn" :title="tr('console.teams.windowClosedTitle')">
+        {{ tr('console.teams.windowClosedDesc', { status: tournamentStatusLabel(t.status, tr) }) }}
       </ConsoleNotice>
 
       <div class="tv__bar">
-        <FilterChips v-model="status" :options="filterOptions" label="按状态筛选" @change="onFilter" />
+        <FilterChips v-model="status" :options="filterOptions" :label="tr('home.filterByStatus')" @change="onFilter" />
         <span class="tm-xs tm-muted">
-          人数要求 <span class="tm-num">{{ minSize }}–{{ maxSize }}</span> 人 · 共 <span class="tm-num">{{ formatNumber(total) }}</span> 支
+          {{ tr('console.teams.sizeSummary', { min: minSize, max: maxSize, count: formatNumber(total) }) }}
         </span>
       </div>
 
       <LoadingSkeleton v-if="list.loading.value && !list.loaded.value" variant="table" :count="5" />
-      <ErrorState v-else-if="list.error.value" title="无法加载队伍列表" :error="list.error.value" @retry="load" />
+      <ErrorState v-else-if="list.error.value" :title="tr('console.teams.loadError')" :error="list.error.value" @retry="load" />
       <EmptyState
         v-else-if="!rows.length"
         icon="users"
-        :title="status === 'PENDING' ? '全部处理完毕' : '没有符合条件的队伍'"
-        :description="status === 'PENDING' ? '暂时没有待审核的队伍。' : '切换筛选条件查看其他状态的队伍。'"
+        :title="status === 'PENDING' ? tr('console.teams.emptyPendingTitle') : tr('console.teams.emptyOtherTitle')"
+        :description="status === 'PENDING' ? tr('console.teams.emptyPendingDesc') : tr('console.teams.emptyOtherDesc')"
       />
 
       <ul v-else class="tv__list" :class="{ 'is-busy': list.loading.value }">
@@ -208,13 +210,13 @@ async function confirmReview({ status: target, note }) {
 
           <div class="tv__meta">
             <span>
-              队长 <strong>{{ row.captainName || '—' }}</strong>
+              {{ tr('common.captain') }} <strong>{{ row.captainName || '—' }}</strong>
             </span>
             <span class="tv__size" :class="`is-${sizeState(row.memberCount ?? 0)}`">
               <TmIcon name="users" :size="14" />
               <span class="tm-num">{{ row.memberCount ?? 0 }} / {{ minSize }}–{{ maxSize }}</span>
-              <span v-if="sizeState(row.memberCount ?? 0) === 'under'">人数不足</span>
-              <span v-else-if="sizeState(row.memberCount ?? 0) === 'over'">超员</span>
+              <span v-if="sizeState(row.memberCount ?? 0) === 'under'">{{ tr('console.teams.underSize') }}</span>
+              <span v-else-if="sizeState(row.memberCount ?? 0) === 'over'">{{ tr('console.teams.overSize') }}</span>
             </span>
             <span class="tm-num tm-muted">{{ formatDateTime(row.createdAt) }}</span>
           </div>
@@ -225,7 +227,7 @@ async function confirmReview({ status: target, note }) {
             <ErrorState
               v-else-if="details[row.id]?.error && !details[row.id]?.data"
               compact
-              title="无法加载成员"
+              :title="tr('console.teams.loadMembersError')"
               :error="details[row.id].error"
               @retry="loadDetail(row.id)"
             />
@@ -233,10 +235,10 @@ async function confirmReview({ status: target, note }) {
               <table v-if="!isMobile" class="tm-table tv__members">
                 <thead>
                   <tr>
-                    <th>成员</th>
-                    <th>角色</th>
-                    <th>状态</th>
-                    <th class="align-right">排名</th>
+                    <th>{{ tr('console.teams.colMember') }}</th>
+                    <th>{{ tr('console.teams.colRole') }}</th>
+                    <th>{{ tr('common.status') }}</th>
+                    <th class="align-right">{{ tr('common.rank') }}</th>
                     <th class="align-right">BWS</th>
                   </tr>
                 </thead>
@@ -246,9 +248,9 @@ async function confirmReview({ status: target, note }) {
                       <span class="tv__mname">{{ m.username }}</span>
                       <span class="tm-num tm-xs tm-muted"> #{{ m.osuUserId }}</span>
                     </td>
-                    <td>{{ m.captain || m.memberRole === 'CAPTAIN' ? '队长' : '队员' }}</td>
+                    <td>{{ m.captain || m.memberRole === 'CAPTAIN' ? tr('common.captain') : tr('common.member') }}</td>
                     <td>
-                      <span class="tv__mstatus" :class="`is-${(m.status || '').toLowerCase()}`">{{ m.status === 'INVITED' ? '已邀请' : '正式' }}</span>
+                      <span class="tv__mstatus" :class="`is-${(m.status || '').toLowerCase()}`">{{ m.status === 'INVITED' ? tr('console.teams.memberInvited') : tr('console.teams.memberActive') }}</span>
                     </td>
                     <td class="align-right tm-num">{{ formatNumber(m.rank) }}</td>
                     <td class="align-right tm-num">{{ formatDecimal(m.bwsScore) }}</td>
@@ -258,13 +260,13 @@ async function confirmReview({ status: target, note }) {
               <ul v-else class="tv__mcards">
                 <li v-for="m in activeMembers(row.id)" :key="m.id">
                   <span class="tv__mname">{{ m.username }}</span>
-                  <span class="tm-xs tm-muted">{{ m.captain || m.memberRole === 'CAPTAIN' ? '队长' : '队员' }}{{ m.status === 'INVITED' ? ' · 已邀请' : '' }}</span>
+                  <span class="tm-xs tm-muted">{{ m.captain || m.memberRole === 'CAPTAIN' ? tr('common.captain') : tr('common.member') }}{{ m.status === 'INVITED' ? ` · ${tr('console.teams.memberInvited')}` : '' }}</span>
                   <span class="tm-num tm-xs">#{{ formatNumber(m.rank) }} · BWS {{ formatDecimal(m.bwsScore) }}</span>
                 </li>
               </ul>
-              <p v-if="!activeMembers(row.id).length" class="tm-sm tm-muted">暂无成员数据。</p>
+              <p v-if="!activeMembers(row.id).length" class="tm-sm tm-muted">{{ tr('console.teams.noMembers') }}</p>
               <p v-if="details[row.id].data.reviewNote" class="tv__review-note">
-                <span class="tm-eyebrow">审核备注</span>{{ details[row.id].data.reviewNote }}
+                <span class="tm-eyebrow">{{ tr('common.reviewNote') }}</span>{{ details[row.id].data.reviewNote }}
               </p>
             </template>
           </div>
@@ -278,10 +280,10 @@ async function confirmReview({ status: target, note }) {
               :disabled="!windowOpen || c.isArchived.value"
               @click="openReview(row, a.status)"
             >
-              {{ a.label }}
+              {{ tr(a.labelKey) }}
             </TmButton>
           </div>
-          <p v-else-if="row.status === 'DRAFT'" class="tm-xs tm-muted">草稿队伍尚未提交审核，无需处理。</p>
+          <p v-else-if="row.status === 'DRAFT'" class="tm-xs tm-muted">{{ tr('console.teams.draftHint') }}</p>
         </li>
       </ul>
 

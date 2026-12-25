@@ -1,5 +1,8 @@
 <script setup>
+import { useI18n } from 'vue-i18n'
 import BrandMark from '@/components/BrandMark.vue'
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -8,9 +11,9 @@ import BrandMark from '@/components/BrandMark.vue'
       <div class="ftr__brand">
         <BrandMark :size="24" :wordmark="false" />
         <span class="ftr__name">Tourney Manager</span>
-        <span class="ftr__tag tm-eyebrow">osu! 赛事运营平台</span>
+        <span class="ftr__tag tm-eyebrow">{{ t('footer.tagline') }}</span>
       </div>
-      <p class="ftr__note tm-num">所有赛程时间均为 UTC+8 · Asia/Shanghai</p>
+      <p class="ftr__note tm-num">{{ t('footer.timezoneNote') }}</p>
     </div>
   </footer>
 </template>

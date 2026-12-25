@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { registrations as registrationsApi, errorMessage, toApiError } from '@/api'
@@ -17,6 +18,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import Countdown from '@/components/Countdown.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 
+const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const auth = useAuthStore()
 const route = useRoute()
@@ -64,10 +66,18 @@ const eligibilityIssues = computed(() => {
   const d = t.value
   const issues = []
   if (!d || !form.rank) return issues
-  if (d.minRank != null && form.rank < d.minRank) issues.push(`排名需不高于 #${formatNumber(d.minRank)}（数值 ≥ ${d.minRank}）`)
-  if (d.maxRank != null && form.rank > d.maxRank) issues.push(`排名需在 #${formatNumber(d.maxRank)} 以内`)
-  if (bws.value != null && d.minBws != null && bws.value < Number(d.minBws)) issues.push(`BWS 需 ≥ ${formatDecimal(d.minBws)}`)
-  if (bws.value != null && d.maxBws != null && bws.value > Number(d.maxBws)) issues.push(`BWS 需 ≤ ${formatDecimal(d.maxBws)}`)
+  if (d.minRank != null && form.rank < d.minRank) {
+    issues.push(tr('tournament.registration.issueMinRank', { rank: formatNumber(d.minRank), raw: d.minRank }))
+  }
+  if (d.maxRank != null && form.rank > d.maxRank) {
+    issues.push(tr('tournament.registration.issueMaxRank', { rank: formatNumber(d.maxRank) }))
+  }
+  if (bws.value != null && d.minBws != null && bws.value < Number(d.minBws)) {
+    issues.push(tr('tournament.registration.issueMinBws', { bws: formatDecimal(d.minBws) }))
+  }
+  if (bws.value != null && d.maxBws != null && bws.value > Number(d.maxBws)) {
+    issues.push(tr('tournament.registration.issueMaxBws', { bws: formatDecimal(d.maxBws) }))
+  }
   return issues
 })
 
@@ -76,16 +86,16 @@ async function submit() {
   submitError.value = ''
   const rank = Number(form.rank)
   if (!Number.isInteger(rank) || rank <= 0) {
-    fieldErrors.value = { rank: '请填写有效的全球排名（正整数）' }
+    fieldErrors.value = { rank: tr('tournament.registration.rankInvalid') }
     return
   }
   const badgeCount = Number(form.badgeCount) || 0
   if (badgeCount < 0 || badgeCount > 20) {
-    fieldErrors.value = { badgeCount: '徽章数需在 0–20 之间' }
+    fieldErrors.value = { badgeCount: tr('tournament.registration.badgesInvalid') }
     return
   }
   if (form.note.length > 500) {
-    fieldErrors.value = { note: '备注不超过 500 字' }
+    fieldErrors.value = { note: tr('tournament.registration.noteMax') }
     return
   }
   submitting.value = true
@@ -96,7 +106,7 @@ async function submit() {
       note: form.note.trim() || null,
     })
     mine.data.value = { registration: res }
-    ElMessage.success('报名已提交，等待审核')
+    ElMessage.success(tr('tournament.registration.submittedToast'))
     ctx?.reload()
   } catch (error) {
     const err = toApiError(error)
@@ -110,9 +120,9 @@ async function submit() {
 
 async function withdraw() {
   try {
-    await ElMessageBox.confirm('撤回后可在报名开放期间重新提交，但需要重新审核。确定撤回？', '撤回报名', {
-      confirmButtonText: '确认撤回',
-      cancelButtonText: '再想想',
+    await ElMessageBox.confirm(tr('tournament.registration.withdrawConfirm'), tr('tournament.registration.withdrawTitle'), {
+      confirmButtonText: tr('tournament.registration.withdrawOk'),
+      cancelButtonText: tr('tournament.registration.withdrawCancel'),
       type: 'warning',
     })
   } catch {
@@ -122,29 +132,29 @@ async function withdraw() {
   try {
     const res = await registrationsApi.withdrawMine(t.value.id)
     mine.data.value = { registration: res }
-    ElMessage.success('已撤回报名')
+    ElMessage.success(tr('tournament.registration.withdrawnToast'))
     ctx?.reload()
   } catch (error) {
-    ElMessage.error(errorMessage(error, '撤回失败'))
+    ElMessage.error(errorMessage(error, tr('tournament.registration.withdrawFailed')))
   } finally {
     withdrawing.value = false
   }
 }
 
-const statusCopy = {
-  PENDING: '报名已提交，工作人员审核中。',
-  APPROVED: '恭喜！你已入选正式名单。',
-  WAITLISTED: '你已进入候补名单，如有空位将自动递补。',
-  REJECTED: '本次报名未通过审核。',
-  WITHDRAWN: '你已撤回报名。',
-}
+const statusCopy = computed(() => ({
+  PENDING: tr('tournament.registration.statusPending'),
+  APPROVED: tr('tournament.registration.statusApproved'),
+  WAITLISTED: tr('tournament.registration.statusWaitlisted'),
+  REJECTED: tr('tournament.registration.statusRejected'),
+  WITHDRAWN: tr('tournament.registration.statusWithdrawn'),
+}))
 
 const closedCopy = computed(() => {
   const s = t.value?.status
-  if (s === 'DRAFT') return { title: '赛事尚在筹备', text: '报名开放后即可提交。' }
-  if (s === 'REGISTRATION' && windowState.value === 'upcoming') return { title: '报名即将开放', text: '' }
-  if (s === 'REGISTRATION' && windowState.value === 'closed') return { title: '报名已截止', text: '审核结果将在名单页公示。' }
-  return { title: '报名阶段已结束', text: '赛事已进入后续阶段，名单页展示正式参赛者。' }
+  if (s === 'DRAFT') return { title: tr('tournament.registration.closedDraftTitle'), text: tr('tournament.registration.closedDraftDesc') }
+  if (s === 'REGISTRATION' && windowState.value === 'upcoming') return { title: tr('tournament.registration.closedUpcomingTitle'), text: '' }
+  if (s === 'REGISTRATION' && windowState.value === 'closed') return { title: tr('tournament.registration.closedCutoffTitle'), text: tr('tournament.registration.closedCutoffDesc') }
+  return { title: tr('tournament.registration.closedEndedTitle'), text: tr('tournament.registration.closedEndedDesc') }
 })
 
 const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
@@ -153,15 +163,15 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
 <template>
   <div v-if="t" class="reg">
     <div class="reg__main">
-      <SectionHeading index="01" eyebrow="报名 ENTRY" title="个人赛报名" description="提交你的 osu! 全球排名与徽章数，审核通过后即进入正式名单。" />
+      <SectionHeading index="01" :eyebrow="tr('tournament.registration.eyebrow')" :title="tr('tournament.registration.title')" :description="tr('tournament.registration.desc')" />
 
       <EmptyState
         v-if="isTeam"
         icon="users"
-        title="本赛事为战队赛"
-        description="战队赛由队长建队并提交审核，队员通过邀请或申请加入。"
+        :title="tr('tournament.registration.isTeamTitle')"
+        :description="tr('tournament.registration.isTeamDesc')"
       >
-        <TmButton variant="primary" :to="{ name: 'tournament-teams', params: { id: String(t.id) } }" icon-right="arrowRight">前往战队页面</TmButton>
+        <TmButton variant="primary" :to="{ name: 'tournament-teams', params: { id: String(t.id) } }" icon-right="arrowRight">{{ tr('tournament.registration.goToTeams') }}</TmButton>
       </EmptyState>
 
       <template v-else>
@@ -170,15 +180,15 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
         <div v-else-if="!auth.isAuthenticated" class="reg__gate panel panel--pad">
           <TmIcon name="lock" :size="22" />
           <div>
-            <p class="reg__gate-title">登录后报名</p>
-            <p class="tm-sm tm-muted">使用 osu! 账号登录，系统会自动带入你的排名。</p>
+            <p class="reg__gate-title">{{ tr('tournament.registration.gateTitle') }}</p>
+            <p class="tm-sm tm-muted">{{ tr('tournament.registration.gateDesc') }}</p>
           </div>
-          <TmButton variant="primary" :to="loginTo" icon-left="login">登录</TmButton>
+          <TmButton variant="primary" :to="loginTo" icon-left="login">{{ tr('nav.login') }}</TmButton>
         </div>
 
         <template v-else>
           <LoadingSkeleton v-if="mine.loading.value && !mine.loaded.value" variant="block" :height="160" />
-          <ErrorState v-else-if="mine.error.value" title="无法读取你的报名状态" :error="mine.error.value" @retry="loadMine" />
+          <ErrorState v-else-if="mine.error.value" :title="tr('tournament.registration.loadError')" :error="mine.error.value" @retry="loadMine" />
 
           <section v-else-if="registration" class="reg__status panel" :class="`is-${registration.status.toLowerCase()}`">
             <div class="reg__status-head">
@@ -191,43 +201,43 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
             </div>
             <p class="reg__status-text">{{ statusCopy[registration.status] || '' }}</p>
             <dl class="reg__figs">
-              <div><dt>排名</dt><dd class="tm-num">#{{ formatNumber(registration.rank) }}</dd></div>
-              <div><dt>徽章</dt><dd class="tm-num">{{ registration.badgeCount ?? 0 }}</dd></div>
+              <div><dt>{{ tr('common.rank') }}</dt><dd class="tm-num">#{{ formatNumber(registration.rank) }}</dd></div>
+              <div><dt>{{ tr('common.badges') }}</dt><dd class="tm-num">{{ registration.badgeCount ?? 0 }}</dd></div>
               <div><dt>BWS</dt><dd class="tm-num">{{ formatDecimal(registration.bwsScore) }}</dd></div>
-              <div><dt>提交于</dt><dd class="tm-num">{{ formatDateTime(registration.createdAt) }}</dd></div>
+              <div><dt>{{ tr('tournament.registration.submittedAt') }}</dt><dd class="tm-num">{{ formatDateTime(registration.createdAt) }}</dd></div>
             </dl>
-            <p v-if="registration.playerNote" class="reg__note"><span class="tm-eyebrow">我的备注</span>{{ registration.playerNote }}</p>
-            <p v-if="registration.reviewNote" class="reg__note reg__note--review"><span class="tm-eyebrow">审核备注</span>{{ registration.reviewNote }}</p>
+            <p v-if="registration.playerNote" class="reg__note"><span class="tm-eyebrow">{{ tr('tournament.registration.myNote') }}</span>{{ registration.playerNote }}</p>
+            <p v-if="registration.reviewNote" class="reg__note reg__note--review"><span class="tm-eyebrow">{{ tr('common.reviewNote') }}</span>{{ registration.reviewNote }}</p>
             <div v-if="canWithdraw" class="reg__actions">
-              <TmButton variant="danger" :loading="withdrawing" @click="withdraw">撤回报名</TmButton>
+              <TmButton variant="danger" :loading="withdrawing" @click="withdraw">{{ tr('tournament.registration.withdrawBtn') }}</TmButton>
             </div>
           </section>
 
           <section v-if="showForm" class="reg__form panel panel--pad">
-            <p class="tm-eyebrow">{{ registration ? '重新报名 RE-ENTRY' : '报名表 FORM' }}</p>
+            <p class="tm-eyebrow">{{ registration ? tr('tournament.registration.reEntryEyebrow') : tr('tournament.registration.formEyebrow') }}</p>
             <el-form label-position="top" @submit.prevent="submit">
               <div class="reg__grid">
-                <el-form-item label="全球排名 Rank" :error="fieldErrors.rank" required>
-                  <el-input-number v-model="form.rank" :min="1" :step="1" step-strictly controls-position="right" style="width: 100%" placeholder="例如 12345" />
+                <el-form-item :label="tr('tournament.registration.rankLabel')" :error="fieldErrors.rank" required>
+                  <el-input-number v-model="form.rank" :min="1" :step="1" step-strictly controls-position="right" style="width: 100%" :placeholder="tr('tournament.registration.rankPlaceholder')" />
                 </el-form-item>
-                <el-form-item label="徽章数 Badges（0–20）" :error="fieldErrors.badgeCount">
+                <el-form-item :label="tr('tournament.registration.badgesLabel')" :error="fieldErrors.badgeCount">
                   <el-input-number v-model="form.badgeCount" :min="0" :max="20" :step="1" step-strictly style="width: 100%" />
                 </el-form-item>
               </div>
               <div class="reg__bws">
-                <span class="tm-eyebrow">BWS 预览</span>
+                <span class="tm-eyebrow">{{ tr('tournament.registration.bwsPreview') }}</span>
                 <span class="reg__bwsv tm-num">{{ bws != null ? formatDecimal(bws) : '—' }}</span>
-                <span class="tm-xs tm-muted">最终以服务端计算为准</span>
+                <span class="tm-xs tm-muted">{{ tr('tournament.registration.bwsServerHint') }}</span>
               </div>
               <ul v-if="eligibilityIssues.length" class="reg__issues" role="status">
                 <li v-for="i in eligibilityIssues" :key="i"><TmIcon name="alert" :size="14" /> {{ i }}</li>
               </ul>
-              <el-form-item label="备注（可选）" :error="fieldErrors.note">
-                <el-input v-model="form.note" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="可参赛时间、联系方式等" />
+              <el-form-item :label="tr('tournament.registration.noteLabel')" :error="fieldErrors.note">
+                <el-input v-model="form.note" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="tr('tournament.registration.notePlaceholder')" />
               </el-form-item>
               <el-alert v-if="submitError" type="error" :title="submitError" :closable="false" show-icon class="reg__err" />
               <TmButton type="submit" variant="primary" size="lg" :loading="submitting" icon-right="arrowRight">
-                {{ registration ? '重新提交报名' : '提交报名' }}
+                {{ registration ? tr('tournament.registration.resubmitBtn') : tr('tournament.registration.submitBtn') }}
               </TmButton>
             </el-form>
           </section>
@@ -238,7 +248,7 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
             :title="closedCopy.title"
             :description="closedCopy.text"
           >
-            <Countdown v-if="windowState === 'upcoming' && t.registrationOpensAt" :target="t.registrationOpensAt" label="距开放" />
+            <Countdown v-if="windowState === 'upcoming' && t.registrationOpensAt" :target="t.registrationOpensAt" :label="tr('tournament.registration.countdownOpen')" />
           </EmptyState>
         </template>
       </template>
@@ -246,18 +256,18 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
 
     <aside class="reg__side">
       <section class="panel panel--pad">
-        <p class="tm-eyebrow">流程 HOW IT WORKS</p>
+        <p class="tm-eyebrow">{{ tr('tournament.registration.howEyebrow') }}</p>
         <ol class="reg__steps">
-          <li><span class="tm-num">01</span><div><strong>提交报名</strong><p>填写排名与徽章数，系统计算 BWS。</p></div></li>
-          <li><span class="tm-num">02</span><div><strong>等待审核</strong><p>结果为通过、候补或未通过。</p></div></li>
-          <li><span class="tm-num">03</span><div><strong>进入名单</strong><p>通过后在名单页公示，参加资格赛。</p></div></li>
+          <li><span class="tm-num">01</span><div><strong>{{ tr('tournament.registration.step1Title') }}</strong><p>{{ tr('tournament.registration.step1Desc') }}</p></div></li>
+          <li><span class="tm-num">02</span><div><strong>{{ tr('tournament.registration.step2Title') }}</strong><p>{{ tr('tournament.registration.step2Desc') }}</p></div></li>
+          <li><span class="tm-num">03</span><div><strong>{{ tr('tournament.registration.step3Title') }}</strong><p>{{ tr('tournament.registration.step3Desc') }}</p></div></li>
         </ol>
       </section>
       <section v-if="t.registrationOpensAt || t.registrationClosesAt" class="panel panel--pad reg__window">
-        <p class="tm-eyebrow">报名窗口 · UTC+8</p>
-        <p class="tm-num">{{ t.registrationOpensAt ? formatDateTime(t.registrationOpensAt) : '即时' }}</p>
-        <p class="tm-num">→ {{ t.registrationClosesAt ? formatDateTime(t.registrationClosesAt) : '报名阶段结束' }}</p>
-        <Countdown v-if="isOpen && t.registrationClosesAt" :target="t.registrationClosesAt" label="距截止" :show-absolute="false" />
+        <p class="tm-eyebrow">{{ tr('tournament.registration.windowEyebrow') }}</p>
+        <p class="tm-num">{{ t.registrationOpensAt ? formatDateTime(t.registrationOpensAt) : tr('tournament.registration.windowImmediate') }}</p>
+        <p class="tm-num">→ {{ t.registrationClosesAt ? formatDateTime(t.registrationClosesAt) : tr('tournament.registration.windowRegEnd') }}</p>
+        <Countdown v-if="isOpen && t.registrationClosesAt" :target="t.registrationClosesAt" :label="tr('tournament.registration.countdownClose')" :show-absolute="false" />
       </section>
     </aside>
   </div>

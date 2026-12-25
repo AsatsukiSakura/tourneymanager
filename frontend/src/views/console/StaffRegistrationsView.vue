@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { registrations as registrationsApi } from '@/api'
@@ -13,7 +14,7 @@ import {
   useConsole,
 } from '@/components/console/consoleContext'
 import { formatDateTime, formatDecimal, formatNumber } from '@/utils/format'
-import { OSU_USER_URL, REGISTRATION_STATUS_LABELS, TOURNAMENT_STATUS_LABELS } from '@/utils/labels'
+import { OSU_USER_URL, registrationStatusLabel, tournamentStatusLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -24,6 +25,7 @@ import FilterChips from '@/components/console/FilterChips.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 import ReviewDialog from '@/components/console/ReviewDialog.vue'
 
+const { t: tr } = useI18n()
 const c = useConsole()
 const route = useRoute()
 const router = useRouter()
@@ -38,8 +40,8 @@ const status = ref(route.query.status === 'all' ? '' : STATUSES.includes(route.q
 const page = ref(Math.max(1, Number(route.query.page) || 1))
 
 const filterOptions = computed(() => [
-  { value: '', label: '全部' },
-  ...STATUSES.map((s) => ({ value: s, label: REGISTRATION_STATUS_LABELS[s] })),
+  { value: '', label: tr('common.all') },
+  ...STATUSES.map((s) => ({ value: s, label: registrationStatusLabel(s, tr) })),
 ])
 
 const list = useAsync((id, params, signal) => registrationsApi.list(id, params, { signal }))
@@ -96,13 +98,13 @@ async function confirmReview({ status: target, note }) {
   reviewError.value = ''
   try {
     await registrationsApi.review(tid.value, row.id, { status: target, note })
-    ElMessage.success(`已将 ${row.username} 标记为「${REGISTRATION_STATUS_LABELS[target]}」`)
+    ElMessage.success(tr('console.registrations.reviewedToast', { name: row.username, status: registrationStatusLabel(target, tr) }))
     dialog.value.open = false
     load()
     c.reload()
   } catch (error) {
     const err = toApiError(error)
-    reviewError.value = errorMessage(err, '审核失败')
+    reviewError.value = errorMessage(err, tr('console.registrations.reviewFailed'))
     if (err.status === 409) load()
   } finally {
     reviewing.value = false
@@ -113,11 +115,11 @@ const dialogWarning = computed(() => {
   const row = dialog.value.row
   if (!row || !t.value) return ''
   const issues = []
-  if (t.value.minRank != null && row.rank < t.value.minRank) issues.push('排名高于上限要求')
-  if (t.value.maxRank != null && row.rank > t.value.maxRank) issues.push('排名超出范围')
-  if (row.bwsScore != null && t.value.maxBws != null && Number(row.bwsScore) > Number(t.value.maxBws)) issues.push('BWS 超出范围')
-  if (row.bwsScore != null && t.value.minBws != null && Number(row.bwsScore) < Number(t.value.minBws)) issues.push('BWS 低于下限')
-  return issues.length ? `注意：${issues.join('、')}` : ''
+  if (t.value.minRank != null && row.rank < t.value.minRank) issues.push(tr('console.registrations.warnRankHigh'))
+  if (t.value.maxRank != null && row.rank > t.value.maxRank) issues.push(tr('console.registrations.warnRankLow'))
+  if (row.bwsScore != null && t.value.maxBws != null && Number(row.bwsScore) > Number(t.value.maxBws)) issues.push(tr('console.registrations.warnBwsHigh'))
+  if (row.bwsScore != null && t.value.minBws != null && Number(row.bwsScore) < Number(t.value.minBws)) issues.push(tr('console.registrations.warnBwsLow'))
+  return issues.length ? tr('console.registrations.warnPrefix', { issues: issues.join('、') }) : ''
 })
 
 function outOfRange(row) {
@@ -133,40 +135,40 @@ function outOfRange(row) {
 
 <template>
   <div class="rv">
-    <SectionHeading index="02" eyebrow="报名审核 ENTRIES" title="个人报名审核" description="按排名与 BWS 审核个人报名。拒绝必须填写原因；通过后选手进入公开名单。">
+    <SectionHeading index="02" :eyebrow="tr('console.registrations.eyebrow')" :title="tr('console.registrations.title')" :description="tr('console.registrations.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isSolo" @click="load">刷新</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isSolo" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
-    <ConsoleNotice v-if="!isSolo" tone="info" title="本赛事为战队赛">
-      战队赛通过队伍审核完成报名，请前往「队伍审核」。
+    <ConsoleNotice v-if="!isSolo" tone="info" :title="tr('console.registrations.isTeamTitle')">
+      {{ tr('console.registrations.isTeamDesc') }}
       <template #actions>
-        <TmButton size="sm" variant="primary" :to="{ name: 'console-teams', params: { id: tid } }" icon-right="arrowRight">队伍审核</TmButton>
+        <TmButton size="sm" variant="primary" :to="{ name: 'console-teams', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.registrations.goToTeams') }}</TmButton>
       </template>
     </ConsoleNotice>
 
-    <ConsoleNotice v-else-if="!allowed" tone="lock" title="没有审核权限">
-      报名审核仅对主办（HOST）与管理员（ADMIN）开放。
+    <ConsoleNotice v-else-if="!allowed" tone="lock" :title="tr('console.registrations.noPermTitle')">
+      {{ tr('console.registrations.noPermDesc') }}
     </ConsoleNotice>
 
     <template v-else>
-      <ConsoleNotice v-if="t && !windowOpen" tone="warn" title="当前阶段不可审核">
-        审核仅在「报名中」或「资格赛」阶段开放，赛事当前为「{{ TOURNAMENT_STATUS_LABELS[t.status] || t.status }}」。列表仅供查阅。
+      <ConsoleNotice v-if="t && !windowOpen" tone="warn" :title="tr('console.registrations.windowClosedTitle')">
+        {{ tr('console.registrations.windowClosedDesc', { status: tournamentStatusLabel(t.status, tr) }) }}
       </ConsoleNotice>
 
       <div class="rv__bar">
-        <FilterChips v-model="status" :options="filterOptions" label="按状态筛选" @change="onFilter" />
-        <span class="tm-xs tm-muted tm-num">共 {{ formatNumber(total) }} 条</span>
+        <FilterChips v-model="status" :options="filterOptions" :label="tr('home.filterByStatus')" @change="onFilter" />
+        <span class="tm-xs tm-muted tm-num">{{ tr('common.totalCount', { count: formatNumber(total) }) }}</span>
       </div>
 
       <LoadingSkeleton v-if="list.loading.value && !list.loaded.value" variant="table" :count="6" />
-      <ErrorState v-else-if="list.error.value" title="无法加载报名列表" :error="list.error.value" @retry="load" />
+      <ErrorState v-else-if="list.error.value" :title="tr('console.registrations.loadError')" :error="list.error.value" @retry="load" />
       <EmptyState
         v-else-if="!rows.length"
         icon="check"
-        :title="status === 'PENDING' ? '全部处理完毕' : '没有符合条件的报名'"
-        :description="status === 'PENDING' ? '暂时没有待审核的报名。' : '切换筛选条件查看其他状态。'"
+        :title="status === 'PENDING' ? tr('console.registrations.emptyPendingTitle') : tr('console.registrations.emptyOtherTitle')"
+        :description="status === 'PENDING' ? tr('console.registrations.emptyPendingDesc') : tr('console.registrations.emptyOtherDesc')"
       />
 
       <template v-else>
@@ -175,14 +177,14 @@ function outOfRange(row) {
           <table class="tm-table">
             <thead>
               <tr>
-                <th>选手</th>
-                <th class="align-right">排名</th>
-                <th class="align-right">徽章</th>
+                <th>{{ tr('common.player') }}</th>
+                <th class="align-right">{{ tr('common.rank') }}</th>
+                <th class="align-right">{{ tr('common.badges') }}</th>
                 <th class="align-right">BWS</th>
-                <th>状态</th>
-                <th>备注</th>
-                <th>提交时间</th>
-                <th class="align-right">操作</th>
+                <th>{{ tr('common.status') }}</th>
+                <th>{{ tr('common.notes') }}</th>
+                <th>{{ tr('console.registrations.colSubmittedAt') }}</th>
+                <th class="align-right">{{ tr('common.actions') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -199,7 +201,7 @@ function outOfRange(row) {
                 <td><StatusStamp type="registration" :status="row.status" size="sm" /></td>
                 <td class="rv__notes">
                   <p v-if="row.playerNote" class="rv__note" :title="row.playerNote">{{ row.playerNote }}</p>
-                  <p v-if="row.reviewNote" class="rv__note rv__note--review" :title="row.reviewNote">审核：{{ row.reviewNote }}</p>
+                  <p v-if="row.reviewNote" class="rv__note rv__note--review" :title="row.reviewNote">{{ tr('common.reviewNotePrefix', { note: row.reviewNote }) }}</p>
                   <span v-if="!row.playerNote && !row.reviewNote" class="tm-muted">—</span>
                 </td>
                 <td class="tm-num tm-xs">{{ formatDateTime(row.createdAt) }}</td>
@@ -213,9 +215,9 @@ function outOfRange(row) {
                       :disabled="!windowOpen || c.isArchived.value"
                       @click="openReview(row, a.status)"
                     >
-                      {{ a.label }}
+                      {{ tr(a.labelKey) }}
                     </TmButton>
-                    <span v-if="!actionsFor(row).length" class="tm-xs tm-muted">无可用操作</span>
+                    <span v-if="!actionsFor(row).length" class="tm-xs tm-muted">{{ tr('common.noActions') }}</span>
                   </div>
                 </td>
               </tr>
@@ -234,12 +236,12 @@ function outOfRange(row) {
               <StatusStamp type="registration" :status="row.status" size="sm" />
             </div>
             <dl class="rv__figs">
-              <div><dt>排名</dt><dd class="tm-num">{{ formatNumber(row.rank) }}</dd></div>
-              <div><dt>徽章</dt><dd class="tm-num">{{ row.badgeCount ?? 0 }}</dd></div>
+              <div><dt>{{ tr('common.rank') }}</dt><dd class="tm-num">{{ formatNumber(row.rank) }}</dd></div>
+              <div><dt>{{ tr('common.badges') }}</dt><dd class="tm-num">{{ row.badgeCount ?? 0 }}</dd></div>
               <div><dt>BWS</dt><dd class="tm-num">{{ formatDecimal(row.bwsScore) }}</dd></div>
             </dl>
             <p v-if="row.playerNote" class="rv__note">{{ row.playerNote }}</p>
-            <p v-if="row.reviewNote" class="rv__note rv__note--review">审核：{{ row.reviewNote }}</p>
+            <p v-if="row.reviewNote" class="rv__note rv__note--review">{{ tr('common.reviewNotePrefix', { note: row.reviewNote }) }}</p>
             <p class="tm-xs tm-muted tm-num">{{ formatDateTime(row.createdAt) }} UTC+8</p>
             <div v-if="actionsFor(row).length" class="rv__actions rv__actions--card">
               <TmButton
@@ -250,7 +252,7 @@ function outOfRange(row) {
                 :disabled="!windowOpen || c.isArchived.value"
                 @click="openReview(row, a.status)"
               >
-                {{ a.label }}
+                {{ tr(a.labelKey) }}
               </TmButton>
             </div>
           </li>

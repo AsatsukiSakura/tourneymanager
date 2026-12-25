@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { tournaments as tournamentsApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
@@ -7,7 +8,7 @@ import { useAsync } from '@/composables/useAsync'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, toastError, useConsole } from '@/components/console/consoleContext'
 import { formatDateTime } from '@/utils/format'
-import { OSU_USER_URL, STAFF_ROLES, STAFF_ROLE_LABELS } from '@/utils/labels'
+import { OSU_USER_URL, STAFF_ROLES, staffRoleLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import TmButton from '@/components/TmButton.vue'
 import TmIcon from '@/components/TmIcon.vue'
@@ -16,20 +17,21 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 
+const { t } = useI18n()
 const c = useConsole()
 const auth = useAuthStore()
 const tid = computed(() => c.id.value)
 const canManage = computed(() => c.can('staff') && !c.isArchived.value)
 const canHost = computed(() => c.canGrantHost.value)
 
-const ROLE_HINTS = {
-  HOST: '赛事全部权限；唯一可以授予 / 移除主办的角色。',
-  ADMIN: '赛事全部权限（不能授予或移除主办）。',
-  MAPPOOLER: '管理赛段与图池，查看未发布图池。',
-  REFEREE: '资格赛场次、成绩录入、种子生成与比赛裁判。',
-  STREAMER: '只读管理台与 OBS 叠加层。',
-  COMMENTATOR: '只读管理台与 OBS 叠加层。',
-}
+const ROLE_HINTS = computed(() => ({
+  HOST: t('console.roles.hintHOST'),
+  ADMIN: t('console.roles.hintADMIN'),
+  MAPPOOLER: t('console.roles.hintMAPPOOLER'),
+  REFEREE: t('console.roles.hintREFEREE'),
+  STREAMER: t('console.roles.hintSTREAMER'),
+  COMMENTATOR: t('console.roles.hintCOMMENTATOR'),
+}))
 
 const req = useAsync((id, signal) => tournamentsApi.staff(id, { signal }))
 const records = computed(() => (Array.isArray(req.data.value) ? req.data.value : []))
@@ -66,16 +68,16 @@ async function add() {
   fieldErrors.value = {}
   const osuUserId = Number(form.osuUserId)
   if (!Number.isInteger(osuUserId) || osuUserId <= 0) {
-    fieldErrors.value = { osuUserId: '请填写正确的 osu! 用户 ID（正整数）' }
+    fieldErrors.value = { osuUserId: t('console.roles.idInvalid') }
     return
   }
   if (form.role === 'HOST' && !canHost.value) {
-    fieldErrors.value = { role: '仅主办或超级管理员可以授予主办角色' }
+    fieldErrors.value = { role: t('console.roles.hostOnlyGrant') }
     return
   }
   const exists = records.value.some((r) => Number(r.osuUserId) === osuUserId && r.role === form.role)
   if (exists) {
-    fieldErrors.value = { role: '该用户已拥有此角色' }
+    fieldErrors.value = { role: t('console.roles.alreadyHasRole') }
     return
   }
   adding.value = true
@@ -85,14 +87,14 @@ async function add() {
       username: form.username.trim() || null,
       role: form.role,
     })
-    ElMessage.success(`已添加${STAFF_ROLE_LABELS[form.role]}`)
+    ElMessage.success(t('console.roles.addedToast', { role: staffRoleLabel(form.role, t) }))
     form.osuUserId = null
     form.username = ''
     load()
   } catch (error) {
     const err = toApiError(error)
     fieldErrors.value = err.fieldErrors || {}
-    addError.value = errorMessage(err, '添加失败')
+    addError.value = errorMessage(err, t('console.roles.addFailed'))
   } finally {
     adding.value = false
   }
@@ -102,28 +104,31 @@ async function add() {
 const removing = ref(null)
 
 function removeBlock(r) {
-  if (!canManage.value) return '没有管理权限'
-  if (r.role === 'HOST' && !canHost.value) return '仅主办或超级管理员可以移除主办'
-  if (r.role === 'HOST' && hostCount.value <= 1) return '最后一位主办不可移除'
+  if (!canManage.value) return t('console.roles.noManagePerm')
+  if (r.role === 'HOST' && !canHost.value) return t('console.roles.hostOnlyRemove')
+  if (r.role === 'HOST' && hostCount.value <= 1) return t('console.roles.lastHostBlock')
   return ''
 }
 
 async function remove(person, r) {
   if (removeBlock(r)) return
   const self = auth.user && Number(auth.user.osuUserId) === Number(person.osuUserId)
+  const roleName = staffRoleLabel(r.role, t)
   const ok = await confirmAction(
-    `${self ? '你将移除自己的' : `移除 ${person.username} 的`}「${STAFF_ROLE_LABELS[r.role]}」角色${self ? '，可能会立即失去部分管理权限' : ''}。`,
-    '移除角色',
-    { confirmText: '移除', type: 'warning' },
+    self
+      ? t('console.roles.removeSelfConfirm', { role: roleName })
+      : t('console.roles.removeOtherConfirm', { name: person.username, role: roleName }),
+    t('console.roles.removeTitle'),
+    { confirmText: t('team.panel.remove'), type: 'warning' },
   )
   if (!ok) return
   removing.value = r.id
   try {
     await tournamentsApi.removeStaff(tid.value, r.id)
-    ElMessage.success('角色已移除')
+    ElMessage.success(t('console.roles.removedToast'))
     if (self) c.reload()
   } catch (error) {
-    toastError(error, '移除失败')
+    toastError(error, t('console.roles.removeFailed'))
   } finally {
     removing.value = null
     load()
@@ -133,17 +138,17 @@ async function remove(person, r) {
 
 <template>
   <div class="sr">
-    <SectionHeading index="07" eyebrow="工作人员 STAFF" title="工作人员与权限" description="按 osu! 用户 ID 添加角色；同一用户可以拥有多个角色。">
+    <SectionHeading index="07" :eyebrow="t('console.roles.eyebrow')" :title="t('console.roles.title')" :description="t('console.roles.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="req.loading.value" @click="load">刷新</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="req.loading.value" @click="load">{{ t('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
     <div class="sr__grid">
       <section class="sr__list">
         <LoadingSkeleton v-if="req.loading.value && !req.loaded.value" variant="table" :count="4" />
-        <ErrorState v-else-if="req.error.value && !req.loaded.value" title="无法加载工作人员" :error="req.error.value" @retry="load" />
-        <EmptyState v-else-if="!people.length" icon="shield" title="还没有工作人员" />
+        <ErrorState v-else-if="req.error.value && !req.loaded.value" :title="t('console.roles.loadError')" :error="req.error.value" @retry="load" />
+        <EmptyState v-else-if="!people.length" icon="shield" :title="t('console.roles.emptyTitle')" />
         <ul v-else class="sr__people">
           <li v-for="p in people" :key="p.osuUserId ?? p.username" class="sr__person panel">
             <div class="sr__who">
@@ -153,20 +158,20 @@ async function remove(person, r) {
                   {{ p.username || '—' }}
                 </a>
                 <span v-else class="sr__name">{{ p.username || '—' }}</span>
-                <span class="tm-xs tm-muted tm-num">#{{ p.osuUserId }} · 自 {{ formatDateTime(p.since) }}</span>
+                <span class="tm-xs tm-muted tm-num">#{{ p.osuUserId }} · {{ t('console.roles.since', { time: formatDateTime(p.since) }) }}</span>
               </div>
-              <span v-if="auth.user && Number(auth.user.osuUserId) === Number(p.osuUserId)" class="sr__you">你</span>
+              <span v-if="auth.user && Number(auth.user.osuUserId) === Number(p.osuUserId)" class="sr__you">{{ t('common.you') }}</span>
             </div>
             <ul class="sr__roles">
               <li v-for="r in p.roles" :key="r.id" class="sr__role" :class="`is-${r.role.toLowerCase()}`">
-                <span>{{ STAFF_ROLE_LABELS[r.role] || r.role }}</span>
-                <el-tooltip v-if="canManage" :content="removeBlock(r) || '移除该角色'" placement="top">
+                <span>{{ staffRoleLabel(r.role, t) }}</span>
+                <el-tooltip v-if="canManage" :content="removeBlock(r) || t('console.roles.removeRoleTip')" placement="top">
                   <span class="sr__xwrap">
                     <button
                       type="button"
                       class="sr__x"
                       :disabled="!!removeBlock(r) || removing === r.id"
-                      :aria-label="removeBlock(r) || `移除 ${p.username} 的 ${STAFF_ROLE_LABELS[r.role]} 角色`"
+                      :aria-label="removeBlock(r) || t('console.roles.removeRoleAria', { name: p.username, role: staffRoleLabel(r.role, t) })"
                       @click="remove(p, r)"
                     >
                       <TmIcon :name="removeBlock(r) ? 'lock' : 'close'" :size="12" :stroke="2.25" />
@@ -181,41 +186,41 @@ async function remove(person, r) {
 
       <aside class="sr__side">
         <section v-if="canManage" class="panel panel--pad sr__add">
-          <p class="tm-eyebrow">添加角色 ADD STAFF</p>
+          <p class="tm-eyebrow">{{ t('console.roles.addEyebrow') }}</p>
           <el-form label-position="top" @submit.prevent="add">
-            <el-form-item label="osu! 用户 ID" required :error="fieldErrors.osuUserId">
-              <el-input-number v-model="form.osuUserId" :min="1" :step="1" step-strictly :controls="false" placeholder="例如 2001" style="width: 100%" />
+            <el-form-item :label="t('common.playerId')" required :error="fieldErrors.osuUserId">
+              <el-input-number v-model="form.osuUserId" :min="1" :step="1" step-strictly :controls="false" :placeholder="t('console.roles.idPlaceholder')" style="width: 100%" />
             </el-form-item>
-            <el-form-item label="用户名（可选，未登录过的用户用于显示）" :error="fieldErrors.username">
-              <el-input v-model="form.username" maxlength="64" placeholder="osu! 用户名" />
+            <el-form-item :label="t('console.roles.usernameHint')" :error="fieldErrors.username">
+              <el-input v-model="form.username" maxlength="64" :placeholder="t('console.roles.usernamePlaceholder')" />
             </el-form-item>
-            <el-form-item label="角色" required :error="fieldErrors.role">
+            <el-form-item :label="t('console.roles.roleLabel')" required :error="fieldErrors.role">
               <el-select v-model="form.role" style="width: 100%" :teleported="true">
-                <el-option v-for="r in STAFF_ROLES" :key="r" :value="r" :label="STAFF_ROLE_LABELS[r]" :disabled="r === 'HOST' && !canHost">
+                <el-option v-for="r in STAFF_ROLES" :key="r" :value="r" :label="staffRoleLabel(r, t)" :disabled="r === 'HOST' && !canHost">
                   <div class="sr__opt">
-                    <span>{{ STAFF_ROLE_LABELS[r] }} <span class="tm-num tm-xs tm-muted">{{ r }}</span></span>
+                    <span>{{ staffRoleLabel(r, t) }} <span class="tm-num tm-xs tm-muted">{{ r }}</span></span>
                   </div>
                 </el-option>
               </el-select>
               <p class="tm-xs tm-muted sr__hint">{{ ROLE_HINTS[form.role] }}</p>
             </el-form-item>
             <el-alert v-if="addError" type="error" :title="addError" :closable="false" show-icon class="sr__err" />
-            <TmButton type="submit" variant="primary" block icon-left="plus" :loading="adding">添加</TmButton>
+            <TmButton type="submit" variant="primary" block icon-left="plus" :loading="adding">{{ t('console.roles.addBtn') }}</TmButton>
           </el-form>
         </section>
-        <ConsoleNotice v-else tone="lock" title="只读">
-          {{ c.isArchived.value ? '赛事已归档，角色不可再变更。' : '角色管理需要主办或管理员权限。' }}
+        <ConsoleNotice v-else tone="lock" :title="t('common.readonly')">
+          {{ c.isArchived.value ? t('console.roles.archivedReadonly') : t('console.roles.needManageReadonly') }}
         </ConsoleNotice>
 
         <section class="panel panel--pad">
-          <p class="tm-eyebrow">权限说明 PERMISSIONS</p>
+          <p class="tm-eyebrow">{{ t('console.roles.permsEyebrow') }}</p>
           <dl class="sr__matrix">
             <div v-for="r in STAFF_ROLES" :key="r">
-              <dt><span class="sr__role sr__role--static" :class="`is-${r.toLowerCase()}`">{{ STAFF_ROLE_LABELS[r] }}</span></dt>
+              <dt><span class="sr__role sr__role--static" :class="`is-${r.toLowerCase()}`">{{ staffRoleLabel(r, t) }}</span></dt>
               <dd>{{ ROLE_HINTS[r] }}</dd>
             </div>
           </dl>
-          <p class="tm-xs tm-muted">最后一位主办不可移除。前端隐藏按钮仅用于交互，后端始终独立鉴权。</p>
+          <p class="tm-xs tm-muted">{{ t('console.roles.lastHostNote') }}</p>
         </section>
       </aside>
     </div>

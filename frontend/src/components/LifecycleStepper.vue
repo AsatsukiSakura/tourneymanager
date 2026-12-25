@@ -1,28 +1,32 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import TmIcon from './TmIcon.vue'
 
 const props = defineProps({
   status: { type: String, default: 'DRAFT' },
 })
 
-const STEPS = [
-  { key: 'DRAFT', label: '筹备', en: 'DRAFT' },
-  { key: 'REGISTRATION', label: '报名', en: 'REGISTRATION' },
-  { key: 'QUALIFIERS', label: '资格赛', en: 'QUALIFIERS' },
-  { key: 'BRACKET', label: '淘汰赛', en: 'BRACKET' },
-  { key: 'COMPLETED', label: '完赛', en: 'COMPLETED' },
+const { t } = useI18n()
+
+const STEP_DEFS = [
+  { key: 'DRAFT', labelKey: 'tournament.lifecycle.draft', en: 'DRAFT' },
+  { key: 'REGISTRATION', labelKey: 'tournament.lifecycle.registration', en: 'REGISTRATION' },
+  { key: 'QUALIFIERS', labelKey: 'tournament.lifecycle.qualifiers', en: 'QUALIFIERS' },
+  { key: 'BRACKET', labelKey: 'tournament.lifecycle.bracket', en: 'BRACKET' },
+  { key: 'COMPLETED', labelKey: 'tournament.lifecycle.completed', en: 'COMPLETED' },
 ]
 
 const archived = computed(() => props.status === 'ARCHIVED')
 const currentIndex = computed(() => {
-  if (archived.value) return STEPS.length
-  const i = STEPS.findIndex((s) => s.key === props.status)
+  if (archived.value) return STEP_DEFS.length
+  const i = STEP_DEFS.findIndex((s) => s.key === props.status)
   return i === -1 ? 0 : i
 })
 const steps = computed(() =>
-  STEPS.map((s, i) => ({
+  STEP_DEFS.map((s, i) => ({
     ...s,
+    label: t(s.labelKey),
     state: i < currentIndex.value ? 'done' : i === currentIndex.value ? 'current' : 'todo',
     n: String(i + 1).padStart(2, '0'),
   })),
@@ -31,7 +35,7 @@ const steps = computed(() =>
 
 <template>
   <div class="ls">
-    <ol class="ls__list" aria-label="赛事进程">
+    <ol class="ls__list" :aria-label="t('tournament.lifecycle.aria')">
       <li
         v-for="s in steps"
         :key="s.key"
@@ -47,10 +51,10 @@ const steps = computed(() =>
           <span class="ls__label">{{ s.label }}</span>
           <span class="ls__en">{{ s.en }}</span>
         </span>
-        <span class="sr-only">{{ s.state === 'done' ? '已完成' : s.state === 'current' ? '当前阶段' : '未开始' }}</span>
+        <span class="sr-only">{{ s.state === 'done' ? t('tournament.lifecycle.stateDone') : s.state === 'current' ? t('tournament.lifecycle.stateCurrent') : t('tournament.lifecycle.stateTodo') }}</span>
       </li>
     </ol>
-    <p v-if="archived" class="ls__archived">本赛事已归档，所有数据仅供查阅。</p>
+    <p v-if="archived" class="ls__archived">{{ t('tournament.lifecycle.archivedNote') }}</p>
   </div>
 </template>
 

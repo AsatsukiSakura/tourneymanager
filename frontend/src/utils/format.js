@@ -117,6 +117,10 @@ export function monogram(name) {
   return chars.slice(0, 2).join('').toUpperCase()
 }
 
+export function hasCjk(text) {
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60\uff66-\uff9f]/u.test(text || '')
+}
+
 /**
  * Effective registration window state for a SOLO tournament.
  * Returns 'open' | 'upcoming' | 'closed' | 'not-registration' | 'unknown'

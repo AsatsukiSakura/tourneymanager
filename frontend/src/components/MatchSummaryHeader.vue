@@ -1,15 +1,17 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import StatusStamp from './StatusStamp.vue'
 import TmIcon from './TmIcon.vue'
-import { formatDateTime, formatSeed } from '@/utils/format'
-import { BRACKET_SECTION_LABELS, OSU_MATCH_URL } from '@/utils/labels'
+import { formatDateTime, formatSeed, hasCjk } from '@/utils/format'
+import { OSU_MATCH_URL, bracketSectionLabel } from '@/utils/labels'
 
 /** Side A (Volt) vs Side B (Cobalt) plates + centre series score. Reusable by public & referee pages. */
 const props = defineProps({
   match: { type: Object, required: true },
 })
 
+const { t } = useI18n()
 const m = computed(() => props.match)
 const decided = computed(() => m.value.status === 'COMPLETED' || m.value.status === 'FORFEIT')
 
@@ -20,9 +22,9 @@ function side(n) {
   return {
     n,
     letter: n === 1 ? 'A' : 'B',
-    name: e ? e.displayName || '—' : bye ? 'BYE' : '待定 TBD',
+    name: e ? e.displayName || '—' : bye ? 'BYE' : t('common.tbdFull'),
     seed: e ? formatSeed(e.seed) : null,
-    kind: e ? (e.kind === 'TEAM' ? '战队' : '选手') : '',
+    kind: e ? (e.kind === 'TEAM' ? t('common.team') : t('common.player')) : '',
     empty: !e,
     winner: decided.value && id != null && m.value.winnerEntrantId === id,
     loser: decided.value && id != null && m.value.winnerEntrantId != null && m.value.winnerEntrantId !== id,
@@ -35,7 +37,7 @@ const b = computed(() => side(2))
 const firstTo = computed(() => (m.value.bestOf ? Math.floor(m.value.bestOf / 2) + 1 : null))
 const roundText = computed(() => {
   const parts = []
-  if (m.value.section) parts.push(BRACKET_SECTION_LABELS[m.value.section] || m.value.section)
+  if (m.value.section) parts.push(bracketSectionLabel(m.value.section, t) || m.value.section)
   if (m.value.roundName) parts.push(m.value.roundName)
   else if (m.value.stageName) parts.push(m.value.stageName)
   return parts.join(' · ')
@@ -44,7 +46,7 @@ const mpUrl = computed(() => OSU_MATCH_URL(m.value.mpLink))
 </script>
 
 <template>
-  <section class="msh" aria-label="比赛概要">
+  <section class="msh" :aria-label="t('match.summaryAria')">
     <div class="msh__top">
       <span class="tm-eyebrow msh__no tm-num">MATCH {{ m.matchNumber ?? m.id }}</span>
       <span v-if="roundText" class="msh__round">{{ roundText }}</span>
@@ -55,16 +57,16 @@ const mpUrl = computed(() => OSU_MATCH_URL(m.value.mpLink))
       <div class="msh__plate msh__plate--a" :class="{ 'is-winner': a.winner, 'is-loser': a.loser, 'is-empty': a.empty }">
         <span class="msh__bar" aria-hidden="true" />
         <span class="msh__side tm-num">SIDE {{ a.letter }}</span>
-        <span class="msh__name" :title="a.name">{{ a.name }}</span>
+        <span class="msh__name" :class="{ 'has-cjk': hasCjk(a.name) }" :title="a.name">{{ a.name }}</span>
         <span class="msh__meta">
           <span v-if="a.seed" class="tm-num">{{ a.seed }}</span>
           <span v-if="a.kind">{{ a.kind }}</span>
-          <span v-if="a.winner" class="msh__win"><TmIcon name="check" :size="13" :stroke="2.5" /> 胜者</span>
+          <span v-if="a.winner" class="msh__win"><TmIcon name="check" :size="13" :stroke="2.5" /> {{ t('match.winner') }}</span>
         </span>
       </div>
 
       <div class="msh__score">
-        <div class="msh__digits tm-num" :aria-label="`系列比分 ${a.score} 比 ${b.score}`">
+        <div class="msh__digits tm-num" :aria-label="t('match.scoreAria', { a: a.score, b: b.score })">
           <span :class="{ 'is-lead': a.score > b.score }">{{ a.score }}</span>
           <span class="msh__dash" aria-hidden="true">–</span>
           <span :class="{ 'is-lead': b.score > a.score }">{{ b.score }}</span>
@@ -77,31 +79,31 @@ const mpUrl = computed(() => OSU_MATCH_URL(m.value.mpLink))
       <div class="msh__plate msh__plate--b" :class="{ 'is-winner': b.winner, 'is-loser': b.loser, 'is-empty': b.empty }">
         <span class="msh__bar" aria-hidden="true" />
         <span class="msh__side tm-num">SIDE {{ b.letter }}</span>
-        <span class="msh__name" :title="b.name">{{ b.name }}</span>
+        <span class="msh__name" :class="{ 'has-cjk': hasCjk(b.name) }" :title="b.name">{{ b.name }}</span>
         <span class="msh__meta">
           <span v-if="b.seed" class="tm-num">{{ b.seed }}</span>
           <span v-if="b.kind">{{ b.kind }}</span>
-          <span v-if="b.winner" class="msh__win"><TmIcon name="check" :size="13" :stroke="2.5" /> 胜者</span>
+          <span v-if="b.winner" class="msh__win"><TmIcon name="check" :size="13" :stroke="2.5" /> {{ t('match.winner') }}</span>
         </span>
       </div>
     </div>
 
     <dl class="msh__facts">
       <div>
-        <dt>赛程</dt>
-        <dd class="tm-num">{{ m.scheduledAt ? `${formatDateTime(m.scheduledAt)} UTC+8` : '时间待定' }}</dd>
+        <dt>{{ t('match.schedule') }}</dt>
+        <dd class="tm-num">{{ m.scheduledAt ? `${formatDateTime(m.scheduledAt)} UTC+8` : t('common.countdownUndefined') }}</dd>
       </div>
       <div v-if="m.completedAt">
-        <dt>结束于</dt>
+        <dt>{{ t('match.completedAt') }}</dt>
         <dd class="tm-num">{{ formatDateTime(m.completedAt) }} UTC+8</dd>
       </div>
       <div>
-        <dt>MP 房间</dt>
+        <dt>{{ t('match.mpRoom') }}</dt>
         <dd>
           <a v-if="mpUrl" :href="mpUrl" target="_blank" rel="noopener noreferrer" class="msh__mp">
-            osu! 多人房间 <TmIcon name="external" :size="13" />
+            {{ t('common.osuMultiplayerRoom') }} <TmIcon name="external" :size="13" />
           </a>
-          <span v-else class="tm-muted">尚未登记</span>
+          <span v-else class="tm-muted">{{ t('match.mpUnset') }}</span>
         </dd>
       </div>
     </dl>
@@ -201,7 +203,7 @@ const mpUrl = computed(() => OSU_MATCH_URL(m.value.mpLink))
   max-width: 100%;
 }
 
-:lang(zh) .msh__name {
+.msh__name.has-cjk {
   letter-spacing: normal;
 }
 

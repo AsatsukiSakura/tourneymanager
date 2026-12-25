@@ -1,14 +1,15 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { useAuthStore } from '@/stores/auth'
 import {
-  FORMAT_LABELS,
   RULESET_LABELS,
-  TOURNAMENT_STATUS_LABELS,
+  formatLabel,
+  tournamentStatusLabel,
 } from '@/utils/labels'
 import TournamentCard from '@/components/TournamentCard.vue'
 import TournamentFormDialog from '@/components/TournamentFormDialog.vue'
@@ -21,13 +22,15 @@ import TmIcon from '@/components/TmIcon.vue'
 import CoverPattern from '@/components/CoverPattern.vue'
 
 const PAGE_SIZE = 12
-const SORTS = [
-  { value: 'createdAt,desc', label: '最新创建' },
-  { value: 'startDate,asc', label: '开赛日期（近→远）' },
-  { value: 'startDate,desc', label: '开赛日期（远→近）' },
-  { value: 'name,asc', label: '名称 A→Z' },
-]
 const PUBLIC_STATUSES = ['REGISTRATION', 'QUALIFIERS', 'BRACKET', 'COMPLETED', 'ARCHIVED']
+
+const { t } = useI18n()
+const SORTS = computed(() => [
+  { value: 'createdAt,desc', label: t('home.sortNewest') },
+  { value: 'startDate,asc', label: t('home.sortStartAsc') },
+  { value: 'startDate,desc', label: t('home.sortStartDesc') },
+  { value: 'name,asc', label: t('home.sortNameAsc') },
+])
 
 const route = useRoute()
 const router = useRouter()
@@ -40,7 +43,7 @@ const filters = computed(() => ({
   status: str(route.query.status),
   ruleset: str(route.query.ruleset),
   format: str(route.query.format),
-  sort: SORTS.some((s) => s.value === route.query.sort) ? route.query.sort : 'createdAt,desc',
+  sort: SORTS.value.some((s) => s.value === route.query.sort) ? route.query.sort : 'createdAt,desc',
   mine: route.query.mine === 'true',
   page: Math.max(1, Number.parseInt(str(route.query.page), 10) || 1),
 }))
@@ -138,16 +141,16 @@ function scrollToLobby() {
     <section class="hero">
       <div class="hero__inner container container--wide">
         <div class="hero__copy">
-          <p class="tm-eyebrow hero__eyebrow"><span class="hero__live" aria-hidden="true" /> MATCHDAY PROGRAMME · 赛事大厅</p>
+          <p class="tm-eyebrow hero__eyebrow"><span class="hero__live" aria-hidden="true" /> {{ t('home.eyebrow') }}</p>
           <h1 class="tm-display-xl hero__title">
-            从报名表<br />到<span class="tm-mark">总决赛</span>，<br class="only-desktop" />一张赛程单。
+            {{ t('home.heroTitleLine1') }}<br />{{ t('home.heroTitleLine2Prefix') }}<span class="tm-mark">{{ t('home.heroTitleMark') }}</span>{{ t('home.heroTitleLine2Suffix') }}<br class="only-desktop" />{{ t('home.heroTitleLine3') }}
           </h1>
           <p class="tm-lead">
-            Tourney Manager 为 osu! 社区赛事而生：报名审核、图池发布、资格赛种子、单双败对阵与裁判复核，再到直播叠加，全部在一个地方完成。
+            {{ t('home.heroLead') }}
           </p>
           <div class="cluster hero__ctas">
-            <TmButton variant="primary" size="lg" icon-left="plus" @click="openCreate">创建赛事</TmButton>
-            <TmButton variant="secondary" size="lg" icon-right="arrowRight" @click="scrollToLobby">浏览赛事</TmButton>
+            <TmButton variant="primary" size="lg" icon-left="plus" @click="openCreate">{{ t('home.createTournament') }}</TmButton>
+            <TmButton variant="secondary" size="lg" icon-right="arrowRight" @click="scrollToLobby">{{ t('home.browseTournaments') }}</TmButton>
           </div>
         </div>
         <div class="hero__art ticket-lg" aria-hidden="true">
@@ -157,19 +160,19 @@ function scrollToLobby() {
             <span class="hero__score tm-num">4<span>–</span>3</span>
           </div>
           <dl class="hero__legend">
-            <div><dt class="tm-num">01</dt><dd>报名 &amp; 审核</dd></div>
-            <div><dt class="tm-num">02</dt><dd>图池 &amp; 资格赛</dd></div>
-            <div><dt class="tm-num">03</dt><dd>对阵 &amp; 直播</dd></div>
+            <div><dt class="tm-num">01</dt><dd>{{ t('home.legend01') }}</dd></div>
+            <div><dt class="tm-num">02</dt><dd>{{ t('home.legend02') }}</dd></div>
+            <div><dt class="tm-num">03</dt><dd>{{ t('home.legend03') }}</dd></div>
           </dl>
         </div>
       </div>
     </section>
 
     <section id="lobby" class="container container--wide page-section">
-      <SectionHeading index="01" eyebrow="赛事 TOURNAMENTS" title="正在进行与即将开始">
+      <SectionHeading index="01" :eyebrow="t('home.sectionEyebrow')" :title="t('home.sectionTitle')">
         <template #description>
-          <span v-if="list.loaded.value">共 <strong class="tm-num">{{ total }}</strong> 项赛事</span>
-          <span v-else>草稿状态的赛事不会公开展示。</span>
+          <span v-if="list.loaded.value">{{ t('common.totalTournaments', { count: total }) }}</span>
+          <span v-else>{{ t('home.draftHiddenHint') }}</span>
         </template>
         <template #actions>
           <TmButton
@@ -179,49 +182,49 @@ function scrollToLobby() {
             :aria-expanded="filtersOpen"
             @click="filtersOpen = !filtersOpen"
           >
-            筛选{{ activeFilterCount ? ` (${activeFilterCount})` : '' }}
+            {{ t('common.filter') }}{{ activeFilterCount ? ` (${activeFilterCount})` : '' }}
           </TmButton>
         </template>
       </SectionHeading>
 
       <form v-show="!isMobile || filtersOpen" class="filters panel" role="search" @submit.prevent>
         <label class="filters__search">
-          <span class="sr-only">搜索赛事</span>
-          <el-input v-model="search" clearable placeholder="搜索赛事名称…" size="large">
+          <span class="sr-only">{{ t('home.searchLabel') }}</span>
+          <el-input v-model="search" clearable :placeholder="t('home.searchPlaceholder')" size="large">
             <template #prefix><TmIcon name="search" :size="16" /></template>
           </el-input>
         </label>
         <el-select
           :model-value="filters.status"
-          placeholder="全部状态"
+          :placeholder="t('home.allStatuses')"
           clearable
-          aria-label="按状态筛选"
+          :aria-label="t('home.filterByStatus')"
           @update:model-value="update({ status: $event || '' })"
         >
-          <el-option v-for="s in PUBLIC_STATUSES" :key="s" :label="TOURNAMENT_STATUS_LABELS[s]" :value="s" />
+          <el-option v-for="s in PUBLIC_STATUSES" :key="s" :label="tournamentStatusLabel(s, t)" :value="s" />
         </el-select>
         <el-select
           :model-value="filters.ruleset"
-          placeholder="全部模式"
+          :placeholder="t('home.allRulesets')"
           clearable
-          aria-label="按模式筛选"
+          :aria-label="t('home.filterByRuleset')"
           @update:model-value="update({ ruleset: $event || '' })"
         >
           <el-option v-for="(label, key) in RULESET_LABELS" :key="key" :label="label" :value="key" />
         </el-select>
         <el-select
           :model-value="filters.format"
-          placeholder="全部赛制"
+          :placeholder="t('home.allFormats')"
           clearable
-          aria-label="按赛制筛选"
+          :aria-label="t('home.filterByFormat')"
           @update:model-value="update({ format: $event || '' })"
         >
-          <el-option label="1v1 个人赛" value="SOLO_1V1" />
-          <el-option :label="FORMAT_LABELS.TEAM_PREMADE" value="TEAM_PREMADE" />
+          <el-option :label="formatLabel('SOLO_1V1', t)" value="SOLO_1V1" />
+          <el-option :label="formatLabel('TEAM_PREMADE', t)" value="TEAM_PREMADE" />
         </el-select>
         <el-select
           :model-value="filters.sort"
-          aria-label="排序"
+          :aria-label="t('home.sortLabel')"
           @update:model-value="update({ sort: $event })"
         >
           <el-option v-for="s in SORTS" :key="s.value" :label="s.label" :value="s.value" />
@@ -232,35 +235,35 @@ function scrollToLobby() {
             :model-value="filters.mine"
             @update:model-value="update({ mine: $event ? 'true' : '' })"
           >
-            只看我参与的
+            {{ t('home.onlyMine') }}
           </el-checkbox>
-          <button v-if="activeFilterCount" type="button" class="filters__clear" @click="clearFilters">清除筛选</button>
+          <button v-if="activeFilterCount" type="button" class="filters__clear" @click="clearFilters">{{ t('home.clearFilters') }}</button>
         </div>
       </form>
 
       <div class="lobby__body">
-        <LoadingSkeleton v-if="list.loading.value && !list.loaded.value" variant="cards" :count="6" label="正在加载赛事" />
+        <LoadingSkeleton v-if="list.loading.value && !list.loaded.value" variant="cards" :count="6" :label="t('home.loadingList')" />
         <ErrorState
           v-else-if="list.error.value && !items.length"
-          title="无法加载赛事列表"
+          :title="t('home.loadError')"
           :error="list.error.value"
           @retry="load"
         />
         <EmptyState
           v-else-if="!items.length && activeFilterCount"
           icon="search"
-          title="没有符合筛选条件的赛事"
-          description="试试放宽模式或状态条件。"
+          :title="t('home.noMatchTitle')"
+          :description="t('home.noMatchDesc')"
         >
-          <TmButton variant="secondary" @click="clearFilters">清除筛选</TmButton>
+          <TmButton variant="secondary" @click="clearFilters">{{ t('home.clearFilters') }}</TmButton>
         </EmptyState>
         <EmptyState
           v-else-if="!items.length"
           icon="trophy"
-          title="还没有公开的赛事"
-          description="创建第一项赛事，完成配置后切换到报名阶段即可公开。"
+          :title="t('home.emptyTitle')"
+          :description="t('home.emptyDesc')"
         >
-          <TmButton variant="primary" icon-left="plus" @click="openCreate">创建赛事</TmButton>
+          <TmButton variant="primary" icon-left="plus" @click="openCreate">{{ t('home.createTournament') }}</TmButton>
         </EmptyState>
         <template v-else>
           <div class="grid" :class="{ 'is-refreshing': list.loading.value }" :aria-busy="list.loading.value">

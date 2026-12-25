@@ -1,8 +1,11 @@
 <script setup>
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import TmIcon from '@/components/TmIcon.vue'
 import { copyText } from './consoleContext'
+
+const { t } = useI18n()
 
 /** Mono read-only value + copy button with an aria-live confirmation. */
 const props = defineProps({
@@ -20,7 +23,7 @@ async function copy() {
     clearTimeout(timer)
     timer = setTimeout(() => (copied.value = false), 1600)
   } else {
-    ElMessage.warning('复制失败，请手动选择文本复制')
+    ElMessage.warning(t('common.copyFailed'))
   }
 }
 </script>
@@ -30,12 +33,12 @@ async function copy() {
     <span v-if="label" class="tm-eyebrow cf__label">{{ label }}</span>
     <div class="cf__box">
       <code class="cf__value tm-num" :title="value">{{ value }}</code>
-      <button type="button" class="cf__btn" :aria-label="`复制 ${label || ''}`" @click="copy">
+      <button type="button" class="cf__btn" :aria-label="`${t('common.copy')} ${label || ''}`" @click="copy">
         <TmIcon :name="copied ? 'check' : 'copy'" :size="15" />
-        <span>{{ copied ? '已复制' : '复制' }}</span>
+        <span>{{ copied ? t('common.copied') : t('common.copy') }}</span>
       </button>
     </div>
-    <span class="sr-only" aria-live="polite">{{ copied ? '已复制到剪贴板' : '' }}</span>
+    <span class="sr-only" aria-live="polite">{{ copied ? t('common.copiedAria') : '' }}</span>
   </div>
 </template>
 

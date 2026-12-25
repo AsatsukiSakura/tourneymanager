@@ -1,19 +1,21 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import CoverPattern from './CoverPattern.vue'
 import RulesetChip from './RulesetChip.vue'
 import StatusStamp from './StatusStamp.vue'
 import TmIcon from './TmIcon.vue'
-import { formatDate, formatNumber } from '@/utils/format'
+import { formatDate, formatNumber, hasCjk } from '@/utils/format'
 
 const props = defineProps({
   tournament: { type: Object, required: true },
   featured: { type: Boolean, default: false },
 })
 
+const { t: tr } = useI18n()
 const t = computed(() => props.tournament)
 const isTeam = computed(() => t.value.format === 'TEAM_PREMADE' || t.value.format === 'TEAM_DRAFT')
-const countLabel = computed(() => (isTeam.value ? '支队伍' : '名选手'))
+const countLabel = computed(() => (isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')))
 const count = computed(() => {
   if (isTeam.value) return t.value.approvedTeamCount ?? t.value.entrantCount ?? 0
   return t.value.entrantCount ?? 0
@@ -22,7 +24,7 @@ const to = computed(() => ({ name: 'tournament-overview', params: { id: String(t
 </script>
 
 <template>
-  <RouterLink :to="to" class="tc" :class="{ 'tc--featured': featured }" :aria-label="`${t.name}，查看赛事`">
+  <RouterLink :to="to" class="tc" :class="{ 'tc--featured': featured }" :aria-label="tr('home.cardAria', { name: t.name })">
     <div class="tc__cover">
       <CoverPattern :seed="t.id" />
       <div class="tc__stamp">
@@ -32,12 +34,12 @@ const to = computed(() => ({ name: 'tournament-overview', params: { id: String(t
     </div>
     <div class="tc__body">
       <RulesetChip :ruleset="t.ruleset" :format="t.format" size="sm" />
-      <h3 class="tc__name">{{ t.name }}</h3>
+      <h3 class="tc__name" :class="{ 'has-cjk': hasCjk(t.name) }">{{ t.name }}</h3>
       <p v-if="t.description" class="tc__desc">{{ t.description }}</p>
       <div class="tc__meta">
         <span class="tc__meta-item">
           <TmIcon name="calendar" :size="14" />
-          <span class="tm-num">{{ t.startDate ? formatDate(t.startDate) : '日期待定' }}</span>
+          <span class="tm-num">{{ t.startDate ? formatDate(t.startDate) : tr('home.dateTbd') }}</span>
         </span>
         <span class="tc__meta-item">
           <TmIcon :name="isTeam ? 'users' : 'user'" :size="14" />
@@ -123,7 +125,7 @@ const to = computed(() => ({ name: 'tournament-overview', params: { id: String(t
   overflow-wrap: anywhere;
 }
 
-:lang(zh) .tc__name {
+.tc__name.has-cjk {
   letter-spacing: normal;
 }
 

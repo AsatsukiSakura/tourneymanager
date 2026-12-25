@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { teams as teamsApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
@@ -13,6 +14,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['created'])
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const form = reactive({ name: '', tag: '', description: '', rank: null, badgeCount: 0 })
 const fieldErrors = ref({})
@@ -35,19 +37,19 @@ async function submit() {
   error.value = ''
   const name = form.name.trim()
   if (!name) {
-    fieldErrors.value = { name: '请填写队伍名称' }
+    fieldErrors.value = { name: t('team.create.nameRequired') }
     return
   }
   if (name.length > 80) {
-    fieldErrors.value = { name: '队伍名称不超过 80 个字符' }
+    fieldErrors.value = { name: t('team.create.nameMax') }
     return
   }
   if (form.tag.trim().length > 12) {
-    fieldErrors.value = { tag: '简称不超过 12 个字符' }
+    fieldErrors.value = { tag: t('team.create.tagMax') }
     return
   }
   if (form.description.length > 500) {
-    fieldErrors.value = { description: '简介不超过 500 字' }
+    fieldErrors.value = { description: t('team.create.descriptionMax') }
     return
   }
   const body = {
@@ -60,7 +62,7 @@ async function submit() {
   saving.value = true
   try {
     const team = await teamsApi.create(props.tournament.id, body)
-    ElMessage.success('队伍已创建（草稿）。邀请队员后即可提交审核')
+    ElMessage.success(t('team.create.createdToast'))
     form.name = ''
     form.tag = ''
     form.description = ''
@@ -68,7 +70,7 @@ async function submit() {
   } catch (e) {
     const err = toApiError(e)
     fieldErrors.value = err.fieldErrors || {}
-    error.value = errorMessage(err, '建队失败')
+    error.value = errorMessage(err, t('team.create.failed'))
     if (err.status === 409) emit('created', null)
   } finally {
     saving.value = false
@@ -78,34 +80,34 @@ async function submit() {
 
 <template>
   <section class="tc panel panel--pad">
-    <p class="tm-eyebrow">创建队伍 NEW TEAM</p>
+    <p class="tm-eyebrow">{{ t('team.create.eyebrow') }}</p>
     <p class="tm-sm tm-secondary tc__lead">
-      你将成为队长。队伍需 <span class="tm-num">{{ sizeText }}</span> 名正式成员才能提交审核；先保存为草稿，再邀请队员。
+      {{ t('team.create.lead', { size: sizeText }) }}
     </p>
     <el-form label-position="top" @submit.prevent="submit">
       <div class="tc__grid">
-        <el-form-item label="队伍名称" required :error="fieldErrors.name" class="tc__wide">
-          <el-input v-model="form.name" maxlength="80" show-word-limit placeholder="赛事内唯一（忽略大小写）" />
+        <el-form-item :label="t('team.create.name')" required :error="fieldErrors.name" class="tc__wide">
+          <el-input v-model="form.name" maxlength="80" show-word-limit :placeholder="t('team.create.namePlaceholder')" />
         </el-form-item>
-        <el-form-item label="简称 Tag（可选）" :error="fieldErrors.tag">
-          <el-input v-model="form.tag" maxlength="12" show-word-limit placeholder="例如 WSC" />
+        <el-form-item :label="t('team.create.tag')" :error="fieldErrors.tag">
+          <el-input v-model="form.tag" maxlength="12" show-word-limit :placeholder="t('team.create.tagPlaceholder')" />
         </el-form-item>
-        <el-form-item label="你的排名（可选）" :error="fieldErrors.rank">
-          <el-input-number v-model="form.rank" :min="1" :step="1" step-strictly :controls="false" placeholder="缺省取 osu! 档案" style="width: 100%" />
+        <el-form-item :label="t('team.create.rank')" :error="fieldErrors.rank">
+          <el-input-number v-model="form.rank" :min="1" :step="1" step-strictly :controls="false" :placeholder="t('team.create.rankPlaceholder')" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="徽章数（0–20）" :error="fieldErrors.badgeCount">
+        <el-form-item :label="t('team.create.badges')" :error="fieldErrors.badgeCount">
           <el-input-number v-model="form.badgeCount" :min="0" :max="20" :step="1" step-strictly style="width: 100%" />
         </el-form-item>
         <div class="tc__bws">
-          <span class="tm-eyebrow">BWS 预览</span>
+          <span class="tm-eyebrow">{{ t('team.create.bwsPreview') }}</span>
           <span class="tm-num tc__bwsv">{{ bws != null ? formatDecimal(bws) : '—' }}</span>
         </div>
-        <el-form-item label="队伍简介（可选）" :error="fieldErrors.description" class="tc__wide">
-          <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="招募需求、活跃时间、联系方式等" />
+        <el-form-item :label="t('team.create.description')" :error="fieldErrors.description" class="tc__wide">
+          <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="t('team.create.descriptionPlaceholder')" />
         </el-form-item>
       </div>
       <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="tc__err" />
-      <TmButton type="submit" variant="primary" size="lg" icon-left="plus" :loading="saving">创建队伍</TmButton>
+      <TmButton type="submit" variant="primary" size="lg" icon-left="plus" :loading="saving">{{ t('team.create.submitBtn') }}</TmButton>
     </el-form>
   </section>
 </template>

@@ -3,10 +3,11 @@
  *
  * - credentials: 'include' (Sa-Token cookie `satoken`)
  * - JSON request / response handling
- * - Normalizes every failure into an ApiError: { status, code, message, errors, fieldErrors, path }
+ * - Normalizes every failure into an ApiError: { status, code, message, rawMessage, errors, fieldErrors, path }
  * - Supports timeout + external AbortSignal
  * - Never leaves a rejection unhandled by itself: callers should use `attempt()` or try/catch.
  */
+import { t, te } from '@/i18n'
 
 const DEFAULT_TIMEOUT = 15000
 const API_BASE = normalizeBase(import.meta.env.VITE_API_BASE || '')
@@ -16,41 +17,53 @@ function normalizeBase(base) {
   return String(base).replace(/\/+$/, '')
 }
 
-const STATUS_MESSAGES = {
-  400: '请求参数有误，请检查后重试',
-  401: '请先登录后再操作',
-  403: '没有权限执行此操作',
-  404: '请求的资源不存在',
-  405: '请求方法不被允许',
-  409: '当前状态不允许此操作',
-  413: '提交内容过大',
-  415: '不支持的内容类型',
-  429: '操作过于频繁，请稍后再试',
-  500: '服务器开小差了，请稍后重试',
-  502: '上游服务暂时不可用，请稍后重试',
-  503: '服务暂时不可用，请稍后重试',
-  504: '上游服务响应超时，请稍后重试',
+function statusFallbackMessage(status) {
+  if (status && te(`errors.status.${status}`)) return t(`errors.status.${status}`)
+  if (status >= 500) return t('errors.status.503')
+  return t('errors.requestFailed')
+}
+
+function resolveMessage(code, status, rawMessage, fallback) {
+  if (code && te(`errors.codes.${code}`)) {
+    return t(`errors.codes.${code}`)
+  }
+  if (typeof rawMessage === 'string' && rawMessage.trim()) {
+    return rawMessage.trim()
+  }
+  if (fallback) return fallback
+  return statusFallbackMessage(status)
 }
 
 export class ApiError extends Error {
-  constructor({ status = 0, code = 'UNKNOWN', message = '请求失败', errors = null, path = null } = {}) {
-    super(message || STATUS_MESSAGES[status] || '请求失败')
+  constructor({ status = 0, code = 'UNKNOWN', message = '', errors = null, path = null } = {}) {
+    const normalizedCode = code || 'UNKNOWN'
+    const rawMessage = typeof message === 'string' ? message.trim() : ''
+    const displayMessage = resolveMessage(normalizedCode, status, rawMessage)
+    super(displayMessage)
     this.name = 'ApiError'
     this.status = status
-    this.code = code || 'UNKNOWN'
-    this.message = message || STATUS_MESSAGES[status] || '请求失败'
+    this.code = normalizedCode
+    this.rawMessage = rawMessage
+    this.message = displayMessage
     this.errors = Array.isArray(errors) ? errors : []
     this.path = path || null
     /** Convenience lookup: { fieldName: message } */
     this.fieldErrors = {}
     for (const issue of this.errors) {
       if (issue && issue.field) {
-        if (!this.fieldErrors[issue.field]) this.fieldErrors[issue.field] = issue.message || ''
+        if (!this.fieldErrors[issue.field]) {
+          const codeKey = issue.code ? `errors.codes.${issue.code}` : ''
+          this.fieldErrors[issue.field] = codeKey && te(codeKey) ? t(codeKey) : (issue.message || '')
+        }
       }
     }
   }
 
   get isAbort() {
+    return this.code === 'ABORTED'
+  }
+
+  get isAborted() {
     return this.code === 'ABORTED'
   }
 
@@ -86,21 +99,23 @@ export function isAbortError(error) {
 export function toApiError(error) {
   if (isApiError(error)) return error
   if (error && error.name === 'AbortError') {
-    return new ApiError({ status: 0, code: 'ABORTED', message: '请求已取消' })
+    return new ApiError({ status: 0, code: 'ABORTED', message: t('errors.codes.ABORTED') })
   }
   return new ApiError({
     status: 0,
     code: 'UNKNOWN',
-    message: error && error.message ? String(error.message) : '发生未知错误',
+    message: error && error.message ? String(error.message) : t('errors.codes.UNKNOWN'),
   })
 }
 
-/** Human readable message for any thrown value. */
-export function errorMessage(error, fallback = '操作失败，请稍后重试') {
+/** Human readable localized message for any thrown value. */
+export function errorMessage(error, fallback) {
   const err = toApiError(error)
   if (err.code === 'ABORTED') return ''
-  return err.message || fallback
+  return resolveMessage(err.code, err.status, err.rawMessage, fallback || t('errors.defaultFallback'))
 }
+
+export const apiErrorMessage = errorMessage
 
 function buildQuery(query) {
   if (!query) return ''
@@ -123,10 +138,6 @@ function resolveUrl(path) {
   if (/^https?:\/\//i.test(path)) return path
   const p = path.startsWith('/') ? path : `/${path}`
   return `${API_BASE}${p}`
-}
-
-function fallbackMessage(status) {
-  return STATUS_MESSAGES[status] || (status >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败')
 }
 
 /**
@@ -161,7 +172,7 @@ export async function request(path, options = {}) {
   const onExternalAbort = () => controller.abort()
   if (signal) {
     if (signal.aborted) {
-      throw new ApiError({ status: 0, code: 'ABORTED', message: '请求已取消', path })
+      throw new ApiError({ status: 0, code: 'ABORTED', message: t('errors.codes.ABORTED'), path })
     }
     signal.addEventListener('abort', onExternalAbort, { once: true })
   }
@@ -198,15 +209,15 @@ export async function request(path, options = {}) {
     })
   } catch (error) {
     if (timedOut) {
-      throw new ApiError({ status: 0, code: 'TIMEOUT', message: '请求超时，请检查网络后重试', path })
+      throw new ApiError({ status: 0, code: 'TIMEOUT', message: t('errors.codes.TIMEOUT'), path })
     }
     if (controller.signal.aborted || (error && error.name === 'AbortError')) {
-      throw new ApiError({ status: 0, code: 'ABORTED', message: '请求已取消', path })
+      throw new ApiError({ status: 0, code: 'ABORTED', message: t('errors.codes.ABORTED'), path })
     }
     throw new ApiError({
       status: 0,
       code: 'NETWORK_ERROR',
-      message: '无法连接到服务器，请检查网络或稍后重试',
+      message: t('errors.codes.NETWORK_ERROR'),
       path,
     })
   } finally {
@@ -242,7 +253,7 @@ export async function request(path, options = {}) {
     const message =
       (typeof fromBody.message === 'string' && fromBody.message.trim()) ||
       (typeof data === 'string' && data.length < 200 && data.trim()) ||
-      fallbackMessage(response.status)
+      ''
     throw new ApiError({
       status: response.status,
       code: typeof fromBody.code === 'string' && fromBody.code ? fromBody.code : `HTTP_${response.status}`,
@@ -253,7 +264,7 @@ export async function request(path, options = {}) {
   }
 
   if (parseFailed) {
-    throw new ApiError({ status: response.status, code: 'INVALID_RESPONSE', message: '服务器返回了无法解析的数据', path })
+    throw new ApiError({ status: response.status, code: 'INVALID_RESPONSE', message: t('errors.codes.INVALID_RESPONSE'), path })
   }
   return data
 }

@@ -1,6 +1,7 @@
 import { computed, inject, provide } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { errorMessage, toApiError } from '@/api/client'
+import { t } from '@/i18n'
 
 /**
  * Staff console context shared by StaffConsoleLayout and its child views.
@@ -56,10 +57,10 @@ export const REVIEW_EDGES = {
 }
 
 export const REVIEW_ACTIONS = [
-  { status: 'APPROVED', label: '通过', variant: 'primary', icon: 'check' },
-  { status: 'WAITLISTED', label: '候补', variant: 'secondary', icon: 'clock' },
-  { status: 'REJECTED', label: '拒绝', variant: 'danger', icon: 'ban' },
-  { status: 'WITHDRAWN', label: '撤销', variant: 'ghost', icon: 'logout' },
+  { status: 'APPROVED', labelKey: 'labels.reviewAction.APPROVED', variant: 'primary', icon: 'check' },
+  { status: 'WAITLISTED', labelKey: 'labels.reviewAction.WAITLISTED', variant: 'secondary', icon: 'clock' },
+  { status: 'REJECTED', labelKey: 'labels.reviewAction.REJECTED', variant: 'danger', icon: 'ban' },
+  { status: 'WITHDRAWN', labelKey: 'labels.reviewAction.WITHDRAWN', variant: 'ghost', icon: 'logout' },
 ]
 
 export const SESSION_EDGES = {
@@ -77,11 +78,11 @@ export function reviewWindowOpen(tournament) {
 /* ------------------------------------------------------------------ helpers */
 
 /** ElMessageBox.confirm that resolves to true/false instead of rejecting. */
-export async function confirmAction(message, title = '请确认', options = {}) {
+export async function confirmAction(message, title = t('common.confirmTitle'), options = {}) {
   try {
     await ElMessageBox.confirm(message, title, {
-      confirmButtonText: options.confirmText || '确认',
-      cancelButtonText: options.cancelText || '取消',
+      confirmButtonText: options.confirmText || t('common.confirm'),
+      cancelButtonText: options.cancelText || t('common.cancel'),
       type: options.type || 'warning',
       autofocus: false,
       ...options.extra,
@@ -93,14 +94,14 @@ export async function confirmAction(message, title = '请确认', options = {}) 
 }
 
 /** Typed confirmation (destructive). Resolves true when the user typed `expected`. */
-export async function confirmTyped(message, expected, title = '危险操作') {
+export async function confirmTyped(message, expected, title = t('common.dangerTitle')) {
   try {
     await ElMessageBox.prompt(message, title, {
-      confirmButtonText: '确认',
-      cancelButtonText: '取消',
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
       type: 'warning',
       inputPlaceholder: expected,
-      inputValidator: (v) => (String(v || '').trim() === String(expected).trim() ? true : '输入内容不匹配'),
+      inputValidator: (v) => (String(v || '').trim() === String(expected).trim() ? true : t('common.inputMismatch')),
     })
     return true
   } catch {
@@ -109,7 +110,7 @@ export async function confirmTyped(message, expected, title = '危险操作') {
 }
 
 /** Show an API error as a toast. Returns the normalized ApiError. */
-export function toastError(error, fallback = '操作失败，请稍后重试') {
+export function toastError(error, fallback = t('common.operationFailed')) {
   const err = toApiError(error)
   const msg = errorMessage(err, fallback)
   if (msg) ElMessage.error({ message: msg, grouping: true })

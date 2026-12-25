@@ -1,18 +1,19 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   GAME_STATUS_KIND,
-  GAME_STATUS_LABELS,
+  GAME_STATUS_LABEL_KEYS,
   MATCH_STATUS_KIND,
-  MATCH_STATUS_LABELS,
+  MATCH_STATUS_LABEL_KEYS,
   QUALIFIER_SESSION_STATUS_KIND,
-  QUALIFIER_SESSION_STATUS_LABELS,
+  QUALIFIER_SESSION_STATUS_LABEL_KEYS,
   REGISTRATION_STATUS_KIND,
-  REGISTRATION_STATUS_LABELS,
+  REGISTRATION_STATUS_LABEL_KEYS,
   TEAM_STATUS_KIND,
-  TEAM_STATUS_LABELS,
+  TEAM_STATUS_LABEL_KEYS,
   TOURNAMENT_STATUS_KIND,
-  TOURNAMENT_STATUS_LABELS,
+  TOURNAMENT_STATUS_LABEL_KEYS,
 } from '@/utils/labels'
 
 /**
@@ -32,18 +33,21 @@ const props = defineProps({
   size: { type: String, default: 'md' },
 })
 
+const { t } = useI18n()
+
 const MAPS = {
-  tournament: [TOURNAMENT_STATUS_LABELS, TOURNAMENT_STATUS_KIND],
-  registration: [REGISTRATION_STATUS_LABELS, REGISTRATION_STATUS_KIND],
-  team: [TEAM_STATUS_LABELS, TEAM_STATUS_KIND],
-  session: [QUALIFIER_SESSION_STATUS_LABELS, QUALIFIER_SESSION_STATUS_KIND],
-  match: [MATCH_STATUS_LABELS, MATCH_STATUS_KIND],
-  game: [GAME_STATUS_LABELS, GAME_STATUS_KIND],
+  tournament: [TOURNAMENT_STATUS_LABEL_KEYS, TOURNAMENT_STATUS_KIND],
+  registration: [REGISTRATION_STATUS_LABEL_KEYS, REGISTRATION_STATUS_KIND],
+  team: [TEAM_STATUS_LABEL_KEYS, TEAM_STATUS_KIND],
+  session: [QUALIFIER_SESSION_STATUS_LABEL_KEYS, QUALIFIER_SESSION_STATUS_KIND],
+  match: [MATCH_STATUS_LABEL_KEYS, MATCH_STATUS_KIND],
+  game: [GAME_STATUS_LABEL_KEYS, GAME_STATUS_KIND],
 }
 
 const resolved = computed(() => {
   const map = MAPS[props.type]
-  const label = props.label || (map && props.status ? map[0][props.status] || props.status : props.status) || '—'
+  const key = map && props.status ? map[0][props.status] : ''
+  const label = props.label || (key ? t(key) : props.status) || '—'
   const kind = props.kind || (map && props.status ? map[1][props.status] : '') || 'neutral'
   return { label, kind }
 })

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { bracket as bracketApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
@@ -7,12 +8,12 @@ import { useIsMobile } from '@/composables/useMediaQuery'
 import { confirmAction, toastError, useConsole } from '@/components/console/consoleContext'
 import { formatDateTime, formatSeed } from '@/utils/format'
 import {
-  BRACKET_SECTION_LABELS,
   BRACKET_TYPES,
-  BRACKET_TYPE_LABELS,
-  MATCH_STATUS_LABELS,
   OSU_MATCH_URL,
-  TOURNAMENT_STATUS_LABELS,
+  bracketSectionLabel,
+  bracketTypeLabel,
+  matchStatusLabel,
+  tournamentStatusLabel,
 } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
@@ -24,6 +25,7 @@ import BracketCanvas from '@/components/BracketCanvas.vue'
 import FilterChips from '@/components/console/FilterChips.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 
+const { t: tr } = useI18n()
 const c = useConsole()
 const isMobile = useIsMobile()
 const t = computed(() => c.tournament.value)
@@ -71,22 +73,22 @@ watch(
 )
 
 const generateBlock = computed(() => {
-  if (!c.can('bracket')) return '生成对阵需要主办或管理员角色'
-  if (c.isArchived.value) return '赛事已归档'
-  if (t.value?.status !== 'BRACKET') return `仅「对阵中」阶段可生成对阵，当前为「${TOURNAMENT_STATUS_LABELS[t.value?.status] || '—'}」`
-  if (exists.value && played.value > 0) return `已有 ${played.value} 场比赛开始或结束，不能重建对阵`
-  if (exists.value && !gen.force) return '对阵已存在；勾选「清空并重建」后才能重新生成'
+  if (!c.can('bracket')) return tr('console.bracket.needRole')
+  if (c.isArchived.value) return tr('console.bracket.archived')
+  if (t.value?.status !== 'BRACKET') return tr('console.bracket.onlyBracketPhase', { status: tournamentStatusLabel(t.value?.status, tr) })
+  if (exists.value && played.value > 0) return tr('console.bracket.playedBlock', { count: played.value })
+  if (exists.value && !gen.force) return tr('console.bracket.forceBlock')
   return ''
 })
 
 async function generate() {
   if (generateBlock.value) return
-  const typeLabel = BRACKET_TYPE_LABELS[gen.bracketType]
+  const typeLabel = bracketTypeLabel(gen.bracketType, tr)
   const msg = exists.value
-    ? `将清空现有 ${matchList.value.length} 场比赛并按当前种子重建 ${typeLabel}（BO${gen.bestOf}）。该操作不可撤销。`
-    : `将按当前种子生成 ${typeLabel}（BO${gen.bestOf}）。没有种子的参赛者按报名顺序排在后面；所需赛段与空图池会自动创建。`
-  const ok = await confirmAction(msg, exists.value ? '重建对阵' : '生成对阵', {
-    confirmText: exists.value ? '清空并重建' : '生成对阵',
+    ? tr('console.bracket.regenConfirm', { count: matchList.value.length, type: typeLabel, bo: gen.bestOf })
+    : tr('console.bracket.genConfirm', { type: typeLabel, bo: gen.bestOf })
+  const ok = await confirmAction(msg, exists.value ? tr('console.bracket.regenerate') : tr('console.bracket.generate'), {
+    confirmText: exists.value ? tr('console.bracket.forceLabel') : tr('console.bracket.generate'),
     type: exists.value ? 'warning' : 'info',
   })
   if (!ok) return
@@ -99,10 +101,10 @@ async function generate() {
     })
     if (res && Array.isArray(res.rounds)) bracketReq.data.value = res
     gen.force = false
-    ElMessage.success(`对阵已生成：共 ${res?.totalMatches ?? '—'} 场`)
+    ElMessage.success(tr('console.bracket.generatedToast', { count: res?.totalMatches ?? '—' }))
     c.reload()
   } catch (error) {
-    toastError(error, '生成对阵失败')
+    toastError(error, tr('console.bracket.generateFailed'))
   } finally {
     generating.value = false
     load()
@@ -111,21 +113,21 @@ async function generate() {
 
 /* ------------------------------------------------------------ view mode */
 const view = ref('canvas')
-const viewOptions = [
-  { value: 'canvas', label: '对阵图' },
-  { value: 'list', label: '比赛列表' },
-]
+const viewOptions = computed(() => [
+  { value: 'canvas', label: tr('console.bracket.viewCanvas') },
+  { value: 'list', label: tr('console.bracket.viewList') },
+])
 
 const statusFilter = ref('')
 const statusOptions = computed(() => {
   const count = (fn) => matchList.value.filter(fn).length
   return [
-    { value: '', label: '全部', count: matchList.value.length },
-    { value: 'REVIEW', label: '待复核', count: count((m) => (m.pendingReviewCount || 0) > 0) },
-    { value: 'LIVE', label: '进行中', count: count((m) => m.status === 'LIVE') },
-    { value: 'SCHEDULED', label: '未开始', count: count((m) => m.status === 'SCHEDULED') },
-    { value: 'COMPLETED', label: '已结束', count: count((m) => m.status === 'COMPLETED') },
-    { value: 'FORFEIT', label: '弃权', count: count((m) => m.status === 'FORFEIT') },
+    { value: '', label: tr('common.all'), count: matchList.value.length },
+    { value: 'REVIEW', label: tr('console.bracket.filterReview'), count: count((m) => (m.pendingReviewCount || 0) > 0) },
+    { value: 'LIVE', label: matchStatusLabel('LIVE', tr), count: count((m) => m.status === 'LIVE') },
+    { value: 'SCHEDULED', label: matchStatusLabel('SCHEDULED', tr), count: count((m) => m.status === 'SCHEDULED') },
+    { value: 'COMPLETED', label: matchStatusLabel('COMPLETED', tr), count: count((m) => m.status === 'COMPLETED') },
+    { value: 'FORFEIT', label: matchStatusLabel('FORFEIT', tr), count: count((m) => m.status === 'FORFEIT') },
   ]
 })
 const sectionFilter = ref('')
@@ -172,9 +174,9 @@ function matchLabel(id) {
 
 <template>
   <div class="bv">
-    <SectionHeading index="06" eyebrow="对阵 BRACKET" title="对阵与比赛" description="按当前种子生成对阵；比赛的开始、成绩导入、复核与结束在裁判台完成。">
+    <SectionHeading index="06" :eyebrow="tr('console.bracket.eyebrow')" :title="tr('console.bracket.title')" :description="tr('console.bracket.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="bracketReq.loading.value || matchesReq.loading.value" @click="load">刷新</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="bracketReq.loading.value || matchesReq.loading.value" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
@@ -182,26 +184,26 @@ function matchLabel(id) {
     <section v-if="c.can('bracket')" class="bv__gen panel panel--pad">
       <div class="bv__gen-head">
         <div>
-          <p class="tm-eyebrow">{{ exists ? '重建对阵 REGENERATE' : '生成对阵 GENERATE' }}</p>
+          <p class="tm-eyebrow">{{ exists ? tr('console.bracket.regenEyebrow') : tr('console.bracket.genEyebrow') }}</p>
           <p class="tm-sm tm-secondary">
-            对阵规模为不小于参赛数的最小 2 的幂（双败至少 4），轮空自动晋级。最多 256。
+            {{ tr('console.bracket.genDesc') }}
           </p>
         </div>
       </div>
       <div class="bv__gen-form">
         <label class="bv__field">
-          <span class="tm-eyebrow">类型 TYPE</span>
+          <span class="tm-eyebrow">{{ tr('console.bracket.typeLabel') }}</span>
           <el-radio-group v-model="gen.bracketType" :disabled="!canBracket || played > 0">
-            <el-radio-button v-for="bt in BRACKET_TYPES" :key="bt" :value="bt">{{ BRACKET_TYPE_LABELS[bt] }}</el-radio-button>
+            <el-radio-button v-for="bt in BRACKET_TYPES" :key="bt" :value="bt">{{ bracketTypeLabel(bt, tr) }}</el-radio-button>
           </el-radio-group>
         </label>
         <label class="bv__field">
-          <span class="tm-eyebrow">默认 BO</span>
+          <span class="tm-eyebrow">{{ tr('console.bracket.defaultBo') }}</span>
           <el-select v-model="gen.bestOf" style="width: 110px" :disabled="!canBracket" :teleported="true">
             <el-option v-for="b in BEST_OFS" :key="b" :value="b" :label="`BO${b}`" />
           </el-select>
         </label>
-        <el-checkbox v-if="exists" v-model="gen.force" :disabled="!canBracket || played > 0">清空并重建</el-checkbox>
+        <el-checkbox v-if="exists" v-model="gen.force" :disabled="!canBracket || played > 0">{{ tr('console.bracket.forceLabel') }}</el-checkbox>
         <el-tooltip :disabled="!generateBlock" :content="generateBlock" placement="top">
           <span>
             <TmButton
@@ -211,39 +213,39 @@ function matchLabel(id) {
               :disabled="!!generateBlock"
               @click="generate"
             >
-              {{ exists ? '重建对阵' : '生成对阵' }}
+              {{ exists ? tr('console.bracket.regenerate') : tr('console.bracket.generate') }}
             </TmButton>
           </span>
         </el-tooltip>
       </div>
       <ConsoleNotice v-if="t && t.status !== 'BRACKET' && !exists" tone="warn">
-        赛事需先在「概览」中流转到「对阵中」阶段。建议先在「资格赛与种子」生成种子。
+        {{ tr('console.bracket.phaseWarn') }}
       </ConsoleNotice>
     </section>
 
     <LoadingSkeleton v-if="bracketReq.loading.value && !bracketReq.loaded.value" variant="block" :height="260" />
-    <ErrorState v-else-if="bracketReq.error.value && !bracketReq.loaded.value" title="无法加载对阵" :error="bracketReq.error.value" @retry="load" />
-    <EmptyState v-else-if="!exists" icon="bracket" title="尚未生成对阵" description="在「对阵中」阶段由主办或管理员生成；生成后比赛会出现在这里。" />
+    <ErrorState v-else-if="bracketReq.error.value && !bracketReq.loaded.value" :title="tr('tournament.bracket.loadError')" :error="bracketReq.error.value" @retry="load" />
+    <EmptyState v-else-if="!exists" icon="bracket" :title="tr('console.bracket.emptyTitle')" :description="tr('console.bracket.emptyDesc')" />
 
     <template v-else>
       <div class="bv__summary">
         <div class="bv__fig">
-          <span class="tm-eyebrow">类型</span>
-          <strong>{{ BRACKET_TYPE_LABELS[data?.bracketType] || data?.bracketType || '—' }}</strong>
+          <span class="tm-eyebrow">{{ tr('console.bracket.figType') }}</span>
+          <strong>{{ bracketTypeLabel(data?.bracketType, tr) }}</strong>
         </div>
         <div class="bv__fig">
-          <span class="tm-eyebrow">进度</span>
+          <span class="tm-eyebrow">{{ tr('console.bracket.figProgress') }}</span>
           <strong class="tm-num">{{ data?.completedMatches ?? 0 }} / {{ data?.totalMatches ?? matchList.length }}</strong>
         </div>
         <div class="bv__fig">
-          <span class="tm-eyebrow">进行中</span>
+          <span class="tm-eyebrow">{{ tr('console.bracket.figLive') }}</span>
           <strong class="tm-num">{{ matchList.filter((m) => m.status === 'LIVE').length }}</strong>
         </div>
         <div class="bv__fig" :class="{ 'is-champ': champion }">
-          <span class="tm-eyebrow">冠军</span>
-          <strong class="break-anywhere">{{ champion || '待定' }}</strong>
+          <span class="tm-eyebrow">{{ tr('console.bracket.figChampion') }}</span>
+          <strong class="break-anywhere">{{ champion || tr('common.tbd') }}</strong>
         </div>
-        <FilterChips v-model="view" :options="viewOptions" label="视图" class="bv__view" />
+        <FilterChips v-model="view" :options="viewOptions" :label="tr('console.bracket.viewAria')" class="bv__view" />
       </div>
 
       <div v-if="view === 'canvas'" class="bv__canvas panel">
@@ -252,26 +254,26 @@ function matchLabel(id) {
 
       <section v-else class="bv__list">
         <div class="bv__filters">
-          <FilterChips v-model="statusFilter" :options="statusOptions" label="按状态筛选" />
-          <el-select v-if="sections.length > 1" v-model="sectionFilter" placeholder="全部分组" clearable style="width: 160px" :teleported="true">
-            <el-option v-for="s in sections" :key="s" :value="s" :label="BRACKET_SECTION_LABELS[s] || s" />
+          <FilterChips v-model="statusFilter" :options="statusOptions" :label="tr('home.filterByStatus')" />
+          <el-select v-if="sections.length > 1" v-model="sectionFilter" :placeholder="tr('console.bracket.allSections')" clearable style="width: 160px" :teleported="true">
+            <el-option v-for="s in sections" :key="s" :value="s" :label="bracketSectionLabel(s, tr)" />
           </el-select>
         </div>
 
-        <ErrorState v-if="matchesReq.error.value" title="无法加载比赛列表" :error="matchesReq.error.value" @retry="load" compact />
-        <EmptyState v-else-if="!filtered.length" icon="list" title="没有符合条件的比赛" compact />
+        <ErrorState v-if="matchesReq.error.value" :title="tr('console.bracket.loadMatchesError')" :error="matchesReq.error.value" @retry="load" compact />
+        <EmptyState v-else-if="!filtered.length" icon="list" :title="tr('console.bracket.emptyFiltered')" compact />
 
         <div v-else-if="!isMobile" class="panel data-table-wrap">
           <table class="tm-table">
             <thead>
               <tr>
                 <th>#</th>
-                <th>轮次</th>
-                <th>对阵</th>
-                <th class="align-center">比分</th>
-                <th>状态</th>
-                <th>时间 UTC+8</th>
-                <th class="align-right">操作</th>
+                <th>{{ tr('console.bracket.colRound') }}</th>
+                <th>{{ tr('console.bracket.colMatchup') }}</th>
+                <th class="align-center">{{ tr('console.bracket.colScore') }}</th>
+                <th>{{ tr('common.status') }}</th>
+                <th>{{ tr('console.bracket.colTime') }}</th>
+                <th class="align-right">{{ tr('common.actions') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -279,7 +281,7 @@ function matchLabel(id) {
                 <td class="tm-num"><strong>M{{ m.matchNumber ?? m.id }}</strong></td>
                 <td>
                   <span class="bv__round">{{ m.roundName || `R${m.roundNumber}` }}</span>
-                  <span class="tm-xs tm-muted">{{ BRACKET_SECTION_LABELS[m.section] || m.section }} · BO{{ m.bestOf }}</span>
+                  <span class="tm-xs tm-muted">{{ bracketSectionLabel(m.section, tr) }} · BO{{ m.bestOf }}</span>
                 </td>
                 <td class="bv__vs">
                   <span :class="{ 'is-empty': side(m, 1).empty, 'is-win': isWinner(m, 1) }">
@@ -299,16 +301,16 @@ function matchLabel(id) {
                 <td>
                   <div class="bv__status">
                     <StatusStamp type="match" :status="m.status" size="sm" />
-                    <StatusStamp v-if="m.pendingReviewCount" kind="warning" :label="`${m.pendingReviewCount} 待复核`" size="sm" />
-                    <span v-if="isBye(m)" class="tm-xs tm-muted">轮空</span>
+                    <StatusStamp v-if="m.pendingReviewCount" kind="warning" :label="tr('console.bracket.pendingCount', { count: m.pendingReviewCount })" size="sm" />
+                    <span v-if="isBye(m)" class="tm-xs tm-muted">{{ tr('console.bracket.bye') }}</span>
                   </div>
                 </td>
                 <td class="tm-num tm-xs">{{ formatDateTime(m.scheduledAt) }}</td>
                 <td class="align-right">
                   <div class="bv__row-actions">
                     <a v-if="OSU_MATCH_URL(m.mpLink)" :href="OSU_MATCH_URL(m.mpLink)" target="_blank" rel="noopener noreferrer" class="tm-xs">mp</a>
-                    <TmButton v-if="canOpenReferee(m)" size="sm" variant="secondary" :to="refereeTo(m)" icon-left="flag">裁判台</TmButton>
-                    <TmButton v-else size="sm" variant="ghost" :to="publicTo(m)">查看</TmButton>
+                    <TmButton v-if="canOpenReferee(m)" size="sm" variant="secondary" :to="refereeTo(m)" icon-left="flag">{{ tr('match.refereeDesk') }}</TmButton>
+                    <TmButton v-else size="sm" variant="ghost" :to="publicTo(m)">{{ tr('common.view') }}</TmButton>
                   </div>
                 </td>
               </tr>
@@ -328,9 +330,9 @@ function matchLabel(id) {
               <span :class="{ 'is-empty': side(m, 2).empty, 'is-win': isWinner(m, 2) }">{{ side(m, 2).name }}</span>
             </div>
             <div class="bv__card-foot">
-              <span class="tm-xs tm-muted tm-num">{{ m.scheduledAt ? formatDateTime(m.scheduledAt) + ' UTC+8' : '时间未定' }}</span>
-              <StatusStamp v-if="m.pendingReviewCount" kind="warning" :label="`${m.pendingReviewCount} 待复核`" size="sm" />
-              <TmButton v-if="canOpenReferee(m)" size="sm" variant="secondary" :to="refereeTo(m)" icon-left="flag">裁判台</TmButton>
+              <span class="tm-xs tm-muted tm-num">{{ m.scheduledAt ? formatDateTime(m.scheduledAt) + ' UTC+8' : tr('common.countdownUndefined') }}</span>
+              <StatusStamp v-if="m.pendingReviewCount" kind="warning" :label="tr('console.bracket.pendingCount', { count: m.pendingReviewCount })" size="sm" />
+              <TmButton v-if="canOpenReferee(m)" size="sm" variant="secondary" :to="refereeTo(m)" icon-left="flag">{{ tr('match.refereeDesk') }}</TmButton>
             </div>
           </li>
         </ul>
@@ -341,7 +343,7 @@ function matchLabel(id) {
       <div v-if="selected" class="bv__drawer">
         <div class="cluster">
           <StatusStamp type="match" :status="selected.status" />
-          <span class="tm-xs tm-muted">{{ BRACKET_SECTION_LABELS[selected.section] || selected.section }} · BO{{ selected.bestOf }}</span>
+          <span class="tm-xs tm-muted">{{ bracketSectionLabel(selected.section, tr) }} · BO{{ selected.bestOf }}</span>
         </div>
         <div class="bv__d-vs">
           <div v-for="n in [1, 2]" :key="n" class="bv__d-side" :class="[`side-${n}`, { 'is-win': isWinner(selected, n) }]">
@@ -354,20 +356,20 @@ function matchLabel(id) {
           </div>
         </div>
         <dl class="bv__d-meta">
-          <div><dt>时间</dt><dd class="tm-num">{{ selected.scheduledAt ? formatDateTime(selected.scheduledAt) + ' UTC+8' : '未定' }}</dd></div>
-          <div><dt>对局数</dt><dd class="tm-num">{{ selected.gamesCount ?? 0 }}</dd></div>
-          <div><dt>待复核</dt><dd class="tm-num">{{ selected.pendingReviewCount ?? 0 }}</dd></div>
-          <div v-if="selected.nextMatchId"><dt>胜者去向</dt><dd class="tm-num">{{ matchLabel(selected.nextMatchId) }} · 位 {{ selected.nextMatchSlot }}</dd></div>
-          <div v-if="selected.loserNextMatchId"><dt>败者去向</dt><dd class="tm-num">{{ matchLabel(selected.loserNextMatchId) }} · 位 {{ selected.loserNextMatchSlot }}</dd></div>
+          <div><dt>{{ tr('common.time') }}</dt><dd class="tm-num">{{ selected.scheduledAt ? formatDateTime(selected.scheduledAt) + ' UTC+8' : tr('common.tbd') }}</dd></div>
+          <div><dt>{{ tr('console.bracket.drawerGames') }}</dt><dd class="tm-num">{{ selected.gamesCount ?? 0 }}</dd></div>
+          <div><dt>{{ tr('console.bracket.drawerPending') }}</dt><dd class="tm-num">{{ selected.pendingReviewCount ?? 0 }}</dd></div>
+          <div v-if="selected.nextMatchId"><dt>{{ tr('console.bracket.drawerWinnerTo') }}</dt><dd class="tm-num">{{ matchLabel(selected.nextMatchId) }} · {{ tr('console.bracket.drawerSlot', { slot: selected.nextMatchSlot }) }}</dd></div>
+          <div v-if="selected.loserNextMatchId"><dt>{{ tr('console.bracket.drawerLoserTo') }}</dt><dd class="tm-num">{{ matchLabel(selected.loserNextMatchId) }} · {{ tr('console.bracket.drawerSlot', { slot: selected.loserNextMatchSlot }) }}</dd></div>
         </dl>
         <p v-if="selected.notes" class="bv__d-notes">{{ selected.notes }}</p>
-        <ConsoleNotice v-if="isBye(selected)" tone="info">轮空场次在生成时自动完成，无需裁判处理。</ConsoleNotice>
+        <ConsoleNotice v-if="isBye(selected)" tone="info">{{ tr('console.bracket.drawerByeNote') }}</ConsoleNotice>
         <div class="bv__d-actions">
-          <TmButton v-if="canOpenReferee(selected)" variant="primary" block :to="refereeTo(selected)" icon-left="flag">打开裁判台</TmButton>
-          <TmButton variant="secondary" block :to="publicTo(selected)" icon-right="external">公开比赛页</TmButton>
-          <TmButton v-if="OSU_MATCH_URL(selected.mpLink)" variant="ghost" block :href="OSU_MATCH_URL(selected.mpLink)" icon-right="external">osu! mp 记录</TmButton>
+          <TmButton v-if="canOpenReferee(selected)" variant="primary" block :to="refereeTo(selected)" icon-left="flag">{{ tr('console.bracket.openReferee') }}</TmButton>
+          <TmButton variant="secondary" block :to="publicTo(selected)" icon-right="external">{{ tr('console.bracket.publicMatch') }}</TmButton>
+          <TmButton v-if="OSU_MATCH_URL(selected.mpLink)" variant="ghost" block :href="OSU_MATCH_URL(selected.mpLink)" icon-right="external">{{ tr('console.bracket.osuMpRecord') }}</TmButton>
         </div>
-        <p class="tm-xs tm-muted">{{ MATCH_STATUS_LABELS[selected.status] }} · 状态流转：未开始 → 进行中 → 已结束 / 弃权</p>
+        <p class="tm-xs tm-muted">{{ tr('console.bracket.flowHint', { status: matchStatusLabel(selected.status, tr) }) }}</p>
       </div>
     </el-drawer>
   </div>

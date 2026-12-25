@@ -172,4 +172,4 @@ export const system = {
   health: (opts = {}) => request('/api/health', opts),
 }
 
-export { request, attempt, ApiError, isApiError, isAbortError, toApiError, errorMessage } from './client'
+export { request, attempt, ApiError, isApiError, isAbortError, toApiError, errorMessage, apiErrorMessage } from './client'

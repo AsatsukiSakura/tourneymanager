@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SlotTicket from './SlotTicket.vue'
 import EmptyState from './EmptyState.vue'
 
@@ -9,6 +10,8 @@ const props = defineProps({
   entrant1: { type: Object, default: null },
   entrant2: { type: Object, default: null },
 })
+
+const { t } = useI18n()
 
 const steps = computed(() =>
   [...(props.banPicks || [])]
@@ -35,7 +38,7 @@ const steps = computed(() =>
 
 <template>
   <div class="bpl">
-    <EmptyState v-if="!steps.length" compact icon="ban" title="暂无禁选记录" description="裁判录入 BAN / PICK 后会按顺序显示。" />
+    <EmptyState v-if="!steps.length" compact icon="ban" :title="t('match.noBpTitle')" :description="t('match.noBpDesc')" />
     <ol v-else class="bpl__list">
       <li v-for="s in steps" :key="s.id" class="bpl__step" :class="[`is-${(s.phase || '').toLowerCase()}`]">
         <span class="bpl__order tm-num">{{ String(s.actionOrder ?? '').padStart(2, '0') || '—' }}</span>

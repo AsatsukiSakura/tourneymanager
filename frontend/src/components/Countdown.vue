@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { formatDateTime, parseShanghai } from '@/utils/format'
 
 /**
@@ -14,6 +15,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['done'])
 
+const { t } = useI18n()
 const now = ref(Date.now())
 let timer = null
 let fired = false
@@ -43,8 +45,8 @@ const text = computed(() => {
 const absolute = computed(() => (props.target ? `${formatDateTime(props.target)} UTC+8` : ''))
 const ariaText = computed(() => {
   const p = parts.value
-  if (!p) return '时间未定'
-  return `${props.label ? props.label + ' ' : ''}剩余 ${p.d} 天 ${p.h} 小时 ${p.m} 分`
+  if (!p) return t('common.countdownUndefined')
+  return t('common.countdownAria', { label: props.label ? `${props.label} ` : '', d: p.d, h: p.h, m: p.m })
 })
 
 function tick() {

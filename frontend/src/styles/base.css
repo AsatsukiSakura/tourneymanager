@@ -34,8 +34,9 @@ body {
   transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
 }
 
-/* zh-CN body copy gets a slightly looser measure than Latin (design doc §3). */
-:lang(zh) body {
+/* CJK body copy gets a slightly looser measure than Latin (design doc §3). */
+:lang(zh) body,
+:lang(ja) body {
   line-height: 1.65;
 }
 
@@ -245,7 +246,7 @@ button:disabled {
 }
 
 /* CJK letter-spacing reset: negative display tracking is designed for Latin only.
-   On zh strings it tightens glyphs and hurts legibility, so headings fall back to normal. */
+   On zh/ja strings it tightens glyphs and hurts legibility, so headings fall back to normal. */
 :lang(zh) h1,
 :lang(zh) h2,
 :lang(zh) h3,
@@ -254,7 +255,16 @@ button:disabled {
 :lang(zh) .tm-display-l,
 :lang(zh) .tm-h1,
 :lang(zh) .tm-h2,
-:lang(zh) .tm-h3 {
+:lang(zh) .tm-h3,
+:lang(ja) h1,
+:lang(ja) h2,
+:lang(ja) h3,
+:lang(ja) h4,
+:lang(ja) .tm-display-xl,
+:lang(ja) .tm-display-l,
+:lang(ja) .tm-h1,
+:lang(ja) .tm-h2,
+:lang(ja) .tm-h3 {
   letter-spacing: normal;
 }
 
@@ -528,6 +538,12 @@ button:disabled {
     --el-radio-input-height: 18px;
   }
 
+  .el-radio-button__inner {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   .el-dialog .el-dialog__headerbtn {
     width: 44px;
     height: 44px;
@@ -535,13 +551,8 @@ button:disabled {
 
   .el-pagination .btn-prev,
   .el-pagination .btn-next,
-  .el-pagination .el-pager li:not(.more) {
+  .el-pagination .el-pager li {
     min-width: 44px;
-    height: 44px;
-    line-height: 44px;
-  }
-
-  .el-pagination .el-pager li.more {
     height: 44px;
     line-height: 44px;
   }

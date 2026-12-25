@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
-import { SEEDING_METHOD_LABELS } from '@/utils/labels'
+import { useI18n } from 'vue-i18n'
+import { seedingMethodLabel } from '@/utils/labels'
 
 /** Plain-language definition of the configured seeding method. Never recomputes client-side. */
 const props = defineProps({
@@ -8,27 +9,36 @@ const props = defineProps({
   showAll: { type: Boolean, default: false },
 })
 
-const METHODS = {
+const { t } = useI18n()
+
+const METHOD_KEYS = {
   Z_SCORE: {
-    formula: 'z = (score − mean) / σ   →   平均 z 降序',
-    text: '每张图以全部参赛者（缺失记 0）计算均值与总体标准差，把分数换算为标准分。平均标准分越高越靠前，能抵消不同谱面分数量级差异。',
-    tie: '同分时总分高者优先，其次名称、ID。',
+    formula: 'tournament.seeding.zFormula',
+    text: 'tournament.seeding.zText',
+    tie: 'tournament.seeding.zTie',
   },
   AVG_RANK: {
-    formula: 'rank(map) 并列排名 1,2,2,4…   →   平均排名升序',
-    text: '每张图按分数降序排名，取所有图的平均名次。平均名次越小越靠前，单张图的极端高分影响有限。',
-    tie: '同分时总分高者优先，其次名称、ID。',
+    formula: 'tournament.seeding.avgRankFormula',
+    text: 'tournament.seeding.avgRankText',
+    tie: 'tournament.seeding.avgRankTie',
   },
   TOTAL_SCORE: {
-    formula: 'Σ max(score) on each map   →   总分降序',
-    text: '取每张图在所有有效场次中的最高分求和，总分越高越靠前。简单直观，但高分值谱面权重更大。',
-    tie: '同分按名称、ID 排序。',
+    formula: 'tournament.seeding.totalFormula',
+    text: 'tournament.seeding.totalText',
+    tie: 'tournament.seeding.totalTie',
   },
 }
 
 const list = computed(() => {
-  const keys = props.showAll ? Object.keys(METHODS) : [props.method in METHODS ? props.method : 'Z_SCORE']
-  return keys.map((k) => ({ key: k, name: SEEDING_METHOD_LABELS[k] || k, ...METHODS[k], current: k === props.method }))
+  const keys = props.showAll ? Object.keys(METHOD_KEYS) : [props.method in METHOD_KEYS ? props.method : 'Z_SCORE']
+  return keys.map((k) => ({
+    key: k,
+    name: seedingMethodLabel(k, t) || k,
+    formula: t(METHOD_KEYS[k].formula),
+    text: t(METHOD_KEYS[k].text),
+    tie: t(METHOD_KEYS[k].tie),
+    current: k === props.method,
+  }))
 })
 </script>
 
@@ -36,16 +46,14 @@ const list = computed(() => {
   <div class="se">
     <div v-for="m in list" :key="m.key" class="se__item" :class="{ 'is-current': m.current }">
       <div class="se__head">
-        <span class="tm-eyebrow">{{ m.current ? '当前方法' : '方法' }}</span>
+        <span class="tm-eyebrow">{{ m.current ? t('tournament.seeding.currentMethod') : t('tournament.seeding.method') }}</span>
         <strong class="se__name">{{ m.name }}</strong>
       </div>
       <code class="se__formula tm-num">{{ m.formula }}</code>
       <p class="se__text">{{ m.text }}</p>
       <p class="se__tie">{{ m.tie }}</p>
     </div>
-    <p class="se__foot">
-      计入资格赛图池中除 TB 外的全部槽位；每个槽位取所有非作废场次中的最高分，缺失记 0；完全没有成绩的参赛者不进入榜单。
-    </p>
+    <p class="se__foot">{{ t('tournament.seeding.foot') }}</p>
   </div>
 </template>
 

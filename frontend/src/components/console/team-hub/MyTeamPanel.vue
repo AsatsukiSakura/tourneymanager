@@ -1,13 +1,14 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { teams as teamsApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { confirmAction, toastError } from '@/components/console/consoleContext'
-import { formatDateTime, formatDecimal, formatNumber } from '@/utils/format'
-import { OSU_USER_URL } from '@/utils/labels'
+import { formatDateTime, formatDecimal, formatNumber, hasCjk } from '@/utils/format'
+import { JOIN_REQUEST_STATUS_KIND, OSU_USER_URL, joinRequestStatusLabel } from '@/utils/labels'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
 import TmIcon from '@/components/TmIcon.vue'
@@ -20,6 +21,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['changed'])
 
+const { t: tr } = useI18n()
 const auth = useAuthStore()
 const isMobile = useIsMobile()
 const team = computed(() => props.team)
@@ -64,14 +66,14 @@ const shareUrl = computed(() =>
   typeof window !== 'undefined' ? `${window.location.origin}/tournaments/${t.value.id}/teams?team=${team.value.id}` : '',
 )
 
-const STATUS_COPY = {
-  DRAFT: '草稿：邀请队员凑齐人数后提交审核。',
-  PENDING: '已提交审核，等待主办处理。期间仍可调整成员。',
-  APPROVED: '审核通过！队伍已进入正式名单，成员已锁定。',
-  WAITLISTED: '已进入候补，如有空位将递补。',
-  REJECTED: '审核未通过，可根据备注调整后重新提交。',
-  WITHDRAWN: '队伍已退赛。',
-}
+const STATUS_COPY = computed(() => ({
+  DRAFT: tr('team.panel.statusDraft'),
+  PENDING: tr('team.panel.statusPending'),
+  APPROVED: tr('team.panel.statusApproved'),
+  WAITLISTED: tr('team.panel.statusWaitlisted'),
+  REJECTED: tr('team.panel.statusRejected'),
+  WITHDRAWN: tr('team.panel.statusWithdrawn'),
+}))
 
 const busy = ref('')
 
@@ -89,39 +91,53 @@ async function run(key, fn, success, fallback) {
 }
 
 async function submit() {
-  const ok = await confirmAction(`提交后由主办审核。当前 ${active.value.length} 名正式成员（要求 ${minSize.value}–${maxSize.value}）。`, '提交审核', {
-    confirmText: '提交审核',
-    type: 'info',
-  })
-  if (ok) run('submit', () => teamsApi.submit(team.value.id), '已提交审核', '提交失败')
+  const ok = await confirmAction(
+    tr('team.panel.submitConfirm', { count: active.value.length, min: minSize.value, max: maxSize.value }),
+    tr('team.panel.submitReview'),
+    { confirmText: tr('team.panel.submitReview'), type: 'info' },
+  )
+  if (ok) run('submit', () => teamsApi.submit(team.value.id), tr('team.panel.submittedToast'), tr('team.panel.submitFailed'))
 }
 
 async function withdraw() {
-  const ok = await confirmAction('退赛后队伍将从名单中移除且无法撤销。确定退赛？', '队伍退赛', { confirmText: '确认退赛' })
-  if (ok) run('withdraw', () => teamsApi.withdraw(team.value.id), '队伍已退赛', '退赛失败')
+  const ok = await confirmAction(tr('team.panel.withdrawConfirm'), tr('team.panel.withdrawTeam'), {
+    confirmText: tr('team.panel.withdrawOk'),
+  })
+  if (ok) run('withdraw', () => teamsApi.withdraw(team.value.id), tr('team.panel.withdrawnToast'), tr('team.panel.withdrawFailed'))
 }
 
 async function leave() {
-  const ok = await confirmAction(`确定离开「${team.value.name}」？离队后需要重新申请或被邀请才能加入。`, '离开队伍', { confirmText: '离开' })
-  if (ok) run('leave', () => teamsApi.leave(team.value.id), '已离开队伍', '离队失败')
+  const ok = await confirmAction(tr('team.panel.leaveConfirm', { name: team.value.name }), tr('team.panel.leaveTeam'), {
+    confirmText: tr('team.panel.leaveOk'),
+  })
+  if (ok) run('leave', () => teamsApi.leave(team.value.id), tr('team.panel.leftToast'), tr('team.panel.leaveFailed'))
 }
 
 async function removeMember(m) {
   const invitedOnly = m.status === 'INVITED'
   const ok = await confirmAction(
-    invitedOnly ? `撤回对 ${m.username} 的邀请？` : `将 ${m.username} 移出队伍？`,
-    invitedOnly ? '撤回邀请' : '移除成员',
-    { confirmText: invitedOnly ? '撤回' : '移除' },
+    invitedOnly
+      ? tr('team.panel.revokeInviteConfirm', { name: m.username })
+      : tr('team.panel.removeMemberConfirm', { name: m.username }),
+    invitedOnly ? tr('team.panel.revokeInviteTitle') : tr('team.panel.removeMemberTitle'),
+    { confirmText: invitedOnly ? tr('team.panel.withdraw') : tr('team.panel.remove') },
   )
-  if (ok) run(`rm-${m.id}`, () => teamsApi.removeMember(team.value.id, m.id), invitedOnly ? '已撤回邀请' : '成员已移除', '操作失败')
+  if (ok) {
+    run(
+      `rm-${m.id}`,
+      () => teamsApi.removeMember(team.value.id, m.id),
+      invitedOnly ? tr('team.panel.revokedToast') : tr('team.panel.removedToast'),
+      tr('common.operationFailed'),
+    )
+  }
 }
 
 function decide(r, decision) {
   run(
     `jr-${r.id}`,
     () => teamsApi.reviewJoinRequest(team.value.id, r.id, { decision }),
-    decision === 'APPROVE' ? `${r.username} 已加入队伍` : '已拒绝申请',
-    '处理申请失败',
+    decision === 'APPROVE' ? tr('team.panel.approvedReqToast', { name: r.username }) : tr('team.panel.rejectedReqToast'),
+    tr('team.panel.decideReqFailed'),
   )
 }
 
@@ -132,20 +148,20 @@ async function sendInvite() {
   invite.fieldErrors = {}
   const id = Number(invite.osuUserId)
   if (!Number.isInteger(id) || id <= 0) {
-    invite.fieldErrors = { osuUserId: '请填写对方的 osu! 用户 ID' }
+    invite.fieldErrors = { osuUserId: tr('team.panel.inviteIdInvalid') }
     return
   }
   busy.value = 'invite'
   try {
     await teamsApi.invite(team.value.id, { osuUserId: id, username: invite.username.trim() || null })
-    ElMessage.success('邀请已发送，对方登录后可在本页接受')
+    ElMessage.success(tr('team.panel.inviteSent'))
     invite.osuUserId = null
     invite.username = ''
     emit('changed')
   } catch (error) {
     const err = toApiError(error)
     invite.fieldErrors = err.fieldErrors || {}
-    invite.error = errorMessage(err, '邀请失败')
+    invite.error = errorMessage(err, tr('team.panel.inviteFailed'))
   } finally {
     busy.value = ''
   }
@@ -168,19 +184,19 @@ async function saveEdit() {
   edit.fieldErrors = {}
   const name = edit.name.trim()
   if (!name) {
-    edit.fieldErrors = { name: '请填写队伍名称' }
+    edit.fieldErrors = { name: tr('team.create.nameRequired') }
     return
   }
   edit.saving = true
   try {
     await teamsApi.update(team.value.id, { name, tag: edit.tag.trim() || null, description: edit.description.trim() || null })
-    ElMessage.success('队伍信息已更新')
+    ElMessage.success(tr('team.panel.editSaved'))
     edit.open = false
     emit('changed')
   } catch (error) {
     const err = toApiError(error)
     edit.fieldErrors = err.fieldErrors || {}
-    edit.error = errorMessage(err, '保存失败')
+    edit.error = errorMessage(err, tr('team.panel.editFailed'))
   } finally {
     edit.saving = false
   }
@@ -192,8 +208,8 @@ async function saveEdit() {
     <header class="mt__head">
       <div class="mt__title">
         <span v-if="team.tag" class="mt__tag tm-num">{{ team.tag }}</span>
-        <h3 class="mt__name break-anywhere">{{ team.name }}</h3>
-        <span v-if="isCaptain" class="mt__you">队长</span>
+        <h3 class="mt__name break-anywhere" :class="{ 'has-cjk': hasCjk(team.name) }">{{ team.name }}</h3>
+        <span v-if="isCaptain" class="mt__you">{{ tr('common.captain') }}</span>
       </div>
       <StatusStamp type="team" :status="team.status" size="lg" />
     </header>
@@ -201,19 +217,18 @@ async function saveEdit() {
     <p class="mt__status">{{ STATUS_COPY[team.status] || '' }}</p>
     <p v-if="team.description" class="mt__desc">{{ team.description }}</p>
     <p v-if="team.reviewNote" class="mt__review">
-      <span class="tm-eyebrow">审核备注 REVIEW NOTE</span>
+      <span class="tm-eyebrow">{{ tr('team.panel.reviewNoteEyebrow') }}</span>
       {{ team.reviewNote }}
     </p>
 
     <div class="mt__size" :class="{ 'is-bad': !sizeOk }">
       <TmIcon name="users" :size="16" />
       <span>
-        正式成员 <strong class="tm-num">{{ active.length }}</strong> / 要求
-        <span class="tm-num">{{ minSize }}–{{ maxSize }}</span>
-        <template v-if="invited.length"> · 待接受邀请 <span class="tm-num">{{ invited.length }}</span></template>
+        {{ tr('team.panel.rosterSize', { active: active.length, min: minSize, max: maxSize }) }}
+        <template v-if="invited.length"> · {{ tr('team.panel.pendingInvites', { count: invited.length }) }}</template>
       </span>
-      <span v-if="active.length < minSize" class="mt__size-hint">还差 {{ minSize - active.length }} 人</span>
-      <span v-else-if="active.length > maxSize" class="mt__size-hint">超员 {{ active.length - maxSize }} 人</span>
+      <span v-if="active.length < minSize" class="mt__size-hint">{{ tr('team.panel.shortBy', { count: minSize - active.length }) }}</span>
+      <span v-else-if="active.length > maxSize" class="mt__size-hint">{{ tr('team.panel.overBy', { count: active.length - maxSize }) }}</span>
     </div>
 
     <!-- Roster -->
@@ -223,7 +238,7 @@ async function saveEdit() {
         <span class="mt__mname">
           <a v-if="OSU_USER_URL(m.osuUserId)" :href="OSU_USER_URL(m.osuUserId)" target="_blank" rel="noopener noreferrer" class="break-anywhere">{{ m.username }}</a>
           <span class="tm-xs tm-muted">
-            {{ m.captain || m.memberRole === 'CAPTAIN' ? '队长' : m.status === 'INVITED' ? '已邀请 · 待接受' : '队员' }}
+            {{ m.captain || m.memberRole === 'CAPTAIN' ? tr('common.captain') : m.status === 'INVITED' ? tr('team.panel.invitedPending') : tr('common.member') }}
           </span>
         </span>
         <span class="mt__mfig tm-num tm-xs">
@@ -236,17 +251,17 @@ async function saveEdit() {
           variant="ghost"
           :loading="busy === `rm-${m.id}`"
           :disabled="!!busy"
-          :aria-label="m.status === 'INVITED' ? `撤回对 ${m.username} 的邀请` : `移除 ${m.username}`"
+          :aria-label="m.status === 'INVITED' ? tr('team.panel.withdrawInviteAria', { name: m.username }) : tr('team.panel.removeMemberAria', { name: m.username })"
           @click="removeMember(m)"
         >
-          {{ m.status === 'INVITED' ? '撤回' : '移除' }}
+          {{ m.status === 'INVITED' ? tr('team.panel.withdraw') : tr('team.panel.remove') }}
         </TmButton>
       </li>
     </ul>
 
     <!-- Captain: join requests -->
     <div v-if="isCaptain && (pendingRequests.length || pastRequests.length)" class="mt__block">
-      <p class="tm-eyebrow">入队申请 JOIN REQUESTS <span v-if="pendingRequests.length" class="mt__count tm-num">{{ pendingRequests.length }}</span></p>
+      <p class="tm-eyebrow">{{ tr('team.panel.joinRequestsEyebrow') }} <span v-if="pendingRequests.length" class="mt__count tm-num">{{ pendingRequests.length }}</span></p>
       <ul v-if="pendingRequests.length" class="mt__requests">
         <li v-for="r in pendingRequests" :key="r.id" class="mt__request">
           <div class="mt__req-main">
@@ -262,19 +277,19 @@ async function saveEdit() {
               :loading="busy === `jr-${r.id}`"
               @click="decide(r, 'APPROVE')"
             >
-              同意
+              {{ tr('team.panel.approve') }}
             </TmButton>
-            <TmButton size="sm" variant="ghost" :disabled="!!busy" @click="decide(r, 'REJECT')">拒绝</TmButton>
+            <TmButton size="sm" variant="ghost" :disabled="!!busy" @click="decide(r, 'REJECT')">{{ tr('team.panel.reject') }}</TmButton>
           </div>
         </li>
       </ul>
-      <p v-else class="tm-sm tm-muted">没有待处理的申请。</p>
-      <p v-if="pendingRequests.length && full" class="tm-xs mt__warn">队伍已满员，需先移除成员才能同意新申请。</p>
+      <p v-else class="tm-sm tm-muted">{{ tr('team.panel.noPendingRequests') }}</p>
+      <p v-if="pendingRequests.length && full" class="tm-xs mt__warn">{{ tr('team.panel.fullWarn') }}</p>
       <details v-if="pastRequests.length" class="mt__history">
-        <summary class="tm-xs">已处理 {{ pastRequests.length }} 条</summary>
+        <summary class="tm-xs">{{ tr('team.panel.processedSummary', { count: pastRequests.length }) }}</summary>
         <ul>
           <li v-for="r in pastRequests" :key="r.id" class="tm-xs">
-            {{ r.username }} · <StatusStamp :label="{ APPROVED: '已同意', REJECTED: '已拒绝', CANCELLED: '已取消' }[r.status] || r.status" :kind="r.status === 'APPROVED' ? 'success' : 'muted'" size="sm" />
+            {{ r.username }} · <StatusStamp :label="joinRequestStatusLabel(r.status, tr)" :kind="JOIN_REQUEST_STATUS_KIND[r.status] || 'muted'" size="sm" />
           </li>
         </ul>
       </details>
@@ -282,61 +297,62 @@ async function saveEdit() {
 
     <!-- Captain: invite -->
     <div v-if="canInvite" class="mt__block">
-      <p class="tm-eyebrow">邀请队员 INVITE</p>
+      <p class="tm-eyebrow">{{ tr('team.panel.inviteEyebrow') }}</p>
       <el-form class="mt__invite" @submit.prevent="sendInvite">
         <el-form-item :error="invite.fieldErrors.osuUserId" class="mt__invite-id">
-          <el-input-number v-model="invite.osuUserId" :min="1" :step="1" step-strictly :controls="false" placeholder="osu! 用户 ID" style="width: 100%" />
+          <el-input-number v-model="invite.osuUserId" :min="1" :step="1" step-strictly :controls="false" :placeholder="tr('common.playerId')" style="width: 100%" />
         </el-form-item>
         <el-form-item :error="invite.fieldErrors.username" class="mt__invite-name">
-          <el-input v-model="invite.username" maxlength="64" placeholder="用户名（可选）" />
+          <el-input v-model="invite.username" maxlength="64" :placeholder="tr('common.usernameOptional')" />
         </el-form-item>
-        <TmButton type="submit" variant="secondary" icon-left="plus" :loading="busy === 'invite'" :disabled="full">邀请</TmButton>
+        <TmButton type="submit" variant="secondary" icon-left="plus" :loading="busy === 'invite'" :disabled="full">{{ tr('team.panel.inviteBtn') }}</TmButton>
       </el-form>
-      <p v-if="full" class="tm-xs mt__warn">已达人数上限 {{ maxSize }} 人。</p>
+      <p class="tm-xs tm-muted">{{ tr('team.panel.inviteHint') }}</p>
+      <p v-if="full" class="tm-xs mt__warn">{{ tr('team.panel.inviteFullWarn', { max: maxSize }) }}</p>
       <el-alert v-if="invite.error" type="error" :title="invite.error" :closable="false" show-icon />
-      <CopyField :value="shareUrl" label="入队链接 · 分享给队友后对方可直接申请" />
+      <CopyField :value="shareUrl" :label="tr('team.panel.shareLabel')" />
     </div>
 
     <p v-if="!editable && team.status !== 'WITHDRAWN'" class="mt__locked tm-xs">
-      <TmIcon name="lock" :size="13" /> 队伍状态为「已通过」时成员已锁定，如需调整请联系主办。
+      <TmIcon name="lock" :size="13" /> {{ tr('team.panel.lockedApproved') }}
     </p>
     <p v-else-if="editable && !regOpen && isCaptain" class="mt__locked tm-xs">
-      <TmIcon name="lock" :size="13" /> 报名阶段已结束，无法再邀请或接收新队员。
+      <TmIcon name="lock" :size="13" /> {{ tr('team.panel.lockedRegClosed') }}
     </p>
 
     <!-- Actions -->
     <footer class="mt__actions">
       <template v-if="isCaptain">
-        <el-tooltip v-if="canSubmit" :disabled="sizeOk" :content="`需要 ${minSize}–${maxSize} 名正式成员`" placement="top">
+        <el-tooltip v-if="canSubmit" :disabled="sizeOk" :content="tr('team.panel.needSizeTooltip', { min: minSize, max: maxSize })" placement="top">
           <span>
             <TmButton variant="primary" icon-right="arrowRight" :disabled="!sizeOk || !!busy" :loading="busy === 'submit'" @click="submit">
-              {{ team.status === 'REJECTED' ? '重新提交审核' : '提交审核' }}
+              {{ team.status === 'REJECTED' ? tr('team.panel.resubmitReview') : tr('team.panel.submitReview') }}
             </TmButton>
           </span>
         </el-tooltip>
-        <TmButton v-if="canEdit" variant="secondary" icon-left="pencil" :disabled="!!busy" @click="openEdit">编辑信息</TmButton>
-        <TmButton v-if="canWithdraw" variant="danger" :disabled="!!busy" :loading="busy === 'withdraw'" @click="withdraw">队伍退赛</TmButton>
+        <TmButton v-if="canEdit" variant="secondary" icon-left="pencil" :disabled="!!busy" @click="openEdit">{{ tr('team.panel.editInfo') }}</TmButton>
+        <TmButton v-if="canWithdraw" variant="danger" :disabled="!!busy" :loading="busy === 'withdraw'" @click="withdraw">{{ tr('team.panel.withdrawTeam') }}</TmButton>
       </template>
-      <TmButton v-else-if="editable" variant="danger" icon-left="logout" :disabled="!!busy" :loading="busy === 'leave'" @click="leave">离开队伍</TmButton>
+      <TmButton v-else-if="editable" variant="danger" icon-left="logout" :disabled="!!busy" :loading="busy === 'leave'" @click="leave">{{ tr('team.panel.leaveTeam') }}</TmButton>
     </footer>
 
-    <el-dialog v-model="edit.open" title="编辑队伍信息" :width="isMobile ? '94%' : '480px'" append-to-body>
+    <el-dialog v-model="edit.open" :title="tr('team.panel.editTitle')" :width="isMobile ? '94%' : '480px'" append-to-body>
       <el-form label-position="top" @submit.prevent="saveEdit">
-        <el-form-item label="队伍名称" required :error="edit.fieldErrors.name">
+        <el-form-item :label="tr('team.create.name')" required :error="edit.fieldErrors.name">
           <el-input v-model="edit.name" maxlength="80" show-word-limit />
         </el-form-item>
-        <el-form-item label="简称 Tag" :error="edit.fieldErrors.tag">
+        <el-form-item :label="tr('team.panel.editTag')" :error="edit.fieldErrors.tag">
           <el-input v-model="edit.tag" maxlength="12" show-word-limit />
         </el-form-item>
-        <el-form-item label="简介" :error="edit.fieldErrors.description">
+        <el-form-item :label="tr('team.panel.editDesc')" :error="edit.fieldErrors.description">
           <el-input v-model="edit.description" type="textarea" :rows="3" maxlength="500" show-word-limit />
         </el-form-item>
         <el-alert v-if="edit.error" type="error" :title="edit.error" :closable="false" show-icon />
       </el-form>
       <template #footer>
         <div class="mt__dlg-foot">
-          <TmButton variant="ghost" @click="edit.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="edit.saving" @click="saveEdit">保存</TmButton>
+          <TmButton variant="ghost" @click="edit.open = false">{{ tr('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="edit.saving" @click="saveEdit">{{ tr('common.save') }}</TmButton>
         </div>
       </template>
     </el-dialog>
@@ -409,7 +425,7 @@ async function saveEdit() {
   letter-spacing: -0.01em;
 }
 
-:lang(zh) .mt__name {
+.mt__name.has-cjk {
   letter-spacing: normal;
 }
 

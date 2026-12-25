@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SlotTicket from './SlotTicket.vue'
 import TmIcon from './TmIcon.vue'
 import { formatDecimal, formatDuration } from '@/utils/format'
@@ -12,8 +13,9 @@ const props = defineProps({
   highlighted: { type: Boolean, default: false },
 })
 
+const { t } = useI18n()
 const cat = computed(() => (props.beatmap.category || 'NM').toLowerCase())
-const title = computed(() => props.beatmap.title || '未命名谱面')
+const title = computed(() => props.beatmap.title || t('common.untitledBeatmap'))
 const artist = computed(() => props.beatmap.artist || '—')
 const link = computed(() => OSU_BEATMAP_URL(props.beatmap.beatmapId))
 const stats = computed(() => [
@@ -54,8 +56,8 @@ const stats = computed(() => [
       :href="link"
       target="_blank"
       rel="noopener noreferrer"
-      :aria-label="`在 osu! 打开 ${title}`"
-      title="在 osu! 打开"
+      :aria-label="t('common.openBeatmapInOsu', { title })"
+      :title="t('common.openInOsu')"
     >
       <TmIcon name="external" :size="16" />
     </a>

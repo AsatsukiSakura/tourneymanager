@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { mappools as mappoolsApi, stages as stagesApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
@@ -7,7 +8,7 @@ import { useAsync } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { confirmAction, toastError, useConsole } from '@/components/console/consoleContext'
 import { formatDateTime } from '@/utils/format'
-import { STAGE_TYPES, STAGE_TYPE_LABELS } from '@/utils/labels'
+import { STAGE_TYPES, stageTypeLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -17,6 +18,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 
+const { t } = useI18n()
 const c = useConsole()
 const isMobile = useIsMobile()
 const tid = computed(() => c.id.value)
@@ -84,11 +86,11 @@ async function saveStage() {
   dialog.fieldErrors = {}
   const name = form.name.trim()
   if (!name) {
-    dialog.fieldErrors = { name: '请填写赛段名称' }
+    dialog.fieldErrors = { name: t('console.stages.nameRequired') }
     return
   }
   if (name.length > 64) {
-    dialog.fieldErrors = { name: '赛段名称不超过 64 个字符' }
+    dialog.fieldErrors = { name: t('console.stages.nameMax') }
     return
   }
   const sortOrder = Number.isInteger(form.sortOrder) && form.sortOrder >= 0 ? form.sortOrder : 0
@@ -96,17 +98,17 @@ async function saveStage() {
   try {
     if (dialog.mode === 'create') {
       await stagesApi.create(tid.value, { name, type: form.type, sortOrder })
-      ElMessage.success('赛段已创建，并自动生成未发布的空图池')
+      ElMessage.success(t('console.stages.createdToast'))
     } else {
       await stagesApi.update(dialog.stage.id, { name, sortOrder })
-      ElMessage.success('赛段已更新')
+      ElMessage.success(t('console.stages.updatedToast'))
     }
     dialog.open = false
     load()
   } catch (error) {
     const err = toApiError(error)
     dialog.fieldErrors = err.fieldErrors || {}
-    dialog.error = errorMessage(err, '保存失败')
+    dialog.error = errorMessage(err, t('console.stages.saveFailed'))
   } finally {
     dialog.saving = false
   }
@@ -117,17 +119,17 @@ const busy = ref('')
 
 async function removeStage(stage) {
   const ok = await confirmAction(
-    `删除赛段「${stage.name}」将一并删除其图池与槽位。若已被对阵或资格赛场次引用，后端会拒绝删除。`,
-    '删除赛段',
-    { confirmText: '删除', type: 'warning' },
+    t('console.stages.deleteConfirm', { name: stage.name }),
+    t('console.stages.deleteStage'),
+    { confirmText: t('common.delete'), type: 'warning' },
   )
   if (!ok) return
   busy.value = `del-${stage.id}`
   try {
     await stagesApi.remove(stage.id)
-    ElMessage.success('赛段已删除')
+    ElMessage.success(t('console.stages.deletedToast'))
   } catch (error) {
-    toastError(error, '删除失败')
+    toastError(error, t('console.stages.deleteFailed'))
   } finally {
     busy.value = ''
     load()
@@ -148,7 +150,7 @@ async function move(stage, dir) {
     await stagesApi.update(stage.id, { sortOrder: Math.max(0, b) })
     await stagesApi.update(other.id, { sortOrder: Math.max(0, a) })
   } catch (error) {
-    toastError(error, '调整顺序失败')
+    toastError(error, t('console.stages.moveFailed'))
   } finally {
     busy.value = ''
     load()
@@ -161,19 +163,19 @@ async function togglePublish(stage) {
   const publishing = !pool.published
   const ok = await confirmAction(
     publishing
-      ? `发布后「${stage.name}」图池将对所有人公开（公开页面、选手与 OBS 叠加层）。`
-      : `撤回发布后，公开页面与 OBS 将不再显示「${stage.name}」图池。`,
-    publishing ? '发布图池' : '撤回发布',
-    { confirmText: publishing ? '发布' : '撤回', type: publishing ? 'info' : 'warning' },
+      ? t('console.stages.publishConfirm', { name: stage.name })
+      : t('console.stages.unpublishConfirm', { name: stage.name }),
+    publishing ? t('console.stages.publishTitle') : t('console.stages.unpublish'),
+    { confirmText: publishing ? t('console.stages.publish') : t('team.panel.withdraw'), type: publishing ? 'info' : 'warning' },
   )
   if (!ok) return
   busy.value = `pub-${stage.id}`
   try {
     if (publishing) await mappoolsApi.publish(pool.id)
     else await mappoolsApi.unpublish(pool.id)
-    ElMessage.success(publishing ? '图池已发布' : '已撤回发布')
+    ElMessage.success(publishing ? t('console.stages.publishedToast') : t('console.stages.unpublishedToast'))
   } catch (error) {
-    toastError(error, publishing ? '发布失败' : '撤回失败')
+    toastError(error, publishing ? t('console.stages.publishFailed') : t('console.stages.unpublishFailed'))
   } finally {
     busy.value = ''
     load()
@@ -187,21 +189,21 @@ function editorTo(stage) {
 
 <template>
   <div class="sv">
-    <SectionHeading index="04" eyebrow="赛段与图池 STAGES" title="赛段与图池" description="每个赛段自动附带一个图池。编辑槽位后发布，公开页面与 OBS 才会显示。">
+    <SectionHeading index="04" :eyebrow="t('console.stages.eyebrow')" :title="t('console.stages.title')" :description="t('console.stages.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="req.loading.value" @click="load">刷新</TmButton>
-        <TmButton v-if="canEdit" size="sm" variant="primary" icon-left="plus" @click="openCreate">添加赛段</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="req.loading.value" @click="load">{{ t('common.refresh') }}</TmButton>
+        <TmButton v-if="canEdit" size="sm" variant="primary" icon-left="plus" @click="openCreate">{{ t('console.stages.addStage') }}</TmButton>
       </template>
     </SectionHeading>
 
-    <ConsoleNotice v-if="!c.can('mappool')" tone="lock" title="只读模式">
-      赛段与图池管理需要主办、管理员或图池负责人（MAPPOOLER）角色。
+    <ConsoleNotice v-if="!c.can('mappool')" tone="lock" :title="t('common.readonlyMode')">
+      {{ t('console.stages.readonlyDesc') }}
     </ConsoleNotice>
 
     <LoadingSkeleton v-if="req.loading.value && !req.loaded.value" variant="table" :count="4" />
-    <ErrorState v-else-if="req.error.value && !req.loaded.value" title="无法加载赛段" :error="req.error.value" @retry="load" />
-    <EmptyState v-else-if="!stageList.length" icon="music" title="还没有赛段" description="先创建资格赛赛段；淘汰赛赛段也会在生成对阵时自动创建。">
-      <TmButton v-if="canEdit" variant="primary" icon-left="plus" @click="openCreate">添加赛段</TmButton>
+    <ErrorState v-else-if="req.error.value && !req.loaded.value" :title="t('console.stages.loadError')" :error="req.error.value" @retry="load" />
+    <EmptyState v-else-if="!stageList.length" icon="music" :title="t('console.stages.emptyTitle')" :description="t('console.stages.emptyDesc')">
+      <TmButton v-if="canEdit" variant="primary" icon-left="plus" @click="openCreate">{{ t('console.stages.addStage') }}</TmButton>
     </EmptyState>
 
     <ol v-else class="sv__list" :class="{ 'is-busy': req.loading.value }">
@@ -209,10 +211,10 @@ function editorTo(stage) {
         <div class="sv__order">
           <span class="tm-num sv__idx">{{ String(i + 1).padStart(2, '0') }}</span>
           <div v-if="canEdit && stageList.length > 1" class="sv__move">
-            <button type="button" :disabled="i === 0 || !!busy" aria-label="上移" @click="move(s, -1)">
+            <button type="button" :disabled="i === 0 || !!busy" :aria-label="t('common.moveUp')" @click="move(s, -1)">
               <TmIcon name="chevronDown" :size="14" style="transform: rotate(180deg)" />
             </button>
-            <button type="button" :disabled="i === stageList.length - 1 || !!busy" aria-label="下移" @click="move(s, 1)">
+            <button type="button" :disabled="i === stageList.length - 1 || !!busy" :aria-label="t('common.moveDown')" @click="move(s, 1)">
               <TmIcon name="chevronDown" :size="14" />
             </button>
           </div>
@@ -222,27 +224,27 @@ function editorTo(stage) {
           <div class="sv__title-row">
             <span class="sv__type tm-num">{{ s.type }}</span>
             <h3 class="sv__name break-anywhere">{{ s.name }}</h3>
-            <span class="tm-xs tm-muted">{{ STAGE_TYPE_LABELS[s.type] || s.type }}</span>
+            <span class="tm-xs tm-muted">{{ stageTypeLabel(s.type, t) }}</span>
           </div>
 
           <div v-if="s.mappool" class="sv__pool">
-            <StatusStamp :kind="s.mappool.published ? 'success' : 'muted'" :label="s.mappool.published ? '已发布' : '未发布'" size="sm" />
-            <span class="sv__pool-name break-anywhere">{{ s.mappool.name || '未命名图池' }}</span>
-            <span class="tm-num tm-xs">{{ s.mappool.slotCount ?? 0 }} 个槽位</span>
-            <span v-if="s.mappool.published && s.mappool.publishedAt" class="tm-xs tm-muted tm-num">发布于 {{ formatDateTime(s.mappool.publishedAt) }}</span>
-            <span v-else-if="s.mappool.updatedAt" class="tm-xs tm-muted tm-num">更新于 {{ formatDateTime(s.mappool.updatedAt) }}</span>
+            <StatusStamp :kind="s.mappool.published ? 'success' : 'muted'" :label="s.mappool.published ? t('tournament.mappools.published') : t('mappool.unpublished')" size="sm" />
+            <span class="sv__pool-name break-anywhere">{{ s.mappool.name || t('console.stages.unnamedPool') }}</span>
+            <span class="tm-num tm-xs">{{ t('console.stages.slotsCount', { count: s.mappool.slotCount ?? 0 }) }}</span>
+            <span v-if="s.mappool.published && s.mappool.publishedAt" class="tm-xs tm-muted tm-num">{{ t('common.publishedAt', { time: formatDateTime(s.mappool.publishedAt) }) }}</span>
+            <span v-else-if="s.mappool.updatedAt" class="tm-xs tm-muted tm-num">{{ t('common.updatedAt', { time: formatDateTime(s.mappool.updatedAt) }) }}</span>
           </div>
-          <p v-else class="tm-xs tm-muted">该赛段暂无图池。</p>
+          <p v-else class="tm-xs tm-muted">{{ t('console.stages.noPool') }}</p>
         </div>
 
         <div class="sv__actions">
           <TmButton v-if="editorTo(s) && c.can('mappool')" size="sm" variant="secondary" icon-left="pencil" :to="editorTo(s)">
-            {{ s.mappool && s.mappool.slotCount ? '编辑图池' : '添加槽位' }}
+            {{ s.mappool && s.mappool.slotCount ? t('console.stages.editPool') : t('console.stages.addSlot') }}
           </TmButton>
           <el-tooltip
             v-if="s.mappool && canEdit"
             :disabled="s.mappool.published || (s.mappool.slotCount ?? 0) > 0"
-            content="空图池无法发布，请先添加槽位"
+            :content="t('console.stages.emptyPoolTip')"
             placement="top"
           >
             <span>
@@ -254,17 +256,17 @@ function editorTo(stage) {
                 :loading="busy === `pub-${s.id}`"
                 @click="togglePublish(s)"
               >
-                {{ s.mappool.published ? '撤回发布' : '发布' }}
+                {{ s.mappool.published ? t('console.stages.unpublish') : t('console.stages.publish') }}
               </TmButton>
             </span>
           </el-tooltip>
           <el-dropdown v-if="canEdit" trigger="click" :teleported="true">
-            <TmButton size="sm" variant="ghost" aria-label="更多操作" icon-left="menu" />
+            <TmButton size="sm" variant="ghost" :aria-label="t('common.moreActions')" icon-left="menu" />
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item @click="openEdit(s)">重命名 / 排序</el-dropdown-item>
+                <el-dropdown-item @click="openEdit(s)">{{ t('console.stages.renameOrOrder') }}</el-dropdown-item>
                 <el-dropdown-item divided @click="removeStage(s)">
-                  <span class="sv__danger">删除赛段</span>
+                  <span class="sv__danger">{{ t('console.stages.deleteStage') }}</span>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -273,41 +275,41 @@ function editorTo(stage) {
       </li>
     </ol>
 
-    <ConsoleNotice v-if="stageList.length" tone="info" title="提示">
-      生成对阵时会按轮数自动创建淘汰赛赛段与空图池；双败的败者组复用胜者组对应赛段的图池。资格赛图池中 TB 以外的槽位计入种子计算。
+    <ConsoleNotice v-if="stageList.length" tone="info" :title="t('console.stages.hintTitle')">
+      {{ t('console.stages.hintDesc') }}
     </ConsoleNotice>
 
     <el-dialog
       v-model="dialog.open"
-      :title="dialog.mode === 'create' ? '添加赛段' : '编辑赛段'"
+      :title="dialog.mode === 'create' ? t('console.stages.addStage') : t('console.stages.editStage')"
       :width="isMobile ? '94%' : '460px'"
       append-to-body
     >
       <el-form label-position="top" @submit.prevent="saveStage">
-        <el-form-item label="赛段类型" required>
+        <el-form-item :label="t('console.stages.typeLabel')" required>
           <el-select v-model="form.type" :disabled="dialog.mode === 'edit'" style="width: 100%" :teleported="true">
             <el-option
               v-for="tp in STAGE_TYPES"
               :key="tp"
               :value="tp"
-              :label="`${tp} · ${STAGE_TYPE_LABELS[tp]}`"
+              :label="`${tp} · ${stageTypeLabel(tp, t)}`"
               :disabled="dialog.mode === 'create' && usedTypes.has(tp)"
             />
           </el-select>
-          <p v-if="dialog.mode === 'edit'" class="tm-xs tm-muted sv__hint">赛段类型创建后不可修改。</p>
+          <p v-if="dialog.mode === 'edit'" class="tm-xs tm-muted sv__hint">{{ t('console.stages.typeImmutable') }}</p>
         </el-form-item>
-        <el-form-item label="名称" required :error="dialog.fieldErrors.name">
+        <el-form-item :label="t('console.stages.nameLabel')" required :error="dialog.fieldErrors.name">
           <el-input v-model="form.name" maxlength="64" show-word-limit @input="markNameTouched" />
         </el-form-item>
-        <el-form-item label="排序（越小越靠前）" :error="dialog.fieldErrors.sortOrder">
+        <el-form-item :label="t('console.stages.sortLabel')" :error="dialog.fieldErrors.sortOrder">
           <el-input-number v-model="form.sortOrder" :min="0" :max="999" :step="1" step-strictly controls-position="right" style="width: 100%" />
         </el-form-item>
         <el-alert v-if="dialog.error" type="error" :title="dialog.error" :closable="false" show-icon />
       </el-form>
       <template #footer>
         <div class="sv__footer">
-          <TmButton variant="ghost" @click="dialog.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="dialog.saving" @click="saveStage">{{ dialog.mode === 'create' ? '创建赛段' : '保存' }}</TmButton>
+          <TmButton variant="ghost" @click="dialog.open = false">{{ t('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="dialog.saving" @click="saveStage">{{ dialog.mode === 'create' ? t('console.stages.createStageBtn') : t('common.save') }}</TmButton>
         </div>
       </template>
     </el-dialog>

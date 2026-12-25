@@ -1,11 +1,12 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { bracket as bracketApi, toApiError } from '@/api'
 import { useTournamentContext } from '@/composables/tournamentContext'
 import { usePolling } from '@/composables/usePolling'
 import { useAuthStore } from '@/stores/auth'
-import { BRACKET_TYPE_LABELS } from '@/utils/labels'
+import { bracketTypeLabel } from '@/utils/labels'
 import { formatSeed } from '@/utils/format'
 import SectionHeading from '@/components/SectionHeading.vue'
 import BracketCanvas from '@/components/BracketCanvas.vue'
@@ -15,6 +16,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmIcon from '@/components/TmIcon.vue'
 
+const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const auth = useAuthStore()
 const router = useRouter()
@@ -79,26 +81,26 @@ function openMatch(m) {
 
 <template>
   <div class="br">
-    <SectionHeading index="01" eyebrow="对阵 BRACKET" title="淘汰赛对阵">
+    <SectionHeading index="01" :eyebrow="tr('tournament.bracket.eyebrow')" :title="tr('tournament.bracket.title')">
       <template #description>
-        <span v-if="data">{{ BRACKET_TYPE_LABELS[data.bracketType] || '' }} · 点击任意比赛查看详情。</span>
-        <span v-else>对阵在种子确定后生成。</span>
+        <span v-if="data">{{ tr('tournament.bracket.descWithType', { type: bracketTypeLabel(data.bracketType, tr) }) }}</span>
+        <span v-else>{{ tr('tournament.bracket.descDefault') }}</span>
       </template>
     </SectionHeading>
 
     <EmptyState
       v-if="!eligible"
       icon="bracket"
-      title="对阵尚未生成"
-      description="资格赛结束、种子确定后，工作人员会生成淘汰赛对阵。"
+      :title="tr('tournament.bracket.notGeneratedTitle')"
+      :description="tr('tournament.bracket.notGeneratedDesc')"
     />
     <LoadingSkeleton v-else-if="loading && !loaded" variant="block" :height="360" />
-    <ErrorState v-else-if="error" title="无法加载对阵" :error="error" @retry="load" />
+    <ErrorState v-else-if="error" :title="tr('tournament.bracket.loadError')" :error="error" @retry="load" />
     <EmptyState
       v-else-if="notGenerated || !rounds.length"
       icon="bracket"
-      title="对阵尚未生成"
-      description="种子发布后对阵会出现在这里。"
+      :title="tr('tournament.bracket.notGeneratedTitle')"
+      :description="tr('tournament.bracket.notGeneratedAfterSeed')"
     />
 
     <template v-else>
@@ -106,25 +108,25 @@ function openMatch(m) {
         <div v-if="champion" class="br__champ ticket-lg">
           <TmIcon name="trophy" :size="26" />
           <div>
-            <p class="tm-eyebrow">冠军 CHAMPION</p>
+            <p class="tm-eyebrow">{{ tr('tournament.bracket.championEyebrow') }}</p>
             <p class="br__champname">{{ champion.displayName }}</p>
           </div>
           <span v-if="champion.seed" class="tm-num br__champseed">{{ formatSeed(champion.seed) }}</span>
         </div>
         <div class="br__progress panel">
           <div class="br__progresstop">
-            <span class="tm-eyebrow">进度</span>
+            <span class="tm-eyebrow">{{ tr('tournament.bracket.progress') }}</span>
             <span class="tm-num br__progressv">{{ progress.done }}/{{ progress.total }}</span>
             <StatusStamp v-if="liveCount" kind="live" :label="`${liveCount} LIVE`" pulse size="sm" />
           </div>
-          <div class="br__track" role="progressbar" :aria-valuenow="progress.pct" aria-valuemin="0" aria-valuemax="100" :aria-label="`已完成 ${progress.pct}%`">
+          <div class="br__track" role="progressbar" :aria-valuenow="progress.pct" aria-valuemin="0" aria-valuemax="100" :aria-label="tr('common.completedPct', { pct: progress.pct })">
             <span :style="{ width: `${progress.pct}%` }" />
           </div>
         </div>
         <div class="br__legend" aria-hidden="true">
-          <span><i class="lg lg--done" /> 已晋级路径</span>
-          <span v-if="mine"><i class="lg lg--mine" /> 我的路径</span>
-          <span><i class="lg lg--live" /> 进行中</span>
+          <span><i class="lg lg--done" /> {{ tr('tournament.bracket.legendDone') }}</span>
+          <span v-if="mine"><i class="lg lg--mine" /> {{ tr('tournament.bracket.legendMine') }}</span>
+          <span><i class="lg lg--live" /> {{ tr('tournament.bracket.legendLive') }}</span>
         </div>
       </div>
 

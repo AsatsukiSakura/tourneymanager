@@ -1,0 +1,105 @@
+import { createI18n } from 'vue-i18n'
+import zhCN from './locales/zh-CN.json'
+import zhTW from './locales/zh-TW.json'
+import en from './locales/en.json'
+import ja from './locales/ja.json'
+
+export const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja']
+export const DEFAULT_LOCALE = 'zh-CN'
+export const LOCALE_STORAGE_KEY = 'tm-locale'
+
+export const LOCALE_OPTIONS = [
+  { code: 'zh-CN', label: '简体中文', short: '简' },
+  { code: 'zh-TW', label: '繁體中文', short: '繁' },
+  { code: 'en', label: 'English', short: 'EN' },
+  { code: 'ja', label: '日本語', short: 'JA' },
+]
+
+/**
+ * Normalize a BCP 47 tag or colloquial code (e.g. 'jp', 'zh_HK', 'zh-Hant-TW')
+ * into one of SUPPORTED_LOCALES, or null if unrecognized.
+ */
+export function normalizeLocale(raw) {
+  if (!raw || typeof raw !== 'string') return null
+  const tag = raw.trim().toLowerCase().replace(/_/g, '-')
+  if (!tag) return null
+  if (tag === 'zh-tw' || tag === 'zh-hk' || tag === 'zh-mo' || tag === 'zh-hant' || tag.startsWith('zh-hant-')) {
+    return 'zh-TW'
+  }
+  if (tag === 'zh' || tag.startsWith('zh-')) {
+    return 'zh-CN'
+  }
+  if (tag === 'ja' || tag === 'jp' || tag.startsWith('ja-')) {
+    return 'ja'
+  }
+  if (tag === 'en' || tag.startsWith('en-')) {
+    return 'en'
+  }
+  return null
+}
+
+function readStoredLocale() {
+  try {
+    const value = localStorage.getItem(LOCALE_STORAGE_KEY)
+    return value && SUPPORTED_LOCALES.includes(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+function detectNavigatorLocale() {
+  if (typeof navigator === 'undefined') return null
+  const list = Array.isArray(navigator.languages) && navigator.languages.length
+    ? navigator.languages
+    : navigator.language
+      ? [navigator.language]
+      : []
+  if (!list.length) return null
+  for (const lang of list) {
+    const matched = normalizeLocale(lang)
+    if (matched) return matched
+  }
+  return 'en'
+}
+
+export function resolveInitialLocale() {
+  return readStoredLocale() || detectNavigatorLocale() || DEFAULT_LOCALE
+}
+
+export const i18n = createI18n({
+  legacy: false,
+  globalInjection: true,
+  locale: resolveInitialLocale(),
+  fallbackLocale: DEFAULT_LOCALE,
+  messages: {
+    'zh-CN': zhCN,
+    'zh-TW': zhTW,
+    en,
+    ja,
+  },
+  missingWarn: import.meta.env.DEV,
+  fallbackWarn: import.meta.env.DEV,
+})
+
+/** Non-component translation helper. */
+export function t(key, ...args) {
+  return i18n.global.t(key, ...args)
+}
+
+/** Non-component translation existence helper. */
+export function te(key, locale) {
+  return i18n.global.te(key, locale)
+}
+
+export function getI18nLocale() {
+  return i18n.global.locale.value
+}
+
+export function setI18nLocale(next) {
+  const resolved = normalizeLocale(next) || DEFAULT_LOCALE
+  i18n.global.locale.value = resolved
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = resolved
+  }
+  return resolved
+}

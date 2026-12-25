@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { registrations as registrationsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
@@ -13,6 +14,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import TmIcon from '@/components/TmIcon.vue'
 
+const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const auth = useAuthStore()
 const t = computed(() => ctx?.detail.value || null)
@@ -67,52 +69,52 @@ function isMine(e) {
 
 <template>
   <div class="ros">
-    <SectionHeading index="01" eyebrow="名单 ROSTER" :title="isTeam ? '参赛战队' : '参赛选手'">
+    <SectionHeading index="01" :eyebrow="tr('tournament.roster.eyebrow')" :title="isTeam ? tr('tournament.roster.titleTeam') : tr('tournament.roster.titleSolo')">
       <template #description>
-        <span v-if="roster.loaded.value">共 <strong class="tm-num">{{ entrants.length }}</strong> {{ isTeam ? '支队伍' : '名选手' }}通过审核。</span>
-        <span v-else>仅展示审核通过的参赛者。</span>
+        <span v-if="roster.loaded.value">{{ tr('tournament.roster.descCount', { count: entrants.length, unit: isTeam ? tr('common.teamsCount') : tr('common.playersCount') }) }}</span>
+        <span v-else>{{ tr('tournament.roster.descDefault') }}</span>
       </template>
       <template #actions>
-        <el-input v-model="query" clearable :placeholder="isTeam ? '搜索队伍或队员' : '搜索选手'" class="ros__search" aria-label="搜索名单">
+        <el-input v-model="query" clearable :placeholder="isTeam ? tr('tournament.roster.searchTeam') : tr('tournament.roster.searchSolo')" class="ros__search" :aria-label="tr('tournament.roster.searchAria')">
           <template #prefix><TmIcon name="search" :size="15" /></template>
         </el-input>
-        <el-select v-model="sortBy" class="ros__sort" aria-label="排序">
-          <el-option label="按种子" value="seed" />
-          <el-option label="按排名" value="rank" />
-          <el-option label="按名称" value="name" />
+        <el-select v-model="sortBy" class="ros__sort" :aria-label="tr('common.sort')">
+          <el-option :label="tr('tournament.roster.sortSeed')" value="seed" />
+          <el-option :label="tr('tournament.roster.sortRank')" value="rank" />
+          <el-option :label="tr('tournament.roster.sortName')" value="name" />
         </el-select>
       </template>
     </SectionHeading>
 
     <LoadingSkeleton v-if="roster.loading.value && !roster.loaded.value" variant="table" :count="6" />
-    <ErrorState v-else-if="roster.error.value" title="无法加载名单" :error="roster.error.value" @retry="load" />
+    <ErrorState v-else-if="roster.error.value" :title="tr('tournament.roster.loadError')" :error="roster.error.value" @retry="load" />
     <EmptyState
       v-else-if="!entrants.length"
       icon="users"
-      title="名单尚未公布"
-      description="审核通过的参赛者会出现在这里。"
+      :title="tr('tournament.roster.emptyTitle')"
+      :description="tr('tournament.roster.emptyDesc')"
     />
-    <EmptyState v-else-if="!rows.length" icon="search" title="没有匹配的参赛者" compact />
+    <EmptyState v-else-if="!rows.length" icon="search" :title="tr('tournament.roster.noMatch')" compact />
 
     <div v-else class="ros__table panel">
       <table class="tm-table">
         <thead>
           <tr>
-            <th class="align-right" scope="col">种子</th>
-            <th scope="col">{{ isTeam ? '战队' : '选手' }}</th>
-            <th v-if="isTeam" scope="col" class="align-right">队员</th>
-            <th v-else scope="col" class="align-right">排名</th>
+            <th class="align-right" scope="col">{{ tr('tournament.roster.colSeed') }}</th>
+            <th scope="col">{{ isTeam ? tr('common.team') : tr('common.player') }}</th>
+            <th v-if="isTeam" scope="col" class="align-right">{{ tr('tournament.roster.colMembers') }}</th>
+            <th v-else scope="col" class="align-right">{{ tr('common.rank') }}</th>
             <th v-if="!isTeam" scope="col" class="align-right">BWS</th>
-            <th v-if="isTeam" scope="col"><span class="sr-only">展开</span></th>
+            <th v-if="isTeam" scope="col"><span class="sr-only">{{ tr('common.expand') }}</span></th>
           </tr>
         </thead>
         <tbody>
           <template v-for="e in rows" :key="e.entrantId">
             <tr :class="{ 'is-highlighted': isMine(e) }">
-              <td class="align-right ros__seed tm-num" data-label="种子">
+              <td class="align-right ros__seed tm-num" :data-label="tr('tournament.roster.colSeed')">
                 <span :class="{ 'is-top': e.seed != null && e.seed <= 4 }">{{ formatSeed(e.seed) || '—' }}</span>
               </td>
-              <td data-label="名称">
+              <td :data-label="tr('tournament.roster.colName')">
                 <div class="ros__who">
                   <UserAvatar :name="e.team?.tag || e.displayName" :size="30" />
                   <div class="ros__names">
@@ -121,19 +123,19 @@ function isMine(e) {
                       <template v-else>{{ e.displayName || '—' }}</template>
                     </span>
                     <span v-if="e.team?.tag" class="ros__tag tm-num">[{{ e.team.tag }}]</span>
-                    <span v-if="isMine(e)" class="ros__you">你</span>
+                    <span v-if="isMine(e)" class="ros__you">{{ tr('common.you') }}</span>
                   </div>
                 </div>
               </td>
-              <td v-if="isTeam" class="align-right tm-num" data-label="队员">{{ e.team?.members?.length ?? '—' }}</td>
-              <td v-else class="align-right tm-num" data-label="排名">{{ e.rank != null ? `#${formatNumber(e.rank)}` : '—' }}</td>
+              <td v-if="isTeam" class="align-right tm-num" :data-label="tr('tournament.roster.colMembers')">{{ e.team?.members?.length ?? '—' }}</td>
+              <td v-else class="align-right tm-num" :data-label="tr('common.rank')">{{ e.rank != null ? `#${formatNumber(e.rank)}` : '—' }}</td>
               <td v-if="!isTeam" class="align-right tm-num" data-label="BWS">{{ formatDecimal(e.bwsScore) }}</td>
               <td v-if="isTeam" class="align-right">
                 <button
                   type="button"
                   class="ros__expand"
                   :aria-expanded="expanded.has(e.entrantId)"
-                  :aria-label="`${expanded.has(e.entrantId) ? '收起' : '展开'} ${e.displayName} 的队员`"
+                  :aria-label="expanded.has(e.entrantId) ? tr('common.collapseMembers', { name: e.displayName }) : tr('common.expandMembers', { name: e.displayName })"
                   @click="toggle(e.entrantId)"
                 >
                   <TmIcon name="chevronDown" :size="16" :class="{ 'is-open': expanded.has(e.entrantId) }" />
@@ -146,7 +148,7 @@ function isMine(e) {
                 <ul class="ros__members">
                   <li v-for="m in e.team?.members || []" :key="m.osuUserId" class="ros__member">
                     <span class="ros__mname">{{ m.username || `#${m.osuUserId}` }}</span>
-                    <span v-if="m.role === 'CAPTAIN'" class="ros__cap">队长</span>
+                    <span v-if="m.role === 'CAPTAIN'" class="ros__cap">{{ tr('common.captain') }}</span>
                     <span class="tm-num tm-muted">{{ m.rank != null ? `#${formatNumber(m.rank)}` : '—' }}</span>
                     <span class="tm-num tm-muted">BWS {{ formatDecimal(m.bwsScore) }}</span>
                   </li>
@@ -157,7 +159,7 @@ function isMine(e) {
         </tbody>
       </table>
     </div>
-    <p v-if="entrants.length && !hasSeeds" class="ros__hint tm-sm tm-muted">种子将在资格赛结束、生成种子后显示。</p>
+    <p v-if="entrants.length && !hasSeeds" class="ros__hint tm-sm tm-muted">{{ tr('tournament.roster.seedHint') }}</p>
   </div>
 </template>
 

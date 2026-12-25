@@ -1,5 +1,7 @@
+import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { i18n, t } from '@/i18n'
 
 const HomeView = () => import('@/views/HomeView.vue')
 
@@ -9,72 +11,72 @@ const tournamentChildren = [
     path: 'overview',
     name: 'tournament-overview',
     component: () => import('@/views/TournamentOverviewView.vue'),
-    meta: { title: '总览', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentOverview', tournamentTab: true },
   },
   {
     path: 'registration',
     name: 'tournament-registration',
     component: () => import('@/views/TournamentRegistrationView.vue'),
-    meta: { title: '报名', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentRegistration', tournamentTab: true },
   },
   {
     path: 'teams',
     name: 'tournament-teams',
     component: () => import('@/views/TournamentTeamsView.vue'),
-    meta: { title: '战队', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentTeams', tournamentTab: true },
   },
   {
     path: 'roster',
     name: 'tournament-roster',
     component: () => import('@/views/TournamentRosterView.vue'),
-    meta: { title: '名单', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentRoster', tournamentTab: true },
   },
   {
     path: 'mappools',
     name: 'tournament-mappools',
     component: () => import('@/views/TournamentMappoolsView.vue'),
-    meta: { title: '图池', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentMappools', tournamentTab: true },
   },
   {
     path: 'standings',
     name: 'tournament-standings',
     component: () => import('@/views/TournamentStandingsView.vue'),
-    meta: { title: '资格赛榜单', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentStandings', tournamentTab: true },
   },
   {
     path: 'bracket',
     name: 'tournament-bracket',
     component: () => import('@/views/TournamentBracketView.vue'),
-    meta: { title: '对阵', tournamentTab: true },
+    meta: { titleKey: 'meta.tournamentBracket', tournamentTab: true },
   },
 ]
 
 const consoleChildren = [
   { path: '', name: 'console', redirect: (to) => ({ name: 'console-overview', params: to.params }) },
-  { path: 'overview', name: 'console-overview', component: () => import('@/views/console/StaffOverviewView.vue'), meta: { title: '管理台 · 总览' } },
-  { path: 'registrations', name: 'console-registrations', component: () => import('@/views/console/StaffRegistrationsView.vue'), meta: { title: '管理台 · 报名审核' } },
-  { path: 'teams', name: 'console-teams', component: () => import('@/views/console/StaffTeamsView.vue'), meta: { title: '管理台 · 战队审核' } },
-  { path: 'stages', name: 'console-stages', component: () => import('@/views/console/StaffStagesView.vue'), meta: { title: '管理台 · 赛段与图池' } },
-  { path: 'qualifiers', name: 'console-qualifiers', component: () => import('@/views/console/StaffQualifiersView.vue'), meta: { title: '管理台 · 资格赛' } },
-  { path: 'bracket', name: 'console-bracket', component: () => import('@/views/console/StaffBracketView.vue'), meta: { title: '管理台 · 对阵' } },
-  { path: 'roles', name: 'console-roles', component: () => import('@/views/console/StaffRolesView.vue'), meta: { title: '管理台 · 工作人员' } },
-  { path: 'obs', name: 'console-obs', component: () => import('@/views/console/StaffObsView.vue'), meta: { title: '管理台 · 直播叠加' } },
+  { path: 'overview', name: 'console-overview', component: () => import('@/views/console/StaffOverviewView.vue'), meta: { titleKey: 'meta.consoleOverview' } },
+  { path: 'registrations', name: 'console-registrations', component: () => import('@/views/console/StaffRegistrationsView.vue'), meta: { titleKey: 'meta.consoleRegistrations' } },
+  { path: 'teams', name: 'console-teams', component: () => import('@/views/console/StaffTeamsView.vue'), meta: { titleKey: 'meta.consoleTeams' } },
+  { path: 'stages', name: 'console-stages', component: () => import('@/views/console/StaffStagesView.vue'), meta: { titleKey: 'meta.consoleStages' } },
+  { path: 'qualifiers', name: 'console-qualifiers', component: () => import('@/views/console/StaffQualifiersView.vue'), meta: { titleKey: 'meta.consoleQualifiers' } },
+  { path: 'bracket', name: 'console-bracket', component: () => import('@/views/console/StaffBracketView.vue'), meta: { titleKey: 'meta.consoleBracket' } },
+  { path: 'roles', name: 'console-roles', component: () => import('@/views/console/StaffRolesView.vue'), meta: { titleKey: 'meta.consoleRoles' } },
+  { path: 'obs', name: 'console-obs', component: () => import('@/views/console/StaffObsView.vue'), meta: { titleKey: 'meta.consoleObs' } },
 ]
 
 const routes = [
-  { path: '/', name: 'home', component: HomeView, meta: { title: '赛事大厅' } },
-  { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { title: '登录' } },
+  { path: '/', name: 'home', component: HomeView, meta: { titleKey: 'meta.home' } },
+  { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { titleKey: 'meta.login' } },
   {
     path: '/auth/callback',
     name: 'auth-callback',
     component: () => import('@/views/AuthCallbackView.vue'),
-    meta: { title: '正在登录' },
+    meta: { titleKey: 'meta.authCallback' },
   },
   {
     path: '/me',
     name: 'me',
     component: () => import('@/views/PlayerHubView.vue'),
-    meta: { title: '我的', requiresAuth: true },
+    meta: { titleKey: 'meta.me', requiresAuth: true },
   },
   {
     path: '/tournaments/:id(\\d+)',
@@ -85,7 +87,7 @@ const routes = [
     path: '/tournaments/:id(\\d+)/matches/:matchId(\\d+)',
     name: 'match-detail',
     component: () => import('@/views/MatchDetailView.vue'),
-    meta: { title: '比赛详情' },
+    meta: { titleKey: 'meta.matchDetail' },
   },
   {
     path: '/console/tournaments/:id(\\d+)',
@@ -97,31 +99,31 @@ const routes = [
     path: '/console/tournaments/:id(\\d+)/mappools/:mappoolId(\\d+)',
     name: 'console-mappool-editor',
     component: () => import('@/views/console/MappoolEditorView.vue'),
-    meta: { title: '图池编辑器', requiresAuth: true, console: true },
+    meta: { titleKey: 'meta.consoleMappoolEditor', requiresAuth: true, console: true },
   },
   {
     path: '/console/tournaments/:id(\\d+)/qualifiers/:sessionId(\\d+)',
     name: 'console-qualifier-session',
     component: () => import('@/views/console/QualifierSessionView.vue'),
-    meta: { title: '资格赛成绩录入', requiresAuth: true, console: true },
+    meta: { titleKey: 'meta.consoleQualifierSession', requiresAuth: true, console: true },
   },
   {
     path: '/console/tournaments/:id(\\d+)/matches/:matchId(\\d+)',
     name: 'console-referee',
     component: () => import('@/views/console/RefereeView.vue'),
-    meta: { title: '裁判台', requiresAuth: true, console: true },
+    meta: { titleKey: 'meta.consoleReferee', requiresAuth: true, console: true },
   },
   {
     path: '/obs/:tournamentId(\\d+)',
     name: 'obs',
     component: () => import('@/views/ObsView.vue'),
-    meta: { title: 'OBS Overlay', layout: 'bare', public: true },
+    meta: { titleKey: 'meta.obs', layout: 'bare', public: true },
   },
   {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
-    meta: { title: '页面不存在' },
+    meta: { titleKey: 'meta.notFound' },
   },
 ]
 
@@ -157,10 +159,19 @@ router.beforeEach(async (to) => {
   return true
 })
 
-router.afterEach((to) => {
-  const titled = [...to.matched].reverse().find((r) => typeof r.meta?.title === 'string')
-  const title = titled ? titled.meta.title : ''
+export function updateDocumentTitle(to = router.currentRoute.value) {
+  if (typeof document === 'undefined' || !to) return
+  const titled = [...to.matched].reverse().find((r) => typeof r.meta?.titleKey === 'string')
+  const title = titled ? t(titled.meta.titleKey) : ''
   document.title = title ? `${title} · Tourney Manager` : 'Tourney Manager'
+}
+
+router.afterEach((to) => {
+  updateDocumentTitle(to)
+})
+
+watch(i18n.global.locale, () => {
+  updateDocumentTitle(router.currentRoute.value)
 })
 
 // Lazy chunk failed to load (e.g. after a redeploy) — fall back to a full reload once.

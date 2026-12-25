@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { teams as teamsApi } from '@/api'
@@ -9,7 +10,7 @@ import { useIsMobile } from '@/composables/useMediaQuery'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, toastError } from '@/components/console/consoleContext'
 import { formatDateTime, formatNumber } from '@/utils/format'
-import { TOURNAMENT_STATUS_LABELS } from '@/utils/labels'
+import { JOIN_REQUEST_STATUS_KIND, joinRequestStatusLabel, tournamentStatusLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -21,6 +22,7 @@ import MyTeamPanel from '@/components/console/team-hub/MyTeamPanel.vue'
 import TeamCreateForm from '@/components/console/team-hub/TeamCreateForm.vue'
 import TeamDetailDrawer from '@/components/console/team-hub/TeamDetailDrawer.vue'
 
+const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const auth = useAuthStore()
 const route = useRoute()
@@ -134,7 +136,7 @@ watch(
 function lookup() {
   const id = Number(lookupId.value)
   if (!Number.isInteger(id) || id <= 0) {
-    ElMessage.warning('请输入正确的队伍 ID')
+    ElMessage.warning(tr('team.hub.lookupInvalid'))
     return
   }
   openTeam(id)
@@ -144,17 +146,17 @@ function lookup() {
 const busy = ref('')
 
 async function acceptInvite(inv) {
-  const ok = await confirmAction(`接受「${inv.teamName}」的邀请并加入？同一赛事只能加入一支队伍。`, '接受邀请', {
-    confirmText: '加入队伍',
+  const ok = await confirmAction(tr('team.hub.acceptConfirm', { name: inv.teamName }), tr('team.hub.acceptTitle'), {
+    confirmText: tr('team.hub.acceptOk'),
     type: 'info',
   })
   if (!ok) return
   busy.value = `acc-${inv.memberId}`
   try {
     await teamsApi.acceptInvitation(inv.teamId, inv.memberId)
-    ElMessage.success(`已加入「${inv.teamName}」`)
+    ElMessage.success(tr('team.hub.acceptedToast', { name: inv.teamName }))
   } catch (error) {
-    toastError(error, '接受邀请失败')
+    toastError(error, tr('team.hub.acceptFailed'))
   } finally {
     busy.value = ''
     onChanged()
@@ -165,9 +167,9 @@ async function declineInvite(inv) {
   busy.value = `dec-${inv.memberId}`
   try {
     await teamsApi.declineInvitation(inv.teamId, inv.memberId)
-    ElMessage.success('已拒绝邀请')
+    ElMessage.success(tr('team.hub.declinedToast'))
   } catch (error) {
-    toastError(error, '操作失败')
+    toastError(error, tr('common.operationFailed'))
   } finally {
     busy.value = ''
     loadMine()
@@ -179,25 +181,23 @@ function onCreated() {
 }
 
 async function cancelRequest(r) {
-  const ok = await confirmAction(`撤回对「${r.teamName}」的入队申请？之后仍可重新申请。`, '撤回申请', {
-    confirmText: '撤回申请',
+  const ok = await confirmAction(tr('team.hub.withdrawReqConfirm', { name: r.teamName }), tr('team.hub.withdrawReqTitle'), {
+    confirmText: tr('team.hub.withdrawReqOk'),
     type: 'warning',
   })
   if (!ok) return
   busy.value = `req-${r.requestId}`
   try {
     await teamsApi.cancelJoinRequest(r.teamId, r.requestId)
-    ElMessage.success('已撤回入队申请')
+    ElMessage.success(tr('team.hub.withdrawReqToast'))
   } catch (error) {
-    toastError(error, '撤回失败')
+    toastError(error, tr('team.hub.withdrawReqFailed'))
   } finally {
     busy.value = ''
     loadMine()
   }
 }
 
-const REQUEST_LABELS = { PENDING: '等待处理', APPROVED: '已同意', REJECTED: '已拒绝', CANCELLED: '已取消' }
-const REQUEST_KIND = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger', CANCELLED: 'muted' }
 const minSize = computed(() => t.value?.teamMinSize ?? 2)
 const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
 </script>
@@ -206,14 +206,14 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
   <div v-if="t" class="th">
     <!-- SOLO / unsupported formats -->
     <template v-if="isSolo">
-      <SectionHeading index="01" eyebrow="战队 TEAMS" title="战队" />
-      <EmptyState icon="user" title="本赛事为个人赛" description="个人赛无需组队，直接提交个人报名即可。">
-        <TmButton variant="primary" :to="{ name: 'tournament-registration', params: { id: tid } }" icon-right="arrowRight">前往报名</TmButton>
+      <SectionHeading index="01" :eyebrow="tr('team.hub.eyebrow')" :title="tr('team.hub.title')" />
+      <EmptyState icon="user" :title="tr('team.hub.soloTitle')" :description="tr('team.hub.soloDesc')">
+        <TmButton variant="primary" :to="{ name: 'tournament-registration', params: { id: tid } }" icon-right="arrowRight">{{ tr('team.hub.goToReg') }}</TmButton>
       </EmptyState>
     </template>
     <template v-else-if="isDraftFormat">
-      <SectionHeading index="01" eyebrow="战队 TEAMS" title="战队" />
-      <EmptyState icon="users" title="选秀赛暂未开放组队" description="选秀制战队赛的队伍由主办分配，敬请期待。" />
+      <SectionHeading index="01" :eyebrow="tr('team.hub.eyebrow')" :title="tr('team.hub.title')" />
+      <EmptyState icon="users" :title="tr('team.hub.draftTitle')" :description="tr('team.hub.draftDesc')" />
     </template>
 
     <template v-else>
@@ -221,12 +221,12 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
         <div class="th__main">
           <SectionHeading
             index="01"
-            eyebrow="我的队伍 MY TEAM"
-            title="组队报名"
-            :description="`队长建队并邀请队员，凑齐 ${minSize}–${maxSize} 名正式成员后提交审核。`"
+            :eyebrow="tr('team.hub.myTeamEyebrow')"
+            :title="tr('team.hub.myTeamTitle')"
+            :description="tr('team.hub.myTeamDesc', { min: minSize, max: maxSize })"
           >
             <template #actions>
-              <TmButton v-if="auth.isAuthenticated" size="sm" icon-left="refresh" :loading="mine.loading.value" @click="loadMine">刷新</TmButton>
+              <TmButton v-if="auth.isAuthenticated" size="sm" icon-left="refresh" :loading="mine.loading.value" @click="loadMine">{{ tr('common.refresh') }}</TmButton>
             </template>
           </SectionHeading>
 
@@ -235,29 +235,29 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
           <div v-else-if="!auth.isAuthenticated" class="th__gate panel panel--pad">
             <TmIcon name="lock" :size="22" />
             <div>
-              <p class="th__gate-title">登录后组队</p>
-              <p class="tm-sm tm-muted">使用 osu! 账号登录后即可建队、接受邀请或申请加入队伍。</p>
+              <p class="th__gate-title">{{ tr('team.hub.gateTitle') }}</p>
+              <p class="tm-sm tm-muted">{{ tr('team.hub.gateDesc') }}</p>
             </div>
-            <TmButton variant="primary" :to="loginTo" icon-left="login">登录</TmButton>
+            <TmButton variant="primary" :to="loginTo" icon-left="login">{{ tr('nav.login') }}</TmButton>
           </div>
 
           <template v-else>
             <LoadingSkeleton v-if="mine.loading.value && !mine.loaded.value" variant="block" :height="200" />
-            <ErrorState v-else-if="mine.error.value && !mine.loaded.value" title="无法读取你的队伍" :error="mine.error.value" @retry="loadMine" />
+            <ErrorState v-else-if="mine.error.value && !mine.loaded.value" :title="tr('team.hub.loadMineError')" :error="mine.error.value" @retry="loadMine" />
             <template v-else-if="mine.loaded.value">
               <MyTeamPanel v-if="myTeam" :team="myTeam" :tournament="t" @changed="onChanged" />
               <TeamCreateForm v-else-if="regOpen" :tournament="t" @created="onCreated" />
               <EmptyState
                 v-else
                 icon="clock"
-                :title="t.status === 'DRAFT' ? '赛事尚在筹备' : '组队阶段已结束'"
+                :title="t.status === 'DRAFT' ? tr('team.hub.draftPhaseTitle') : tr('team.hub.endedPhaseTitle')"
                 :description="
                   t.status === 'DRAFT'
-                    ? '报名开放后即可建队。'
-                    : `赛事当前为「${TOURNAMENT_STATUS_LABELS[t.status] || t.status}」，已不能新建队伍或加入队伍。`
+                    ? tr('team.hub.draftPhaseDesc')
+                    : tr('team.hub.endedPhaseDesc', { status: tournamentStatusLabel(t.status, tr) })
                 "
               >
-                <TmButton variant="secondary" :to="{ name: 'tournament-roster', params: { id: tid } }">查看参赛名单</TmButton>
+                <TmButton variant="secondary" :to="{ name: 'tournament-roster', params: { id: tid } }">{{ tr('team.hub.viewRoster') }}</TmButton>
               </EmptyState>
             </template>
           </template>
@@ -265,14 +265,14 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
 
         <aside class="th__side">
           <section v-if="auth.isAuthenticated" class="panel panel--pad th__inbox">
-            <p class="tm-eyebrow">我的邀请 INVITATIONS <span v-if="invitations.length" class="th__count tm-num">{{ invitations.length }}</span></p>
+            <p class="tm-eyebrow">{{ tr('team.hub.invitationsEyebrow') }} <span v-if="invitations.length" class="th__count tm-num">{{ invitations.length }}</span></p>
             <ul v-if="invitations.length" class="th__invites">
               <li v-for="inv in invitations" :key="inv.memberId" class="th__invite">
                 <div>
                   <p class="th__inv-team break-anywhere">
                     <span v-if="inv.teamTag" class="th__tag tm-num">{{ inv.teamTag }}</span>{{ inv.teamName }}
                   </p>
-                  <p class="tm-xs tm-muted">{{ inv.inviterName ? `${inv.inviterName} 邀请你` : '你收到邀请' }} · <span class="tm-num">{{ formatDateTime(inv.invitedAt) }}</span></p>
+                  <p class="tm-xs tm-muted">{{ inv.inviterName ? tr('team.hub.invitedBy', { name: inv.inviterName }) : tr('team.hub.invitedGeneric') }} · <span class="tm-num">{{ formatDateTime(inv.invitedAt) }}</span></p>
                 </div>
                 <div class="th__inv-actions">
                   <TmButton
@@ -282,23 +282,23 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
                     :loading="busy === `acc-${inv.memberId}`"
                     @click="acceptInvite(inv)"
                   >
-                    接受
+                    {{ tr('team.hub.accept') }}
                   </TmButton>
-                  <TmButton size="sm" variant="ghost" :disabled="!!busy" :loading="busy === `dec-${inv.memberId}`" @click="declineInvite(inv)">拒绝</TmButton>
-                  <TmButton size="sm" variant="link" @click="openTeam(inv.teamId)">查看</TmButton>
+                  <TmButton size="sm" variant="ghost" :disabled="!!busy" :loading="busy === `dec-${inv.memberId}`" @click="declineInvite(inv)">{{ tr('team.hub.reject') }}</TmButton>
+                  <TmButton size="sm" variant="link" @click="openTeam(inv.teamId)">{{ tr('common.view') }}</TmButton>
                 </div>
               </li>
             </ul>
-            <p v-else class="tm-sm tm-muted">暂无邀请。队长可通过你的 osu! 用户 ID <span v-if="auth.user" class="tm-num">#{{ auth.user.osuUserId }}</span> 邀请你。</p>
-            <p v-if="invitations.length && myTeam" class="tm-xs th__warn">你已在队伍中，需先离队才能接受其他邀请。</p>
+            <p v-else class="tm-sm tm-muted">{{ tr('team.hub.noInvitesPrefix') }}<span v-if="auth.user" class="tm-num">#{{ auth.user.osuUserId }}</span>{{ tr('team.hub.noInvitesSuffix') }}</p>
+            <p v-if="invitations.length && myTeam" class="tm-xs th__warn">{{ tr('team.hub.alreadyInTeamWarn') }}</p>
           </section>
 
           <section v-if="auth.isAuthenticated && myRequests.length" class="panel panel--pad">
-            <p class="tm-eyebrow">我的入队申请 REQUESTS</p>
+            <p class="tm-eyebrow">{{ tr('team.hub.myRequestsEyebrow') }}</p>
             <ul class="th__reqs">
               <li v-for="r in myRequests" :key="r.requestId">
                 <button type="button" class="th__req-team break-anywhere" @click="openTeam(r.teamId)">{{ r.teamName }}</button>
-                <StatusStamp :kind="REQUEST_KIND[r.status] || 'neutral'" :label="REQUEST_LABELS[r.status] || r.status" size="sm" />
+                <StatusStamp :kind="JOIN_REQUEST_STATUS_KIND[r.status] || 'neutral'" :label="joinRequestStatusLabel(r.status, tr)" size="sm" />
                 <span class="tm-xs tm-muted tm-num">{{ formatDateTime(r.createdAt) }}</span>
                 <TmButton
                   v-if="r.status === 'PENDING'"
@@ -307,17 +307,17 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
                   :loading="busy === `req-${r.requestId}`"
                   :disabled="!!busy"
                   @click="cancelRequest(r)"
-                >撤回</TmButton>
+                >{{ tr('team.hub.withdraw') }}</TmButton>
               </li>
             </ul>
           </section>
 
           <section class="panel panel--pad">
-            <p class="tm-eyebrow">流程 HOW IT WORKS</p>
+            <p class="tm-eyebrow">{{ tr('tournament.registration.howEyebrow') }}</p>
             <ol class="th__steps">
-              <li><span class="tm-num">01</span><div><strong>建队或入队</strong><p>队长创建草稿队伍并公开招募；队员接受邀请，或在「招募中」列表申请加入。</p></div></li>
-              <li><span class="tm-num">02</span><div><strong>凑齐人数</strong><p>正式成员需在 {{ minSize }}–{{ maxSize }} 人之间。</p></div></li>
-              <li><span class="tm-num">03</span><div><strong>提交审核</strong><p>主办审核通过后队伍进入名单，成员锁定。</p></div></li>
+              <li><span class="tm-num">01</span><div><strong>{{ tr('team.hub.step1Title') }}</strong><p>{{ tr('team.hub.step1Desc') }}</p></div></li>
+              <li><span class="tm-num">02</span><div><strong>{{ tr('team.hub.step2Title') }}</strong><p>{{ tr('team.hub.step2Desc', { min: minSize, max: maxSize }) }}</p></div></li>
+              <li><span class="tm-num">03</span><div><strong>{{ tr('team.hub.step3Title') }}</strong><p>{{ tr('team.hub.step3Desc') }}</p></div></li>
             </ol>
           </section>
         </aside>
@@ -327,51 +327,51 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
       <section class="th__browser">
         <SectionHeading
           index="02"
-          eyebrow="队伍 TEAMS"
-          :title="recruitingView ? '招募中的队伍' : '已通过的队伍'"
+          :eyebrow="tr('team.hub.browserEyebrow')"
+          :title="recruitingView ? tr('team.hub.browserRecruitingTitle') : tr('team.hub.browserApprovedTitle')"
           :description="recruitingView
-            ? '尚未提交审核的草稿队伍会公开招募，可直接申请加入；提交审核后将不再显示。'
-            : '审核通过的队伍会进入参赛名单，成员已锁定。'"
+            ? tr('team.hub.browserRecruitingDesc')
+            : tr('team.hub.browserApprovedDesc')"
         >
           <template #actions>
-            <TmButton size="sm" icon-left="refresh" :loading="browse.loading.value" @click="loadBrowse">刷新</TmButton>
+            <TmButton size="sm" icon-left="refresh" :loading="browse.loading.value" @click="loadBrowse">{{ tr('common.refresh') }}</TmButton>
           </template>
         </SectionHeading>
 
-        <div class="th__seg" role="tablist" aria-label="队伍列表">
+        <div class="th__seg" role="tablist" :aria-label="tr('team.hub.browserTabsAria')">
           <button
             type="button"
             role="tab"
             :aria-selected="recruitingView"
             :class="{ 'is-active': recruitingView }"
             @click="setBrowseView('recruiting')"
-          >招募中</button>
+          >{{ tr('team.hub.tabRecruiting') }}</button>
           <button
             type="button"
             role="tab"
             :aria-selected="!recruitingView"
             :class="{ 'is-active': !recruitingView }"
             @click="setBrowseView('approved')"
-          >已通过</button>
+          >{{ tr('team.hub.tabApproved') }}</button>
         </div>
 
         <div class="th__tools">
-          <el-input v-model="search" clearable placeholder="在本页筛选队名 / 简称 / 队长" class="th__search">
+          <el-input v-model="search" clearable :placeholder="tr('team.hub.searchPlaceholder')" class="th__search">
             <template #prefix><TmIcon name="search" :size="15" /></template>
           </el-input>
           <form class="th__lookup" @submit.prevent="lookup">
-            <el-input-number v-model="lookupId" :min="1" :step="1" step-strictly :controls="false" placeholder="队伍 ID" class="th__lookup-input" />
-            <TmButton type="submit" size="md" variant="secondary" icon-right="arrowRight">查看队伍</TmButton>
+            <el-input-number v-model="lookupId" :min="1" :step="1" step-strictly :controls="false" :placeholder="tr('team.hub.teamIdPlaceholder')" class="th__lookup-input" />
+            <TmButton type="submit" size="md" variant="secondary" icon-right="arrowRight">{{ tr('team.hub.viewTeam') }}</TmButton>
           </form>
         </div>
 
         <LoadingSkeleton v-if="browse.loading.value && !browse.loaded.value" variant="cards" :count="isMobile ? 2 : 3" />
-        <ErrorState v-else-if="browse.error.value" title="无法加载队伍列表" :error="browse.error.value" @retry="loadBrowse" />
+        <ErrorState v-else-if="browse.error.value" :title="tr('team.hub.loadBrowseError')" :error="browse.error.value" @retry="loadBrowse" />
         <EmptyState
           v-else-if="!filteredTeams.length"
           icon="users"
-          :title="search ? '本页没有匹配的队伍' : (recruitingView ? '暂时没有招募中的队伍' : '还没有通过审核的队伍')"
-          :description="search ? '换个关键词试试。' : (recruitingView ? '创建一支队伍，成为第一个招募的队长。' : '队伍审核通过后会出现在这里。')"
+          :title="search ? tr('team.hub.emptySearchTitle') : (recruitingView ? tr('team.hub.emptyRecruitingTitle') : tr('team.hub.emptyApprovedTitle'))"
+          :description="search ? tr('team.hub.emptySearchDesc') : (recruitingView ? tr('team.hub.emptyRecruitingDesc') : tr('team.hub.emptyApprovedDesc'))"
         />
         <ul v-else class="th__grid" :class="{ 'is-busy': browse.loading.value }">
           <li v-for="tm in filteredTeams" :key="tm.id">
@@ -379,11 +379,11 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
               <span class="th__card-top">
                 <span class="th__card-tag tm-num">{{ tm.tag || '—' }}</span>
                 <span class="th__card-size tm-num" :class="{ 'is-full': recruitingView && (tm.memberCount ?? 0) >= maxSize }">
-                  {{ recruitingView && (tm.memberCount ?? 0) >= maxSize ? '已满' : `${tm.memberCount ?? 0}/${maxSize}` }}
+                  {{ recruitingView && (tm.memberCount ?? 0) >= maxSize ? tr('team.hub.full') : `${tm.memberCount ?? 0}/${maxSize}` }}
                 </span>
               </span>
               <span class="th__card-name break-anywhere">{{ tm.name }}</span>
-              <span class="tm-xs tm-muted">队长 {{ tm.captainName || '—' }}</span>
+              <span class="tm-xs tm-muted">{{ tr('team.hub.captainName', { name: tm.captainName || '—' }) }}</span>
               <span v-if="tm.description" class="th__card-desc">{{ tm.description }}</span>
               <span class="th__card-foot">
                 <StatusStamp type="team" :status="tm.status" size="sm" />
@@ -395,7 +395,9 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
         <div v-if="total > PAGE_SIZE" class="th__pager">
           <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="total" layout="prev, pager, next" background :pager-count="isMobile ? 5 : 7" />
         </div>
-        <p v-if="total" class="tm-xs tm-muted th__total">共 <span class="tm-num">{{ formatNumber(total) }}</span> 支{{ recruitingView ? '招募中' : '已通过' }}队伍</p>
+        <p v-if="total" class="tm-xs tm-muted th__total">
+          {{ recruitingView ? tr('team.hub.totalRecruiting', { count: formatNumber(total) }) : tr('team.hub.totalApproved', { count: formatNumber(total) }) }}
+        </p>
       </section>
     </template>
 

@@ -1,14 +1,16 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { obs as obsApi, toApiError } from '@/api'
-import { formatClock, formatSeed } from '@/utils/format'
-import { BRACKET_SECTION_LABELS, sortSlots } from '@/utils/labels'
+import { useLocaleStore } from '@/stores/locale'
+import { formatClock, formatSeed, hasCjk } from '@/utils/format'
+import { bracketSectionLabel, sortSlots } from '@/utils/labels'
 import SlotTicket from '@/components/SlotTicket.vue'
 
 /**
  * Standalone broadcast overlay (always "Control room" dark). No app chrome.
- * URL: /obs/:tournamentId?match=<matchId>&bg=1&debug=1&motion=0
+ * URL: /obs/:tournamentId?match=<matchId>&bg=1&debug=1&motion=0&lang=ja
  * Polls GET /api/obs/tournaments/:id every 5s; keeps the last good snapshot on failure and
  * never renders errors (only a small chip with ?debug=1).
  */
@@ -16,7 +18,18 @@ const POLL_MS = 5000
 const STAGE_W = 1920
 const STAGE_H = 1080
 
+const { t: tr, locale } = useI18n()
+const localeStore = useLocaleStore()
 const route = useRoute()
+
+watch(
+  () => route.query.lang,
+  (lang) => {
+    if (typeof lang === 'string' && lang.trim()) localeStore.setOverride(lang)
+    else localeStore.clearOverride()
+  },
+  { immediate: true },
+)
 const tournamentId = computed(() => String(route.params.tournamentId))
 const pinnedMatch = computed(() => {
   const v = route.query.match ?? route.query.matchId
@@ -78,6 +91,7 @@ onBeforeUnmount(() => {
   if (controller) controller.abort()
   window.removeEventListener('resize', fit)
   document.documentElement.classList.remove('obs-mode')
+  localeStore.clearOverride()
 })
 
 const t = computed(() => snapshot.value?.tournament || null)
@@ -104,7 +118,7 @@ const a = computed(() => side(1))
 const b = computed(() => side(2))
 
 function nameSize(name) {
-  const units = Array.from(name || '').reduce((n, ch) => n + (/[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 2 : 1), 0)
+  const units = Array.from(name || '').reduce((n, ch) => n + (hasCjk(ch) ? 2 : 1), 0)
   if (units <= 12) return 32
   if (units <= 16) return 26
   return 22
@@ -114,7 +128,7 @@ const roundText = computed(() => {
   const match = m.value
   if (!match) return ''
   const parts = []
-  if (match.section && match.section !== 'WINNERS') parts.push(BRACKET_SECTION_LABELS[match.section] || match.section)
+  if (match.section && match.section !== 'WINNERS') parts.push(bracketSectionLabel(match.section, tr))
   parts.push(match.roundName || match.stageName || '')
   return parts.filter(Boolean).join(' · ')
 })
@@ -153,7 +167,7 @@ const poolSlots = computed(() => sortSlots(pool.value?.slots || []))
 
 const statusLabel = computed(() => {
   const s = m.value?.status
-  return s === 'LIVE' ? 'LIVE' : s === 'COMPLETED' ? 'FINAL' : s === 'FORFEIT' ? 'FORFEIT' : s === 'SCHEDULED' ? 'UP NEXT' : ''
+  return s === 'LIVE' ? tr('obs.statusLive') : s === 'COMPLETED' ? tr('obs.statusFinal') : s === 'FORFEIT' ? tr('obs.statusForfeit') : s === 'SCHEDULED' ? tr('obs.statusUpNext') : ''
 })
 const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2) + 1 : null))
 </script>
@@ -175,7 +189,7 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
             <circle cx="24" cy="16" r="2.75" fill="#6E86FF" />
           </svg>
           <div class="lockup__text">
-            <span class="lockup__name">{{ t.name }}</span>
+            <span class="lockup__name" :class="{ 'has-cjk': hasCjk(t.name) }">{{ t.name }}</span>
             <span class="lockup__meta mono">{{ roundText || 'TOURNEY MANAGER' }}</span>
           </div>
         </div>
@@ -183,7 +197,7 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
         <template v-if="m">
           <!-- B/P sequence -->
           <div v-if="banPicks.length" class="plate bp">
-            <span class="bp__title mono">PICK / BAN</span>
+            <span class="bp__title mono">{{ tr('obs.pickBan') }}</span>
             <ol class="bp__list">
               <li v-for="bp in banPicks" :key="bp.id" class="bp__chip" :class="[`is-${(bp.phase || '').toLowerCase()}`, bp.entrantId === a?.id ? 'side-a' : 'side-b']">
                 <span class="bp__phase mono">{{ bp.phase === 'BAN' ? 'BAN' : 'PICK' }} {{ bp.entrantId === a?.id ? 'A' : 'B' }}</span>
@@ -207,8 +221,8 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
             <div class="bug__side bug__side--a" :class="{ 'is-empty': a.empty }">
               <span class="bug__bar" />
               <div class="bug__who">
-                <span class="bug__name" :style="{ fontSize: `${nameSize(a.name)}px` }">{{ a.name }}</span>
-                <span class="bug__meta mono">SIDE A<template v-if="a.seed"> · {{ a.seed }}</template></span>
+                <span class="bug__name" :class="{ 'has-cjk': hasCjk(a.name) }" :style="{ fontSize: `${nameSize(a.name)}px` }">{{ a.name }}</span>
+                <span class="bug__meta mono">{{ tr('obs.sideA') }}<template v-if="a.seed"> · {{ a.seed }}</template></span>
               </div>
             </div>
             <div class="bug__center">
@@ -218,7 +232,7 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
                 <span class="bug__digit" :class="{ 'is-lead': b.score > a.score }">{{ b.score }}</span>
               </div>
               <div class="bug__info mono">
-                BO{{ m.bestOf ?? '—' }}<template v-if="m.status === 'LIVE' && gameNo"> · GAME {{ gameNo }}</template><template v-else-if="firstTo && m.status === 'SCHEDULED'"> · FT{{ firstTo }}</template>
+                BO{{ m.bestOf ?? '—' }}<template v-if="m.status === 'LIVE' && gameNo"> · {{ tr('obs.gameNo', { n: gameNo }) }}</template><template v-else-if="firstTo && m.status === 'SCHEDULED'"> · FT{{ firstTo }}</template>
               </div>
               <span v-if="statusLabel" class="bug__pill mono" :class="{ 'is-live': m.status === 'LIVE' }">
                 <span v-if="m.status === 'LIVE'" class="bug__dot" />{{ statusLabel }}
@@ -226,27 +240,27 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
             </div>
             <div class="bug__side bug__side--b" :class="{ 'is-empty': b.empty }">
               <div class="bug__who">
-                <span class="bug__name" :style="{ fontSize: `${nameSize(b.name)}px` }">{{ b.name }}</span>
-                <span class="bug__meta mono"><template v-if="b.seed">{{ b.seed }} · </template>SIDE B</span>
+                <span class="bug__name" :class="{ 'has-cjk': hasCjk(b.name) }" :style="{ fontSize: `${nameSize(b.name)}px` }">{{ b.name }}</span>
+                <span class="bug__meta mono"><template v-if="b.seed">{{ b.seed }} · </template>{{ tr('obs.sideB') }}</span>
               </div>
               <span class="bug__bar" />
             </div>
           </div>
 
           <div v-if="m.status === 'SCHEDULED' && m.scheduledAt" class="plate sched mono">
-            STARTS {{ formatClock(m.scheduledAt) }} UTC+8
+            {{ tr('obs.startsAt', { time: formatClock(m.scheduledAt) }) }}
           </div>
         </template>
 
         <!-- No match: standby plate -->
         <div v-else class="plate standby">
-          <span class="standby__big">BE RIGHT BACK</span>
-          <span class="mono standby__sub">暂无进行中的比赛 · NO MATCH SCHEDULED</span>
+          <span class="standby__big">{{ tr('obs.brb') }}</span>
+          <span class="mono standby__sub">{{ tr('obs.standbySub') }}</span>
         </div>
 
         <!-- Mappool rail -->
         <div v-if="pool && poolSlots.length" class="plate rail">
-          <div class="rail__head mono">MAPPOOL<template v-if="pool.stageName"> · {{ pool.stageName }}</template></div>
+          <div class="rail__head mono">{{ tr('obs.mappool') }}<template v-if="snapshot?.stageName"> · {{ snapshot.stageName }}</template></div>
           <ol class="rail__list">
             <li
               v-for="s in poolSlots"
@@ -263,7 +277,7 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
               <span class="rail__title">{{ s.title || '—' }}</span>
               <span class="rail__state mono">
                 <template v-if="slotStates.get(s.id)">{{ slotStates.get(s.id).phase }} {{ slotStates.get(s.id).side }}</template>
-                <template v-else-if="playedSlots.has(s.id)">WIN {{ playedSlots.get(s.id) === 1 ? 'A' : playedSlots.get(s.id) === 2 ? 'B' : '—' }}</template>
+                <template v-else-if="playedSlots.has(s.id)">{{ tr('obs.win', { side: playedSlots.get(s.id) === 1 ? 'A' : playedSlots.get(s.id) === 2 ? 'B' : '—' }) }}</template>
               </span>
             </li>
           </ol>
@@ -274,7 +288,7 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
         <div class="debug__safe" />
         <span>OBS · T{{ tournamentId }}<template v-if="pinnedMatch"> · M{{ pinnedMatch }}</template></span>
         <span>{{ lastError ? `ERR ${lastError.status || lastError.code}` : ready ? 'OK' : 'WAITING' }}</span>
-        <span v-if="lastOk">{{ lastOk.toLocaleTimeString('zh-CN', { hour12: false }) }}</span>
+        <span v-if="lastOk">{{ lastOk.toLocaleTimeString(locale, { hour12: false }) }}</span>
       </div>
     </div>
   </div>
@@ -387,7 +401,7 @@ html.obs-mode body {
   text-overflow: ellipsis;
 }
 
-:lang(zh) .lockup__name {
+.lockup__name.has-cjk {
   letter-spacing: normal;
 }
 
@@ -454,7 +468,7 @@ html.obs-mode body {
   text-overflow: ellipsis;
 }
 
-:lang(zh) .bug__name {
+.bug__name.has-cjk {
   letter-spacing: normal;
 }
 
@@ -752,10 +766,6 @@ html.obs-mode body {
   font-stretch: 120%;
   letter-spacing: -0.02em;
   line-height: 1;
-}
-
-:lang(zh) .standby__big {
-  letter-spacing: normal;
 }
 
 .standby__sub {

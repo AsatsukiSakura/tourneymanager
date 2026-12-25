@@ -1,10 +1,11 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { qualifiers as qualifiersApi, tournaments as tournamentsApi, toApiError } from '@/api'
 import { useMediaQuery } from '@/composables/useMediaQuery'
-import { OSU_MATCH_URL, QUALIFIER_SESSION_STATUS_LABELS, sortSlots } from '@/utils/labels'
+import { OSU_MATCH_URL, qualifierSessionStatusLabel, sortSlots } from '@/utils/labels'
 import { formatDateTime, formatDecimal, formatScore } from '@/utils/format'
 import SectionHeading from '@/components/SectionHeading.vue'
 import SlotTicket from '@/components/SlotTicket.vue'
@@ -15,6 +16,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
+const { t, locale } = useI18n()
 const route = useRoute()
 const wide = useMediaQuery('(min-width: 900px)')
 
@@ -25,15 +27,15 @@ const standingsTo = computed(() => ({ name: 'tournament-standings', params: { id
 
 const MAX_SCORE = 9999999999
 
-function describeError(e, fallback = '操作失败，请稍后重试') {
+function describeError(e, fallback = t('common.operationFailed')) {
   const err = toApiError(e)
   if (err.code === 'ABORTED') return ''
-  if (err.status === 401) return '登录状态已失效，请重新登录后再试'
-  if (err.status === 403) return '你没有该赛事的资格赛管理权限（需要 HOST / ADMIN / REFEREE）'
-  if (err.status === 404) return '资格赛场次不存在，可能已被删除'
-  if (err.code === 'TOURNAMENT_ARCHIVED') return '赛事已归档，成绩不可再修改'
-  if (err.code === 'OSU_API_NOT_CONFIGURED') return '服务器未配置 osu! API 凭据，mp 导入不可用；请使用手工录入。'
-  if (err.status === 502 || err.status === 503) return `osu! 上游暂不可用：${err.message || '请稍后重试'}。手工录入不受影响。`
+  if (err.status === 401) return t('qualifier.err401')
+  if (err.status === 403) return t('qualifier.err403')
+  if (err.status === 404) return t('qualifier.err404')
+  if (err.code === 'TOURNAMENT_ARCHIVED') return t('qualifier.errArchived')
+  if (err.code === 'OSU_API_NOT_CONFIGURED') return t('qualifier.errNoOsu')
+  if (err.status === 502 || err.status === 503) return t('qualifier.errOsuDown', { msg: err.message || t('qualifier.retryLater') })
   return err.message || fallback
 }
 
@@ -46,9 +48,9 @@ const myPermissions = ref(null)
 
 const errorTitle = computed(() => {
   const s = error.value?.status
-  if (s === 403) return '没有资格赛管理权限'
-  if (s === 404) return '场次不存在'
-  return '场次加载失败'
+  if (s === 403) return t('qualifier.errNoPermTitle')
+  if (s === 404) return t('qualifier.errNotFoundTitle')
+  return t('qualifier.errLoadTitle')
 })
 
 async function load({ silent = false } = {}) {
@@ -56,7 +58,7 @@ async function load({ silent = false } = {}) {
   try {
     const data = await qualifiersApi.detail(sid.value)
     if (data?.session && data.session.tournamentId != null && String(data.session.tournamentId) !== tid.value) {
-      error.value = { status: 404, code: 'NOT_FOUND', message: '该场次不属于当前赛事' }
+      error.value = { status: 404, code: 'NOT_FOUND', message: t('qualifier.errNotInTournament') }
       detail.value = null
       return
     }
@@ -68,7 +70,7 @@ async function load({ silent = false } = {}) {
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !detail.value) error.value = err
-    else ElMessage.error(describeError(err, '刷新场次失败'))
+    else ElMessage.error(describeError(err, t('qualifier.refreshFailed')))
   } finally {
     loading.value = false
   }
@@ -143,7 +145,11 @@ const sourceMix = computed(() => {
 
 /* ----------------------------------------------------- status changes */
 const NEXT = { SCHEDULED: ['LIVE', 'VOID'], LIVE: ['COMPLETED', 'VOID'], COMPLETED: ['VOID'], VOID: [] }
-const TRANSITION_TEXT = { LIVE: '开始场次', COMPLETED: '标记完成', VOID: '作废场次' }
+const TRANSITION_TEXT = {
+  LIVE: 'qualifier.startSession',
+  COMPLETED: 'qualifier.completeSession',
+  VOID: 'qualifier.voidSession',
+}
 const transitions = computed(() => (session.value ? NEXT[session.value.status] || [] : []))
 const statusBusy = ref('')
 
@@ -151,9 +157,14 @@ async function changeStatus(status) {
   if (status === 'VOID') {
     try {
       await ElMessageBox.confirm(
-        '作废后，该场次的全部成绩不再参与种子计算，且无法恢复为其他状态。确定作废吗？',
-        '作废资格赛场次',
-        { confirmButtonText: '作废', cancelButtonText: '取消', type: 'warning', confirmButtonClass: 'el-button--danger' },
+        t('qualifier.voidConfirm'),
+        t('qualifier.voidTitle'),
+        {
+          confirmButtonText: t('console.qualifiers.actionVoid'),
+          cancelButtonText: t('common.cancel'),
+          type: 'warning',
+          confirmButtonClass: 'el-button--danger',
+        },
       )
     } catch {
       return
@@ -162,11 +173,11 @@ async function changeStatus(status) {
   statusBusy.value = status
   try {
     await qualifiersApi.updateSession(sid.value, { status })
-    ElMessage.success(`场次状态已更新为「${QUALIFIER_SESSION_STATUS_LABELS[status] || status}」`)
+    ElMessage.success(t('qualifier.statusUpdated', { status: qualifierSessionStatusLabel(status, t) }))
   } catch (e) {
     const err = toApiError(e)
-    if (err.status === 409) ElMessage.error(`无法变更状态：${err.message || '当前状态不允许此操作'}`)
-    else ElMessage.error(describeError(err, '状态变更失败'))
+    if (err.status === 409) ElMessage.error(t('qualifier.statusBlocked', { msg: err.message || t('errors.status.409') }))
+    else ElMessage.error(describeError(err, t('console.qualifiers.statusFailed')))
   } finally {
     statusBusy.value = ''
     await load({ silent: true })
@@ -187,9 +198,9 @@ async function saveSession() {
   const s = session.value
   const errors = {}
   const name = sessionDialog.name.trim()
-  if (!name) errors.name = '请填写场次名称'
-  else if (name.length > 80) errors.name = '场次名称不能超过 80 个字符'
-  if (sessionDialog.mpLink.length > 255) errors.mpLink = 'mp link 过长'
+  if (!name) errors.name = t('qualifier.sessionNameRequired')
+  else if (name.length > 80) errors.name = t('qualifier.sessionNameMax')
+  if (sessionDialog.mpLink.length > 255) errors.mpLink = t('qualifier.mpLinkTooLong')
   sessionDialog.errors = errors
   if (Object.keys(errors).length) return
   const body = {}
@@ -203,14 +214,14 @@ async function saveSession() {
   sessionDialog.saving = true
   try {
     await qualifiersApi.updateSession(sid.value, body)
-    ElMessage.success('场次信息已更新')
+    ElMessage.success(t('qualifier.sessionSaved'))
     sessionDialog.open = false
     importForm.touched = false
     await load({ silent: true })
   } catch (e) {
     const err = toApiError(e)
     sessionDialog.errors = { ...err.fieldErrors }
-    if (!Object.keys(err.fieldErrors).length) ElMessage.error(describeError(err, '保存场次失败'))
+    if (!Object.keys(err.fieldErrors).length) ElMessage.error(describeError(err, t('qualifier.sessionSaveFailed')))
   } finally {
     sessionDialog.saving = false
   }
@@ -222,18 +233,18 @@ async function runImport() {
   const link = importForm.mpLink.trim()
   importForm.error = ''
   if (!link) {
-    importForm.error = '请输入 mp link 或纯数字房间 ID'
+    importForm.error = t('qualifier.mpRequired')
     return
   }
   importForm.loading = true
   try {
     importForm.summary = await qualifiersApi.importSession(sid.value, link)
-    ElMessage.success(`导入完成：写入 ${importForm.summary?.imported ?? 0} 条成绩`)
+    ElMessage.success(t('qualifier.importToast', { count: importForm.summary?.imported ?? 0 }))
   } catch (e) {
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     importForm.error =
-      err.status === 400 ? err.fieldErrors.mpLink || err.message || 'mp link 格式不正确' : describeError(err, '导入失败')
+      err.status === 400 ? err.fieldErrors.mpLink || err.message || t('qualifier.mpInvalid') : describeError(err, t('qualifier.importFailed'))
   } finally {
     importForm.loading = false
     await load({ silent: true })
@@ -292,11 +303,11 @@ const dirtyRows = computed(() => editor.rows.filter((r) => isDirty(r) && r.score
 const anyDirty = computed(() => editor.rows.some(isDirty))
 
 function validateRow(r) {
-  if (r.score === null || r.score === undefined) return '请填写分数'
-  if (!Number.isInteger(r.score) || r.score < 0 || r.score > MAX_SCORE) return '分数需为 0–9,999,999,999 的整数'
-  if (r.accuracy != null && (r.accuracy < 0 || r.accuracy > 100)) return '准确率需在 0–100 之间'
-  if (r.maxCombo != null && (!Number.isInteger(r.maxCombo) || r.maxCombo < 0 || r.maxCombo > 100000)) return '最大连击需为 0–100000 的整数'
-  if ((r.mods || '').trim().length > 64) return 'mods 不能超过 64 个字符'
+  if (r.score === null || r.score === undefined) return t('qualifier.scoreRequired')
+  if (!Number.isInteger(r.score) || r.score < 0 || r.score > MAX_SCORE) return t('qualifier.scoreInvalid')
+  if (r.accuracy != null && (r.accuracy < 0 || r.accuracy > 100)) return t('qualifier.accInvalid')
+  if (r.maxCombo != null && (!Number.isInteger(r.maxCombo) || r.maxCombo < 0 || r.maxCombo > 100000)) return t('qualifier.comboInvalid')
+  if ((r.mods || '').trim().length > 64) return t('qualifier.modsMax')
   return ''
 }
 
@@ -323,7 +334,7 @@ async function saveRow(r, { reload = true } = {}) {
     return true
   } catch (e) {
     const err = toApiError(e)
-    r.error = Object.values(err.fieldErrors || {})[0] || describeError(err, '保存失败')
+    r.error = Object.values(err.fieldErrors || {})[0] || describeError(err, t('console.qualifiers.saveFailed'))
     return false
   } finally {
     r.saving = false
@@ -340,8 +351,8 @@ async function saveAll() {
   }
   editor.savingAll = false
   await load({ silent: true })
-  if (ok === list.length) ElMessage.success(`已保存 ${ok} 条成绩`)
-  else ElMessage.warning(`已保存 ${ok} / ${list.length} 条，失败项已在对应槽位标出`)
+  if (ok === list.length) ElMessage.success(t('qualifier.savedAll', { count: ok }))
+  else ElMessage.warning(t('qualifier.savedPartial', { ok, total: list.length }))
 }
 
 function resetRow(r) {
@@ -355,9 +366,18 @@ async function deleteRow(r) {
   }
   try {
     await ElMessageBox.confirm(
-      `确定删除 ${editor.entrant.displayName} 在 ${r.slot.label} 的成绩（${formatScore(r.original.score)}）吗？`,
-      '删除成绩',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning', confirmButtonClass: 'el-button--danger' },
+      t('qualifier.deleteScoreConfirm', {
+        name: editor.entrant.displayName,
+        slot: r.slot.label,
+        score: formatScore(r.original.score),
+      }),
+      t('qualifier.deleteScoreTitle'),
+      {
+        confirmButtonText: t('common.delete'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+        confirmButtonClass: 'el-button--danger',
+      },
     )
   } catch {
     return
@@ -368,10 +388,10 @@ async function deleteRow(r) {
     await qualifiersApi.deleteScore(sid.value, editor.entrant.entrantId, r.slot.id)
     const empty = { score: null, accuracy: null, maxCombo: null, mods: '' }
     Object.assign(r, empty, { original: { ...empty }, exists: false, source: null, saved: false })
-    ElMessage.success(`已删除 ${r.slot.label} 成绩`)
+    ElMessage.success(t('qualifier.deletedScoreToast', { slot: r.slot.label }))
     await load({ silent: true })
   } catch (e) {
-    r.error = describeError(e, '删除失败')
+    r.error = describeError(e, t('qualifier.deleteFailed'))
   } finally {
     r.deleting = false
   }
@@ -380,9 +400,9 @@ async function deleteRow(r) {
 async function closeEditor(done) {
   if (anyDirty.value && !editor.savingAll) {
     try {
-      await ElMessageBox.confirm('有尚未保存的成绩修改，关闭后将丢失。', '放弃修改', {
-        confirmButtonText: '放弃修改',
-        cancelButtonText: '继续编辑',
+      await ElMessageBox.confirm(t('qualifier.closeDirtyConfirm'), t('common.discardChanges'), {
+        confirmButtonText: t('common.discardChanges'),
+        cancelButtonText: t('common.keepEditing'),
         type: 'warning',
       })
     } catch {
@@ -396,9 +416,9 @@ async function closeEditor(done) {
 onBeforeRouteLeave(async () => {
   if (!editor.open || !anyDirty.value) return true
   try {
-    await ElMessageBox.confirm('有尚未保存的成绩修改，离开后将丢失。', '放弃修改', {
-      confirmButtonText: '离开',
-      cancelButtonText: '继续编辑',
+    await ElMessageBox.confirm(t('qualifier.leaveDirtyConfirm'), t('common.discardChanges'), {
+      confirmButtonText: t('common.leave'),
+      cancelButtonText: t('common.keepEditing'),
       type: 'warning',
     })
     return true
@@ -436,8 +456,8 @@ watch(
 
 <template>
   <div class="qs container container--wide page-section">
-    <nav class="qs__crumbs" aria-label="面包屑">
-      <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">返回资格赛</TmButton>
+    <nav class="qs__crumbs" :aria-label="t('common.breadcrumb')">
+      <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">{{ t('qualifier.backToQualifiers') }}</TmButton>
       <span class="tm-eyebrow">CONSOLE / QUALIFIER SESSION · #{{ sid }}</span>
     </nav>
 
@@ -446,116 +466,117 @@ watch(
       <LoadingSkeleton variant="table" :count="6" />
     </div>
 
-    <ErrorState v-else-if="error && !detail" :title="errorTitle" :error="describeError(error, '请稍后重试')" @retry="load()">
-      <TmButton size="sm" :to="backTo">返回资格赛</TmButton>
+    <ErrorState v-else-if="error && !detail" :title="errorTitle" :error="describeError(error, t('qualifier.retryLater'))" @retry="load()">
+      <TmButton size="sm" :to="backTo">{{ t('qualifier.backToQualifiers') }}</TmButton>
     </ErrorState>
 
     <template v-else-if="session">
       <!-- Hero -->
       <header class="qs-hero panel ticket-lg">
         <div class="qs-hero__main">
-          <p class="tm-eyebrow">资格赛 QUALIFIERS · {{ session.stageName || '—' }}</p>
+          <p class="tm-eyebrow">{{ t('qualifier.eyebrow', { stage: session.stageName || '—' }) }}</p>
           <h1 class="tm-h1 qs-hero__title break-anywhere">{{ session.name }}</h1>
           <div class="cluster qs-hero__meta">
             <StatusStamp type="session" :status="session.status" size="lg" />
             <span class="tm-sm tm-num">
-              <TmIcon name="clock" :size="14" /> {{ session.playedAt ? `${formatDateTime(session.playedAt)} UTC+8` : '时间待定' }}
+              <TmIcon name="clock" :size="14" /> {{ session.playedAt ? `${formatDateTime(session.playedAt)} ${t('common.timezoneUtc8')}` : t('qualifier.timeTbd') }}
             </span>
             <a v-if="OSU_MATCH_URL(session.mpLink)" class="tm-sm qs-hero__mp" :href="OSU_MATCH_URL(session.mpLink)" target="_blank" rel="noopener noreferrer">
               mp #{{ session.mpMatchId || session.mpLink }} <TmIcon name="external" :size="13" />
             </a>
-            <span v-if="session.createdByUsername" class="tm-xs tm-muted">由 {{ session.createdByUsername }} 创建</span>
+            <span v-if="session.createdByUsername" class="tm-xs tm-muted">{{ t('common.createdBy', { name: session.createdByUsername }) }}</span>
           </div>
         </div>
         <div class="qs-hero__actions">
-          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">刷新</TmButton>
-          <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canEdit || session.status === 'VOID'" @click="openSessionEdit">编辑场次</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">{{ t('common.refresh') }}</TmButton>
+          <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canEdit || session.status === 'VOID'" @click="openSessionEdit">{{ t('qualifier.editSession') }}</TmButton>
           <TmButton
-            v-for="t in transitions"
-            :key="t"
-            :variant="t === 'VOID' ? 'danger' : t === 'LIVE' ? 'signal' : 'primary'"
+            v-for="tr in transitions"
+            :key="tr"
+            :variant="tr === 'VOID' ? 'danger' : tr === 'LIVE' ? 'signal' : 'primary'"
             size="sm"
-            :icon-left="t === 'VOID' ? 'ban' : t === 'LIVE' ? 'broadcast' : 'check'"
-            :loading="statusBusy === t"
-            :disabled="!canEdit || (!!statusBusy && statusBusy !== t)"
-            @click="changeStatus(t)"
-          >{{ TRANSITION_TEXT[t] }}</TmButton>
+            :icon-left="tr === 'VOID' ? 'ban' : tr === 'LIVE' ? 'broadcast' : 'check'"
+            :loading="statusBusy === tr"
+            :disabled="!canEdit || (!!statusBusy && statusBusy !== tr)"
+            @click="changeStatus(tr)"
+          >{{ t(TRANSITION_TEXT[tr]) }}</TmButton>
         </div>
       </header>
 
       <p v-if="!canEdit" class="qs-note" role="note">
-        <TmIcon name="info" :size="16" /> 你在该赛事没有资格赛管理权限，修改操作会被服务器拒绝。
+        <TmIcon name="info" :size="16" /> {{ t('qualifier.noPermNote') }}
       </p>
       <p v-if="session.status === 'VOID'" class="qs-note" role="note">
-        <TmIcon name="ban" :size="16" /> 该场次已作废，其成绩不参与种子计算。
+        <TmIcon name="ban" :size="16" /> {{ t('qualifier.voidedNote') }}
       </p>
 
       <!-- Stats strip -->
       <dl class="qs-stats">
         <div>
-          <dt>参赛者</dt>
+          <dt>{{ t('qualifier.statEntrants') }}</dt>
           <dd class="tm-num">{{ entrants.length }}</dd>
         </div>
         <div>
-          <dt>计分槽位</dt>
+          <dt>{{ t('qualifier.statSlots') }}</dt>
           <dd class="tm-num">{{ slots.length }}</dd>
         </div>
         <div>
-          <dt>已录入</dt>
+          <dt>{{ t('qualifier.statFilled') }}</dt>
           <dd class="tm-num">{{ filledCount }}<span class="tm-muted"> / {{ expected }}</span></dd>
         </div>
         <div class="qs-stats__progress">
-          <dt>完成度</dt>
+          <dt>{{ t('qualifier.statCompletion') }}</dt>
           <dd class="tm-num">{{ completion }}%</dd>
           <span class="qs-bar" aria-hidden="true"><span :style="{ width: `${completion}%` }" /></span>
         </div>
         <div>
-          <dt>来源</dt>
-          <dd class="tm-num qs-stats__src">MP {{ sourceMix.mp }} · 手工 {{ sourceMix.manual }}</dd>
+          <dt>{{ t('qualifier.statSource') }}</dt>
+          <dd class="tm-num qs-stats__src">{{ t('qualifier.sourceMix', { mp: sourceMix.mp, manual: sourceMix.manual }) }}</dd>
         </div>
       </dl>
 
       <!-- 01 Import -->
       <section class="qs-section" aria-labelledby="qs-import-h">
-        <SectionHeading id="qs-import-h" index="01" eyebrow="MP IMPORT" title="导入 osu! 多人房间" :level="2"
-          description="按 beatmap_id 匹配本赛段图池槽位、按 osu! 用户 ID 匹配参赛者；同一槽位重复局以最后一局覆盖，不在图池的局视为暖场忽略。" />
+        <SectionHeading id="qs-import-h" index="01" eyebrow="MP IMPORT" :title="t('qualifier.importTitle')" :level="2"
+          :description="t('qualifier.importDesc')" />
         <div class="panel panel--pad qs-import">
           <form class="qs-import__form" @submit.prevent="runImport">
             <label class="qs-field qs-import__input">
-              <span class="qs-field__label">mp link 或房间 ID</span>
+              <span class="qs-field__label">{{ t('qualifier.mpLabel') }}</span>
               <el-input
                 v-model="importForm.mpLink"
-                placeholder="https://osu.ppy.sh/community/matches/12345 或 12345"
+                :placeholder="t('qualifier.mpPlaceholder')"
                 clearable
                 :disabled="!canEdit"
                 @input="importForm.touched = true"
               />
             </label>
-            <TmButton type="submit" variant="primary" icon-left="refresh" :loading="importForm.loading" :disabled="!canEdit">导入成绩</TmButton>
+            <TmButton type="submit" variant="primary" icon-left="refresh" :loading="importForm.loading" :disabled="!canEdit">{{ t('qualifier.importBtn') }}</TmButton>
           </form>
           <p v-if="importForm.error" class="qs-alert is-danger" role="alert">
             <TmIcon name="alert" :size="16" /> <span>{{ importForm.error }}</span>
           </p>
           <div v-if="importForm.summary" class="qs-summary" role="status">
             <p class="qs-summary__head">
-              <TmIcon name="check" :size="16" /> 导入完成
+              <TmIcon name="check" :size="16" /> {{ t('qualifier.importDone') }}
               <a v-if="OSU_MATCH_URL(importForm.summary.mpLink)" :href="OSU_MATCH_URL(importForm.summary.mpLink)" target="_blank" rel="noopener noreferrer" class="tm-num">
                 mp #{{ importForm.summary.matchId }}
               </a>
             </p>
             <dl class="qs-summary__grid">
-              <div v-if="importForm.summary.gamesFetched != null"><dt>读取对局</dt><dd class="tm-num">{{ importForm.summary.gamesFetched }}</dd></div>
-              <div class="is-good"><dt>写入成绩</dt><dd class="tm-num">{{ importForm.summary.imported ?? 0 }}</dd></div>
-              <div><dt>覆盖旧成绩</dt><dd class="tm-num">{{ importForm.summary.overwritten ?? 0 }}</dd></div>
-              <div><dt>暖场忽略</dt><dd class="tm-num">{{ importForm.summary.ignoredWarmup ?? 0 }}</dd></div>
-              <div :class="{ 'is-warn': importForm.summary.ignoredUnmatched }"><dt>未匹配成绩</dt><dd class="tm-num">{{ importForm.summary.ignoredUnmatched ?? 0 }}</dd></div>
+              <div v-if="importForm.summary.gamesFetched != null"><dt>{{ t('qualifier.sumFetched') }}</dt><dd class="tm-num">{{ importForm.summary.gamesFetched }}</dd></div>
+              <div class="is-good"><dt>{{ t('qualifier.sumImported') }}</dt><dd class="tm-num">{{ importForm.summary.imported ?? 0 }}</dd></div>
+              <div><dt>{{ t('qualifier.sumOverwritten') }}</dt><dd class="tm-num">{{ importForm.summary.overwritten ?? 0 }}</dd></div>
+              <div><dt>{{ t('qualifier.sumWarmup') }}</dt><dd class="tm-num">{{ importForm.summary.ignoredWarmup ?? 0 }}</dd></div>
+              <div :class="{ 'is-warn': importForm.summary.ignoredUnmatched }"><dt>{{ t('qualifier.sumUnmatched') }}</dt><dd class="tm-num">{{ importForm.summary.ignoredUnmatched ?? 0 }}</dd></div>
             </dl>
             <p v-if="importForm.summary.unmatchedOsuUserIds?.length" class="qs-alert is-warning">
               <TmIcon name="alert" :size="16" />
-              <span>
-                以下 osu! 用户不在本赛事参赛名单中，成绩未计入：
-                <span class="tm-num">{{ importForm.summary.unmatchedOsuUserIds.join('、') }}</span>
-              </span>
+              <i18n-t keypath="qualifier.unmatchedUsers" tag="span">
+                <template #ids>
+                  <span class="tm-num">{{ importForm.summary.unmatchedOsuUserIds.join(locale === 'en' ? ', ' : '、') }}</span>
+                </template>
+              </i18n-t>
             </p>
           </div>
         </div>
@@ -563,29 +584,29 @@ watch(
 
       <!-- 02 Score grid -->
       <section class="qs-section" aria-labelledby="qs-grid-h">
-        <SectionHeading id="qs-grid-h" index="02" eyebrow="SCORE ENTRY" title="成绩录入" :level="2"
-          description="点击单元格或「录入」按钮，按参赛者逐行编辑分数、准确率、最大连击与 mods。" />
+        <SectionHeading id="qs-grid-h" index="02" eyebrow="SCORE ENTRY" :title="t('qualifier.gridTitle')" :level="2"
+          :description="t('qualifier.gridDesc')" />
 
-        <EmptyState v-if="!slots.length" icon="music" title="资格赛图池还没有槽位" description="先在赛段与图池中为资格赛赛段添加槽位，才能录入成绩。">
-          <TmButton size="sm" :to="{ name: 'console-stages', params: { id: tid } }">前往赛段与图池</TmButton>
+        <EmptyState v-if="!slots.length" icon="music" :title="t('qualifier.emptySlotsTitle')" :description="t('qualifier.emptySlotsDesc')">
+          <TmButton size="sm" :to="{ name: 'console-stages', params: { id: tid } }">{{ t('console.qualifiers.goToStages') }}</TmButton>
         </EmptyState>
-        <EmptyState v-else-if="!entrants.length" icon="users" title="还没有可录入的参赛者" description="报名或战队审核通过后，参赛者会出现在这里。" />
+        <EmptyState v-else-if="!entrants.length" icon="users" :title="t('qualifier.emptyEntrantsTitle')" :description="t('qualifier.emptyEntrantsDesc')" />
 
         <template v-else>
           <div class="qs-toolbar">
-            <el-input v-model="search" class="qs-toolbar__search" placeholder="搜索参赛者 / osu! ID" clearable>
+            <el-input v-model="search" class="qs-toolbar__search" :placeholder="t('qualifier.searchPlaceholder')" clearable>
               <template #prefix><TmIcon name="search" :size="15" /></template>
             </el-input>
-            <el-select v-model="sortBy" class="qs-toolbar__sort" aria-label="排序">
-              <el-option label="按总分" value="total" />
-              <el-option label="按缺失成绩" value="missing" />
-              <el-option label="按名称" value="name" />
+            <el-select v-model="sortBy" class="qs-toolbar__sort" :aria-label="t('common.sort')">
+              <el-option :label="t('qualifier.sortTotal')" value="total" />
+              <el-option :label="t('qualifier.sortMissing')" value="missing" />
+              <el-option :label="t('qualifier.sortName')" value="name" />
             </el-select>
-            <span v-if="lastUpdated" class="tm-xs tm-muted tm-num">更新于 {{ lastUpdated.toLocaleTimeString('zh-CN', { hour12: false }) }}</span>
+            <span v-if="lastUpdated" class="tm-xs tm-muted tm-num">{{ t('common.updatedAt', { time: lastUpdated.toLocaleTimeString(locale, { hour12: false }) }) }}</span>
           </div>
 
-          <EmptyState v-if="!visibleRows.length" compact icon="search" title="没有匹配的参赛者" description="换个关键词试试。">
-            <TmButton size="sm" @click="search = ''">清除搜索</TmButton>
+          <EmptyState v-if="!visibleRows.length" compact icon="search" :title="t('qualifier.noMatchTitle')" :description="t('qualifier.noMatchDesc')">
+            <TmButton size="sm" @click="search = ''">{{ t('qualifier.clearSearch') }}</TmButton>
           </EmptyState>
 
           <!-- Desktop matrix -->
@@ -593,19 +614,19 @@ watch(
             <table class="qs-grid">
               <thead>
                 <tr>
-                  <th scope="col" class="qs-grid__name">参赛者</th>
+                  <th scope="col" class="qs-grid__name">{{ t('common.entrant') }}</th>
                   <th v-for="s in slots" :key="s.id" scope="col" class="qs-grid__slot" :title="`${s.artist || ''} — ${s.title || ''} [${s.version || ''}]`">
                     <SlotTicket :category="s.category" :label="s.label" size="sm" />
                   </th>
-                  <th scope="col" class="qs-grid__total">总分</th>
-                  <th scope="col" class="qs-grid__act"><span class="sr-only">操作</span></th>
+                  <th scope="col" class="qs-grid__total">{{ t('common.totalScore') }}</th>
+                  <th scope="col" class="qs-grid__act"><span class="sr-only">{{ t('common.actions') }}</span></th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="r in visibleRows" :key="r.entrantId">
                   <th scope="row" class="qs-grid__name">
                     <span class="qs-grid__entrant break-anywhere">{{ r.displayName }}</span>
-                    <span class="tm-xs tm-muted tm-num">{{ r.kind === 'TEAM' ? '战队' : r.osuUserId ? `#${r.osuUserId}` : '' }}</span>
+                    <span class="tm-xs tm-muted tm-num">{{ r.kind === 'TEAM' ? t('common.team') : r.osuUserId ? `#${r.osuUserId}` : '' }}</span>
                   </th>
                   <td v-for="s in slots" :key="s.id" class="qs-grid__cell">
                     <button
@@ -613,14 +634,14 @@ watch(
                       class="qs-cell"
                       :class="{ 'is-empty': !cell(r.entrantId, s.id), 'is-mp': cell(r.entrantId, s.id)?.source === 'MP_IMPORT' }"
                       :disabled="!canEdit"
-                      :aria-label="`${r.displayName} ${s.label}：${cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id).score) : '未录入'}，点击编辑`"
+                      :aria-label="t('qualifier.cellAria', { name: r.displayName, slot: s.label, score: cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id).score) : t('qualifier.notEntered') })"
                       @click="openEditor(r, s.id)"
                     >
                       <template v-if="cell(r.entrantId, s.id)">
                         <span class="qs-cell__score tm-num">{{ formatScore(cell(r.entrantId, s.id).score) }}</span>
                         <span class="qs-cell__sub tm-num">
                           {{ accText(cell(r.entrantId, s.id).accuracy) }}
-                          <span class="qs-src">{{ cell(r.entrantId, s.id).source === 'MP_IMPORT' ? 'MP' : '手工' }}</span>
+                          <span class="qs-src">{{ cell(r.entrantId, s.id).source === 'MP_IMPORT' ? 'MP' : t('qualifier.sourceManual') }}</span>
                         </span>
                       </template>
                       <span v-else class="qs-cell__empty">—</span>
@@ -631,7 +652,7 @@ watch(
                     <span class="tm-xs tm-muted tm-num" :class="{ 'qs-missing': r.filled < slots.length }">{{ r.filled }}/{{ slots.length }}</span>
                   </td>
                   <td class="qs-grid__act">
-                    <TmButton variant="ghost" size="sm" icon-left="pencil" :disabled="!canEdit" :aria-label="`编辑 ${r.displayName} 整行成绩`" @click="openEditor(r)">整行</TmButton>
+                    <TmButton variant="ghost" size="sm" icon-left="pencil" :disabled="!canEdit" :aria-label="t('qualifier.editRowAria', { name: r.displayName })" @click="openEditor(r)">{{ t('qualifier.editRow') }}</TmButton>
                   </td>
                 </tr>
               </tbody>
@@ -649,7 +670,7 @@ watch(
               >
                 <span class="qs-card__name">
                   <strong class="break-anywhere">{{ r.displayName }}</strong>
-                  <span class="tm-xs tm-muted tm-num" :class="{ 'qs-missing': r.filled < slots.length }">{{ r.filled }}/{{ slots.length }} 已录入</span>
+                  <span class="tm-xs tm-muted tm-num" :class="{ 'qs-missing': r.filled < slots.length }">{{ t('qualifier.filledRatio', { filled: r.filled, total: slots.length }) }}</span>
                 </span>
                 <span class="tm-num qs-total">{{ formatScore(r.total) }}</span>
                 <TmIcon name="chevronDown" :size="18" class="qs-card__chev" :class="{ 'is-open': expandedCards.has(r.entrantId) }" />
@@ -659,15 +680,15 @@ watch(
                   <li v-for="s in slots" :key="s.id">
                     <SlotTicket :category="s.category" :label="s.label" size="sm" />
                     <span class="tm-num qs-card__score" :class="{ 'tm-muted': !cell(r.entrantId, s.id) }">
-                      {{ cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id).score) : '未录入' }}
+                      {{ cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id).score) : t('qualifier.notEntered') }}
                     </span>
                     <span class="tm-xs tm-muted tm-num">
                       {{ cell(r.entrantId, s.id) ? accText(cell(r.entrantId, s.id).accuracy) : '' }}
-                      <span v-if="cell(r.entrantId, s.id)" class="qs-src">{{ cell(r.entrantId, s.id).source === 'MP_IMPORT' ? 'MP' : '手工' }}</span>
+                      <span v-if="cell(r.entrantId, s.id)" class="qs-src">{{ cell(r.entrantId, s.id).source === 'MP_IMPORT' ? 'MP' : t('qualifier.sourceManual') }}</span>
                     </span>
                   </li>
                 </ul>
-                <TmButton variant="primary" size="sm" block icon-left="pencil" :disabled="!canEdit" @click="openEditor(r)">录入 / 修改成绩</TmButton>
+                <TmButton variant="primary" size="sm" block icon-left="pencil" :disabled="!canEdit" @click="openEditor(r)">{{ t('qualifier.editScoresBtn') }}</TmButton>
               </div>
             </li>
           </ul>
@@ -675,9 +696,9 @@ watch(
       </section>
 
       <p class="qs-foot tm-xs tm-muted">
-        成绩会实时影响
-        <RouterLink :to="standingsTo">资格赛榜单</RouterLink>
-        的临时排名；正式种子需在资格赛页面生成。
+        {{ t('qualifier.footPrefix') }}
+        <RouterLink :to="standingsTo">{{ t('qualifier.footLink') }}</RouterLink>
+        {{ t('qualifier.footSuffix') }}
       </p>
     </template>
 
@@ -685,13 +706,13 @@ watch(
     <el-dialog
       v-model="editor.open"
       class="tm-dialog"
-      :title="editor.entrant ? `录入成绩 · ${editor.entrant.displayName}` : '录入成绩'"
+      :title="editor.entrant ? t('qualifier.editorTitle', { name: editor.entrant.displayName }) : t('qualifier.editorTitleDefault')"
       width="760px"
       :before-close="closeEditor"
       :close-on-click-modal="false"
       append-to-body
     >
-      <p class="tm-xs tm-muted qs-ed__hint">分数必填；准确率 0–100（%），mods 如 HD、HDHR、NF。每个槽位可单独保存，也可「保存全部修改」。</p>
+      <p class="tm-xs tm-muted qs-ed__hint">{{ t('qualifier.editorHint') }}</p>
       <ul class="qs-ed">
         <li
           v-for="r in editor.rows"
@@ -703,19 +724,19 @@ watch(
           <div class="qs-ed__slot">
             <SlotTicket :category="r.slot.category" :label="r.slot.label" size="md" />
             <span class="qs-ed__map" :title="`${r.slot.artist || ''} — ${r.slot.title || ''}`">{{ r.slot.title || '—' }} <span class="tm-muted">[{{ r.slot.version || '—' }}]</span></span>
-            <span v-if="r.exists" class="qs-src">{{ r.source === 'MP_IMPORT' ? `MP${r.gameIndex != null ? ` #${r.gameIndex}` : ''}` : '手工' }}</span>
+            <span v-if="r.exists" class="qs-src">{{ r.source === 'MP_IMPORT' ? `MP${r.gameIndex != null ? ` #${r.gameIndex}` : ''}` : t('qualifier.sourceManual') }}</span>
           </div>
           <div class="qs-ed__fields">
             <label class="qs-field">
-              <span class="qs-field__label">分数</span>
+              <span class="qs-field__label">{{ t('common.score') }}</span>
               <el-input-number v-model="r.score" :min="0" :max="MAX_SCORE" :step="1" :precision="0" :controls="false" placeholder="1000000" />
             </label>
             <label class="qs-field">
-              <span class="qs-field__label">准确率 %</span>
+              <span class="qs-field__label">{{ t('qualifier.accuracy') }}</span>
               <el-input-number v-model="r.accuracy" :min="0" :max="100" :step="0.01" :precision="2" :controls="false" placeholder="98.50" />
             </label>
             <label class="qs-field">
-              <span class="qs-field__label">最大连击</span>
+              <span class="qs-field__label">{{ t('qualifier.maxCombo') }}</span>
               <el-input-number v-model="r.maxCombo" :min="0" :max="100000" :step="1" :precision="0" :controls="false" placeholder="—" />
             </label>
             <label class="qs-field">
@@ -725,52 +746,52 @@ watch(
           </div>
           <div class="qs-ed__actions">
             <span v-if="r.error" class="qs-ed__err" role="alert">{{ r.error }}</span>
-            <span v-else-if="r.saved && !isDirty(r)" class="qs-ed__ok"><TmIcon name="check" :size="14" /> 已保存</span>
-            <span v-else-if="isDirty(r)" class="qs-ed__dirty">● 未保存</span>
-            <TmButton v-if="isDirty(r) && r.exists" variant="ghost" size="sm" @click="resetRow(r)">还原</TmButton>
+            <span v-else-if="r.saved && !isDirty(r)" class="qs-ed__ok"><TmIcon name="check" :size="14" /> {{ t('common.saved') }}</span>
+            <span v-else-if="isDirty(r)" class="qs-ed__dirty">{{ t('qualifier.unsaved') }}</span>
+            <TmButton v-if="isDirty(r) && r.exists" variant="ghost" size="sm" @click="resetRow(r)">{{ t('common.reset') }}</TmButton>
             <TmButton
               v-if="r.exists"
               variant="danger"
               size="sm"
               icon-left="close"
               :loading="r.deleting"
-              :aria-label="`删除 ${r.slot.label} 成绩`"
+              :aria-label="t('qualifier.deleteScoreAria', { slot: r.slot.label })"
               @click="deleteRow(r)"
-            >删除</TmButton>
-            <TmButton variant="secondary" size="sm" :loading="r.saving" :disabled="!isDirty(r) || editor.savingAll" @click="saveRow(r)">保存</TmButton>
+            >{{ t('common.delete') }}</TmButton>
+            <TmButton variant="secondary" size="sm" :loading="r.saving" :disabled="!isDirty(r) || editor.savingAll" @click="saveRow(r)">{{ t('common.save') }}</TmButton>
           </div>
         </li>
       </ul>
       <template #footer>
         <div class="dialog-foot">
-          <span class="tm-xs tm-muted">{{ dirtyRows.length ? `${dirtyRows.length} 个槽位待保存` : '没有未保存的修改' }}</span>
-          <TmButton variant="ghost" @click="closeEditor()">关闭</TmButton>
-          <TmButton variant="primary" :loading="editor.savingAll" :disabled="!dirtyRows.length" @click="saveAll">保存全部修改</TmButton>
+          <span class="tm-xs tm-muted">{{ dirtyRows.length ? t('qualifier.pendingSave', { count: dirtyRows.length }) : t('qualifier.noUnsaved') }}</span>
+          <TmButton variant="ghost" @click="closeEditor()">{{ t('common.close') }}</TmButton>
+          <TmButton variant="primary" :loading="editor.savingAll" :disabled="!dirtyRows.length" @click="saveAll">{{ t('qualifier.saveAll') }}</TmButton>
         </div>
       </template>
     </el-dialog>
 
     <!-- Session edit -->
-    <el-dialog v-model="sessionDialog.open" class="tm-dialog" title="编辑场次" width="520px" append-to-body>
+    <el-dialog v-model="sessionDialog.open" class="tm-dialog" :title="t('qualifier.editSession')" width="520px" append-to-body>
       <form class="stack" @submit.prevent="saveSession">
         <label class="qs-field">
-          <span class="qs-field__label">场次名称</span>
+          <span class="qs-field__label">{{ t('qualifier.sessionName') }}</span>
           <el-input v-model="sessionDialog.name" maxlength="80" show-word-limit />
           <span v-if="sessionDialog.errors.name" class="qs-field__err">{{ sessionDialog.errors.name }}</span>
         </label>
         <label class="qs-field">
-          <span class="qs-field__label">mp link（可选）</span>
+          <span class="qs-field__label">{{ t('qualifier.mpLinkOptional') }}</span>
           <el-input v-model="sessionDialog.mpLink" placeholder="https://osu.ppy.sh/community/matches/12345" clearable />
           <span v-if="sessionDialog.errors.mpLink" class="qs-field__err">{{ sessionDialog.errors.mpLink }}</span>
         </label>
         <label class="qs-field">
-          <span class="qs-field__label">进行时间（UTC+8）</span>
+          <span class="qs-field__label">{{ t('qualifier.playedAt') }}</span>
           <el-date-picker
             v-model="sessionDialog.playedAt"
             type="datetime"
             value-format="YYYY-MM-DDTHH:mm:ss"
             format="YYYY-MM-DD HH:mm"
-            placeholder="选择时间"
+            :placeholder="t('common.pickTime')"
             :clearable="false"
           />
           <span v-if="sessionDialog.errors.playedAt" class="qs-field__err">{{ sessionDialog.errors.playedAt }}</span>
@@ -778,8 +799,8 @@ watch(
       </form>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="sessionDialog.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="sessionDialog.saving" @click="saveSession">保存</TmButton>
+          <TmButton variant="ghost" @click="sessionDialog.open = false">{{ t('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="sessionDialog.saving" @click="saveSession">{{ t('common.save') }}</TmButton>
         </div>
       </template>
     </el-dialog>

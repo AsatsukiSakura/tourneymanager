@@ -1,12 +1,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { teams as teamsApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
 import { useAsync } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { formatDecimal, formatNumber } from '@/utils/format'
-import { OSU_USER_URL } from '@/utils/labels'
+import { JOIN_REQUEST_STATUS_KIND, OSU_USER_URL, joinRequestStatusLabel } from '@/utils/labels'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
 import TmIcon from '@/components/TmIcon.vue'
@@ -28,6 +29,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'changed'])
 
+const { t } = useI18n()
 const isMobile = useIsMobile()
 const req = useAsync((id, signal) => teamsApi.get(id, { signal }))
 const team = computed(() => req.data.value)
@@ -70,19 +72,19 @@ const block = computed(() => {
   const tm = team.value
   if (!tm && !limited.value) return ''
   if (!props.authenticated) return 'login'
-  if (isMember.value) return team.value.myRole === 'INVITED' ? '你已收到该队伍的邀请，请在「我的邀请」中接受' : '你已在该队伍中'
-  if (props.hasTeam) return '你已加入本赛事的其他队伍'
-  if (props.tournament.status !== 'REGISTRATION') return '赛事不在报名阶段，无法申请入队'
-  if (tm && !RECRUITING.includes(tm.status)) return tm.status === 'APPROVED' ? '该队伍已通过审核，成员已锁定' : '该队伍当前不接受申请'
-  if (tm && members.value.length >= maxSize.value) return '队伍人数已满'
-  if (myRequestStatus.value === 'PENDING') return '你的申请正在等待队长处理'
+  if (isMember.value) return team.value.myRole === 'INVITED' ? t('team.drawer.blockInvited') : t('team.drawer.blockAlreadyIn')
+  if (props.hasTeam) return t('team.drawer.blockOtherTeam')
+  if (props.tournament.status !== 'REGISTRATION') return t('team.drawer.blockNotReg')
+  if (tm && !RECRUITING.includes(tm.status)) return tm.status === 'APPROVED' ? t('team.drawer.blockApproved') : t('team.drawer.blockClosed')
+  if (tm && members.value.length >= maxSize.value) return t('team.drawer.blockFull')
+  if (myRequestStatus.value === 'PENDING') return t('team.drawer.blockPending')
   return ''
 })
 
 async function join() {
   joinError.value = ''
   if (message.value.length > 500) {
-    joinError.value = '留言不超过 500 字'
+    joinError.value = t('team.drawer.msgMax')
     return
   }
   const id = targetId.value
@@ -90,86 +92,83 @@ async function join() {
   joining.value = true
   try {
     await teamsApi.createJoinRequest(id, { message: message.value.trim() || null })
-    ElMessage.success('申请已发送，等待队长处理')
+    ElMessage.success(t('team.drawer.requestSent'))
     message.value = ''
     emit('changed')
     if (team.value) req.run(id)
   } catch (error) {
     const err = toApiError(error)
-    joinError.value = errorMessage(err, '申请失败')
+    joinError.value = errorMessage(err, t('team.drawer.requestFailed'))
     if (err.status === 409) emit('changed')
   } finally {
     joining.value = false
   }
 }
-
-const REQUEST_LABELS = { PENDING: '等待处理', APPROVED: '已同意', REJECTED: '已拒绝', CANCELLED: '已取消' }
-const REQUEST_KIND = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger', CANCELLED: 'muted' }
 </script>
 
 <template>
   <el-drawer
     :model-value="modelValue"
     :size="isMobile ? '100%' : '440px'"
-    :title="team ? team.name : '队伍详情'"
+    :title="team ? team.name : t('team.drawer.title')"
     append-to-body
     @update:model-value="emit('update:modelValue', $event)"
   >
     <LoadingSkeleton v-if="req.loading.value && !team" :count="5" />
-    <ErrorState v-else-if="req.error.value && !team && !limited" title="无法加载队伍" :error="req.error.value" @retry="req.run(teamId)" />
+    <ErrorState v-else-if="req.error.value && !team && !limited" :title="t('team.drawer.loadError')" :error="req.error.value" @retry="req.run(teamId)" />
     <div v-else-if="team || limited" class="td">
       <template v-if="team">
       <div class="td__head">
         <span v-if="team.tag" class="td__tag tm-num">{{ team.tag }}</span>
         <StatusStamp type="team" :status="team.status" size="sm" />
-        <span class="tm-xs tm-muted">队长 <strong>{{ team.captainUsername || '—' }}</strong></span>
+        <span class="tm-xs tm-muted">{{ t('team.drawer.captainLabel') }} <strong>{{ team.captainUsername || '—' }}</strong></span>
       </div>
       <p v-if="team.description" class="td__desc">{{ team.description }}</p>
 
       <div>
         <p class="tm-eyebrow td__eyebrow">
-          成员 MEMBERS · <span class="tm-num">{{ members.length }}/{{ maxSize }}</span>
-          <span class="tm-muted">（至少 {{ minSize }}）</span>
+          {{ t('team.drawer.membersEyebrow', { count: members.length, max: maxSize }) }}
+          <span class="tm-muted">{{ t('team.drawer.minSize', { min: minSize }) }}</span>
         </p>
         <ul class="td__members">
           <li v-for="m in members" :key="m.id">
             <span class="td__mono tm-num" aria-hidden="true">{{ String(m.username || '?').slice(0, 2).toUpperCase() }}</span>
             <span class="td__mname">
               <a v-if="OSU_USER_URL(m.osuUserId)" :href="OSU_USER_URL(m.osuUserId)" target="_blank" rel="noopener noreferrer" class="break-anywhere">{{ m.username }}</a>
-              <span class="tm-xs tm-muted">{{ m.captain || m.memberRole === 'CAPTAIN' ? '队长' : '队员' }}</span>
+              <span class="tm-xs tm-muted">{{ m.captain || m.memberRole === 'CAPTAIN' ? t('common.captain') : t('common.member') }}</span>
             </span>
             <span class="td__fig tm-num tm-xs">
               #{{ formatNumber(m.rank) }}<br /><span class="tm-muted">BWS {{ formatDecimal(m.bwsScore) }}</span>
             </span>
           </li>
         </ul>
-        <p v-if="!members.length" class="tm-sm tm-muted">暂无公开成员信息。</p>
+        <p v-if="!members.length" class="tm-sm tm-muted">{{ t('team.drawer.noMembers') }}</p>
       </div>
 
       </template>
       <div v-else class="td__limited">
         <TmIcon name="lock" :size="20" />
         <div>
-          <p class="td__limited-title">队伍 <span class="tm-num">#{{ teamId }}</span> 尚未公开</p>
-          <p class="tm-sm tm-secondary">该队伍正在审核或已退出，仅对成员与工作人员可见。草稿阶段的队伍会显示在「招募中」列表。</p>
+          <p class="td__limited-title">{{ t('team.drawer.limitedTitle', { id: teamId }) }}</p>
+          <p class="tm-sm tm-secondary">{{ t('team.drawer.limitedDesc') }}</p>
         </div>
       </div>
 
       <section class="td__join">
-        <p class="tm-eyebrow">申请加入 JOIN</p>
+        <p class="tm-eyebrow">{{ t('team.drawer.joinEyebrow') }}</p>
         <div v-if="myRequestStatus" class="td__mine">
-          我的申请：<StatusStamp :kind="REQUEST_KIND[myRequestStatus] || 'neutral'" :label="REQUEST_LABELS[myRequestStatus] || myRequestStatus" size="sm" />
+          {{ t('team.drawer.myRequest') }}<StatusStamp :kind="JOIN_REQUEST_STATUS_KIND[myRequestStatus] || 'neutral'" :label="joinRequestStatusLabel(myRequestStatus, t)" size="sm" />
         </div>
         <template v-if="block === 'login'">
-          <p class="tm-sm tm-secondary">登录后可以申请加入队伍。</p>
-          <TmButton variant="primary" icon-left="login" :to="loginTo">登录</TmButton>
+          <p class="tm-sm tm-secondary">{{ t('team.drawer.loginPrompt') }}</p>
+          <TmButton variant="primary" icon-left="login" :to="loginTo">{{ t('nav.login') }}</TmButton>
         </template>
         <p v-else-if="block" class="td__block tm-sm">{{ block }}</p>
         <el-form v-else label-position="top" @submit.prevent="join">
-          <el-form-item label="给队长的留言（可选）">
-            <el-input v-model="message" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="介绍一下自己：排名、擅长的 mod、可参赛时间…" />
+          <el-form-item :label="t('team.drawer.msgLabel')">
+            <el-input v-model="message" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="t('team.drawer.msgPlaceholder')" />
           </el-form-item>
-          <TmButton type="submit" variant="primary" block icon-right="arrowRight" :loading="joining">发送申请</TmButton>
+          <TmButton type="submit" variant="primary" block icon-right="arrowRight" :loading="joining">{{ t('team.drawer.sendRequest') }}</TmButton>
         </el-form>
         <el-alert v-if="joinError" type="error" :title="joinError" :closable="false" show-icon class="td__err" />
       </section>

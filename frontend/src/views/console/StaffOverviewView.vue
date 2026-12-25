@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -20,11 +21,11 @@ import {
 } from '@/components/console/consoleContext'
 import { formatDate, formatDateTime, formatDecimal, formatNumber } from '@/utils/format'
 import {
-  BRACKET_TYPE_LABELS,
-  FORMAT_LABELS,
-  SEEDING_METHOD_LABELS,
   TOURNAMENT_STATUSES,
-  TOURNAMENT_STATUS_LABELS,
+  bracketTypeLabel,
+  formatLabel,
+  seedingMethodLabel,
+  tournamentStatusLabel,
 } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import LifecycleStepper from '@/components/LifecycleStepper.vue'
@@ -34,6 +35,7 @@ import TmIcon from '@/components/TmIcon.vue'
 import TournamentFormDialog from '@/components/TournamentFormDialog.vue'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 
+const { t: tr } = useI18n()
 const c = useConsole()
 const t = computed(() => c.tournament.value)
 const tid = computed(() => c.id.value)
@@ -87,10 +89,12 @@ const cards = computed(() => {
   const list = [
     {
       key: 'entrants',
-      label: c.isTeam.value ? '已通过队伍' : '正式参赛者',
+      label: c.isTeam.value ? tr('console.overview.statApprovedTeams') : tr('console.overview.statActivePlayers'),
       en: 'ENTRANTS',
       value: c.isTeam.value ? d.approvedTeamCount ?? d.entrantCount : d.entrantCount,
-      hint: c.isTeam.value ? `共 ${formatNumber(d.registrationCount ?? 0)} 支报名` : `共 ${formatNumber(d.registrationCount ?? 0)} 份报名`,
+      hint: c.isTeam.value
+        ? tr('console.overview.statTeamRegs', { count: formatNumber(d.registrationCount ?? 0) })
+        : tr('console.overview.statSoloRegs', { count: formatNumber(d.registrationCount ?? 0) }),
       to: 'tournament-roster',
       public: true,
     },
@@ -100,11 +104,11 @@ const cards = computed(() => {
     const wait = c.isTeam.value ? 'waitTeams' : 'waitSolo'
     list.push({
       key: pend,
-      label: c.isTeam.value ? '待审核队伍' : '待审核报名',
+      label: c.isTeam.value ? tr('console.overview.statPendingTeams') : tr('console.overview.statPendingSolo'),
       en: 'PENDING',
       value: val(pend),
       error: stats.value[pend] && !stats.value[pend].ok,
-      hint: val(wait) != null ? `候补 ${val(wait)}` : '',
+      hint: val(wait) != null ? tr('console.overview.statWaitlist', { count: val(wait) }) : '',
       to: c.isTeam.value ? 'console-teams' : 'console-registrations',
       attention: (val(pend) || 0) > 0,
     })
@@ -112,30 +116,38 @@ const cards = computed(() => {
   list.push(
     {
       key: 'stages',
-      label: '赛段',
+      label: tr('console.overview.statStages'),
       en: 'STAGES',
       value: val('stages') ? stagesList.value.length : null,
       error: stats.value.stages && !stats.value.stages.ok,
-      hint: val('stages') ? (unpublishedPools.value ? `${unpublishedPools.value} 个图池未发布` : '图池均已发布') : '',
+      hint: val('stages')
+        ? (unpublishedPools.value
+            ? tr('console.overview.statUnpublishedPools', { count: unpublishedPools.value })
+            : tr('console.overview.statAllPoolsPublished'))
+        : '',
       to: c.can('mappool') ? 'console-stages' : null,
     },
     {
       key: 'sessions',
-      label: '资格赛场次',
+      label: tr('console.overview.statSessions'),
       en: 'SESSIONS',
       value: val('sessions') ? sessionsList.value.length : null,
       error: stats.value.sessions && !stats.value.sessions.ok,
-      hint: val('sessions') ? `${sessionsList.value.filter((s) => s.status === 'COMPLETED').length} 场已完成` : '',
+      hint: val('sessions') ? tr('console.overview.statSessionsDone', { count: sessionsList.value.filter((s) => s.status === 'COMPLETED').length }) : '',
       to: c.can('qualifier') ? 'console-qualifiers' : null,
     },
     {
       key: 'matches',
-      label: '比赛',
+      label: tr('console.overview.statMatches'),
       en: 'MATCHES',
       value: val('matches') ? matchesList.value.length : null,
       error: stats.value.matches && !stats.value.matches.ok,
       hint: val('matches')
-        ? `${doneMatches.value.length} 已结束 · ${liveMatches.value.length} 进行中${reviewMatches.value.length ? ` · ${reviewMatches.value.length} 待复核` : ''}`
+        ? tr('console.overview.statMatchesHint', {
+            done: doneMatches.value.length,
+            live: liveMatches.value.length,
+            review: reviewMatches.value.length ? tr('console.overview.statMatchesReview', { count: reviewMatches.value.length }) : '',
+          })
         : '',
       to: c.can('bracket') || c.can('match') ? 'console-bracket' : null,
       attention: reviewMatches.value.length > 0,
@@ -145,13 +157,13 @@ const cards = computed(() => {
 })
 
 /* ------------------------------------------------------------- lifecycle */
-const STEP_HINTS = {
-  REGISTRATION: '开放报名：玩家可以提交个人报名或建队。请先确认报名窗口、排名/BWS 限制与队伍人数。',
-  QUALIFIERS: '进入资格赛：报名将不再接受新提交，审核仍可继续；接着创建资格赛场次并录入成绩。',
-  BRACKET: '进入淘汰赛：建议先生成种子；随后可在「对阵与比赛」生成对阵。',
-  COMPLETED: '结束赛事：确认所有比赛已经结束、冠军已产生。',
-  ARCHIVED: '归档后所有写操作都会被拒绝，且无法恢复。',
-}
+const STEP_HINTS = computed(() => ({
+  REGISTRATION: tr('console.overview.hintRegistration'),
+  QUALIFIERS: tr('console.overview.hintQualifiers'),
+  BRACKET: tr('console.overview.hintBracket'),
+  COMPLETED: tr('console.overview.hintCompleted'),
+  ARCHIVED: tr('console.overview.hintArchived'),
+}))
 
 const transitioning = ref('')
 const transitions = computed(() => {
@@ -161,14 +173,17 @@ const transitions = computed(() => {
     const ok = allowed.includes(s)
     let reason = ''
     if (!ok) {
-      if (cur === 'ARCHIVED') reason = '赛事已归档，不能再变更状态'
+      if (cur === 'ARCHIVED') reason = tr('console.overview.archivedImmutable')
       else {
         const curIdx = TOURNAMENT_STATUSES.indexOf(cur)
         const idx = TOURNAMENT_STATUSES.indexOf(s)
-        reason = idx < curIdx ? '生命周期不可回退' : `需先进入「${TOURNAMENT_STATUS_LABELS[allowed.find((x) => x !== 'ARCHIVED')] || '下一阶段'}」`
+        const nextAllowed = allowed.find((x) => x !== 'ARCHIVED')
+        reason = idx < curIdx
+          ? tr('console.overview.cannotRollback')
+          : tr('console.overview.needNextFirst', { label: nextAllowed ? tournamentStatusLabel(nextAllowed, tr) : tr('console.overview.nextStageFallback') })
       }
     }
-    return { status: s, label: TOURNAMENT_STATUS_LABELS[s], ok, reason, hint: STEP_HINTS[s], danger: s === 'ARCHIVED' }
+    return { status: s, label: tournamentStatusLabel(s, tr), ok, reason, hint: STEP_HINTS.value[s], danger: s === 'ARCHIVED' }
   })
 })
 const nextStep = computed(() => transitions.value.find((x) => x.ok && !x.danger) || null)
@@ -176,23 +191,24 @@ const canManage = computed(() => c.can('manage'))
 
 async function transition(target) {
   if (!t.value || transitioning.value) return
-  const label = TOURNAMENT_STATUS_LABELS[target] || target
+  const label = tournamentStatusLabel(target, tr)
   let ok
   if (target === 'ARCHIVED') {
-    ok = await confirmTyped(`归档后赛事将变为只读，无法恢复。请输入赛事名称「${t.value.name}」以确认。`, t.value.name, '归档赛事')
+    ok = await confirmTyped(tr('console.overview.archiveConfirm', { name: t.value.name }), t.value.name, tr('console.overview.archiveTitle'))
   } else {
-    ok = await confirmAction(`${STEP_HINTS[target] || ''} 确定将赛事状态变更为「${label}」？`, '变更赛事状态', {
-      confirmText: `变更为${label}`,
-      type: 'info',
-    })
+    ok = await confirmAction(
+      tr('console.overview.transitionConfirm', { hint: STEP_HINTS.value[target] || '', label }),
+      tr('console.overview.transitionTitle'),
+      { confirmText: tr('console.overview.changeTo', { label }), type: 'info' },
+    )
   }
   if (!ok) return
   transitioning.value = target
   try {
     await tournamentsApi.transitionStatus(t.value.id, target)
-    ElMessage.success(`赛事已进入「${label}」`)
+    ElMessage.success(tr('console.overview.transitionSuccess', { label }))
   } catch (error) {
-    toastError(error, '状态变更失败')
+    toastError(error, tr('console.overview.transitionFailed'))
   } finally {
     transitioning.value = ''
     await c.reload()
@@ -203,7 +219,7 @@ async function transition(target) {
 /* ------------------------------------------------------------ edit config */
 const editOpen = ref(false)
 async function onSaved() {
-  ElMessage.success('赛事配置已保存')
+  ElMessage.success(tr('tournament.form.savedToast'))
   await c.reload()
 }
 
@@ -213,16 +229,16 @@ const shortcuts = computed(() => {
   if (c.can('review')) {
     list.push(
       c.isTeam.value
-        ? { name: 'console-teams', label: '队伍审核', icon: 'users', text: '审核战队人数与成员，通过后生成参赛队伍。' }
-        : { name: 'console-registrations', label: '报名审核', icon: 'user', text: '按排名 / BWS 审核个人报名，处理候补。' },
+        ? { name: 'console-teams', label: tr('console.layout.navTeams'), icon: 'users', text: tr('console.overview.scTeams') }
+        : { name: 'console-registrations', label: tr('console.layout.navRegistrations'), icon: 'user', text: tr('console.overview.scRegs') },
     )
   }
-  if (c.can('mappool')) list.push({ name: 'console-stages', label: '赛段与图池', icon: 'music', text: '创建赛段、编辑并发布各阶段图池。' })
-  if (c.can('qualifier')) list.push({ name: 'console-qualifiers', label: '资格赛与种子', icon: 'target', text: '管理资格赛场次、录入成绩、生成种子。' })
+  if (c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
+  if (c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
   if (c.can('bracket') || c.can('match'))
-    list.push({ name: 'console-bracket', label: '对阵与比赛', icon: 'bracket', text: '生成对阵，进入裁判台处理比赛。' })
-  list.push({ name: 'console-roles', label: '工作人员', icon: 'shield', text: '查看与分配 Staff 角色。' })
-  if (c.can('obs') || c.can('view')) list.push({ name: 'console-obs', label: 'OBS 直播', icon: 'broadcast', text: '复制叠加层链接并预览。' })
+    list.push({ name: 'console-bracket', label: tr('console.layout.navBracket'), icon: 'bracket', text: tr('console.overview.scBracket') })
+  list.push({ name: 'console-roles', label: tr('console.layout.navRoles'), icon: 'shield', text: tr('console.overview.scRoles') })
+  if (c.can('obs') || c.can('view')) list.push({ name: 'console-obs', label: tr('console.layout.navObs'), icon: 'broadcast', text: tr('console.overview.scObs') })
   return list
 })
 
@@ -230,17 +246,17 @@ const configRows = computed(() => {
   const d = t.value
   if (!d) return []
   const rows = [
-    ['赛制', FORMAT_LABELS[d.format] || d.format],
-    ['开赛日期', formatDate(d.startDate)],
-    ['报名开放', d.registrationOpensAt ? `${formatDateTime(d.registrationOpensAt)} UTC+8` : '进入报名阶段即开放'],
-    ['报名截止', d.registrationClosesAt ? `${formatDateTime(d.registrationClosesAt)} UTC+8` : '报名阶段结束时'],
-    ['排名范围', d.minRank != null || d.maxRank != null ? `#${formatNumber(d.minRank ?? 1)} – #${d.maxRank != null ? formatNumber(d.maxRank) : '∞'}` : '不限'],
-    ['BWS 范围', d.minBws != null || d.maxBws != null ? `${formatDecimal(d.minBws, 2, '0')} – ${formatDecimal(d.maxBws, 2, '∞')}` : '不限'],
+    [tr('tournament.overview.factFormat'), formatLabel(d.format, tr)],
+    [tr('tournament.overview.factStartDate'), formatDate(d.startDate)],
+    [tr('console.overview.configOpensLabel'), d.registrationOpensAt ? `${formatDateTime(d.registrationOpensAt)} UTC+8` : tr('console.overview.configOpensImmediate')],
+    [tr('console.overview.configClosesLabel'), d.registrationClosesAt ? `${formatDateTime(d.registrationClosesAt)} UTC+8` : tr('console.overview.configClosesEnd')],
+    [tr('tournament.overview.eligRank'), d.minRank != null || d.maxRank != null ? `#${formatNumber(d.minRank ?? 1)} – #${d.maxRank != null ? formatNumber(d.maxRank) : '∞'}` : tr('common.unlimited')],
+    [tr('tournament.overview.eligBws'), d.minBws != null || d.maxBws != null ? `${formatDecimal(d.minBws, 2, '0')} – ${formatDecimal(d.maxBws, 2, '∞')}` : tr('common.unlimited')],
   ]
-  if (c.isTeam.value) rows.push(['队伍人数', `${d.teamMinSize ?? 2} – ${d.teamMaxSize ?? 4} 人`])
-  rows.push(['种子方法', SEEDING_METHOD_LABELS[d.seedingMethod] || d.seedingMethod || '—'])
-  rows.push(['对阵类型', BRACKET_TYPE_LABELS[d.bracketType] || d.bracketType || '—'])
-  rows.push(['最后更新', formatDateTime(d.updatedAt)])
+  if (c.isTeam.value) rows.push([tr('tournament.overview.eligTeamSize'), `${d.teamMinSize ?? 2} – ${d.teamMaxSize ?? 4}`])
+  rows.push([tr('tournament.overview.factSeeding'), seedingMethodLabel(d.seedingMethod, tr)])
+  rows.push([tr('console.overview.configBracketType'), bracketTypeLabel(d.bracketType, tr)])
+  rows.push([tr('console.overview.configLastUpdated'), formatDateTime(d.updatedAt)])
   return rows
 })
 
@@ -257,9 +273,9 @@ watch(() => t.value?.status, (s, prev) => {
 
 <template>
   <div v-if="t" class="ov">
-    <SectionHeading index="01" eyebrow="概览 OVERVIEW" title="赛事运行状态" description="关键数据来自后端实时统计；数字为 “—” 表示该项暂不可读取。">
+    <SectionHeading index="01" :eyebrow="tr('console.overview.eyebrow')" :title="tr('console.overview.title')" :description="tr('console.overview.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="statsLoading" @click="refresh">刷新</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="statsLoading" @click="refresh">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
@@ -278,35 +294,35 @@ watch(() => t.value?.status, (s, prev) => {
           </span>
           <span class="ov__stat-label">{{ card.label }}</span>
           <span v-if="card.hint" class="ov__stat-hint tm-xs">{{ card.hint }}</span>
-          <span v-else-if="card.error" class="ov__stat-hint tm-xs">暂不可读取</span>
+          <span v-else-if="card.error" class="ov__stat-hint tm-xs">{{ tr('console.overview.unreadable') }}</span>
         </component>
       </li>
     </ul>
 
-    <ConsoleNotice v-if="reviewMatches.length" tone="warn" title="有比赛等待裁判复核">
-      {{ reviewMatches.length }} 场比赛存在待复核对局，结束比赛前需要处理。
+    <ConsoleNotice v-if="reviewMatches.length" tone="warn" :title="tr('console.overview.reviewAlertTitle')">
+      {{ tr('console.overview.reviewAlertDesc', { count: reviewMatches.length }) }}
       <template #actions>
-        <TmButton size="sm" :to="{ name: 'console-bracket', params: { id: tid } }" icon-right="arrowRight">前往处理</TmButton>
+        <TmButton size="sm" :to="{ name: 'console-bracket', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.overview.reviewAlertAction') }}</TmButton>
       </template>
     </ConsoleNotice>
 
     <section class="ov__section">
-      <SectionHeading index="02" eyebrow="生命周期 LIFECYCLE" title="赛事阶段" :level="3">
+      <SectionHeading index="02" :eyebrow="tr('console.overview.lifeEyebrow')" :title="tr('console.overview.lifeTitle')" :level="3">
         <template #actions>
-          <TmButton v-if="canManage && t.status !== 'ARCHIVED'" size="sm" icon-left="pencil" @click="editOpen = true">编辑赛事配置</TmButton>
+          <TmButton v-if="canManage && t.status !== 'ARCHIVED'" size="sm" icon-left="pencil" @click="editOpen = true">{{ tr('console.overview.editConfig') }}</TmButton>
         </template>
       </SectionHeading>
       <div class="panel panel--pad ov__life">
         <LifecycleStepper :status="t.status" />
 
-        <ConsoleNotice v-if="!canManage" tone="lock" title="仅主办 / 管理员可以变更赛事状态">
-          你可以查看当前阶段，但状态流转需要 HOST 或 ADMIN 角色。
+        <ConsoleNotice v-if="!canManage" tone="lock" :title="tr('console.overview.manageOnlyTitle')">
+          {{ tr('console.overview.manageOnlyDesc') }}
         </ConsoleNotice>
 
         <div v-if="nextStep && canManage" class="ov__next">
           <div>
-            <p class="tm-eyebrow">下一步 NEXT</p>
-            <p class="ov__next-title">进入「{{ nextStep.label }}」</p>
+            <p class="tm-eyebrow">{{ tr('console.overview.nextEyebrow') }}</p>
+            <p class="ov__next-title">{{ tr('console.overview.enterStage', { label: nextStep.label }) }}</p>
             <p class="tm-sm tm-secondary">{{ nextStep.hint }}</p>
           </div>
           <TmButton
@@ -316,17 +332,17 @@ watch(() => t.value?.status, (s, prev) => {
             :disabled="!!transitioning"
             @click="transition(nextStep.status)"
           >
-            变更为{{ nextStep.label }}
+            {{ tr('console.overview.changeTo', { label: nextStep.label }) }}
           </TmButton>
         </div>
 
         <div class="ov__transitions">
-          <p class="tm-eyebrow">所有状态 STATES</p>
+          <p class="tm-eyebrow">{{ tr('console.overview.allStatesEyebrow') }}</p>
           <ul>
             <li v-for="x in transitions" :key="x.status" :class="{ 'is-ok': x.ok, 'is-danger': x.danger }">
               <StatusStamp type="tournament" :status="x.status" size="sm" />
               <span class="ov__tr-text">
-                <template v-if="x.ok">{{ x.danger ? '可归档（不可恢复）' : '可直接流转' }}</template>
+                <template v-if="x.ok">{{ x.danger ? tr('console.overview.canArchive') : tr('console.overview.canTransition') }}</template>
                 <template v-else>{{ x.reason }}</template>
               </span>
               <TmButton
@@ -337,7 +353,7 @@ watch(() => t.value?.status, (s, prev) => {
                 :loading="transitioning === x.status"
                 @click="transition(x.status)"
               >
-                {{ x.danger ? '归档' : '变更' }}
+                {{ x.danger ? tr('console.overview.archive') : tr('console.overview.change') }}
               </TmButton>
             </li>
           </ul>
@@ -347,7 +363,7 @@ watch(() => t.value?.status, (s, prev) => {
 
     <div class="ov__grid">
       <section class="ov__section">
-        <SectionHeading index="03" eyebrow="配置 CONFIG" title="赛事配置" :level="3" />
+        <SectionHeading index="03" :eyebrow="tr('console.overview.configEyebrow')" :title="tr('console.overview.configTitle')" :level="3" />
         <dl class="panel panel--pad ov__config">
           <div v-for="[k, v] in configRows" :key="k">
             <dt>{{ k }}</dt>
@@ -357,7 +373,7 @@ watch(() => t.value?.status, (s, prev) => {
       </section>
 
       <section class="ov__section">
-        <SectionHeading index="04" eyebrow="工作区 SECTIONS" title="快速入口" :level="3" />
+        <SectionHeading index="04" :eyebrow="tr('console.overview.shortcutsEyebrow')" :title="tr('console.overview.shortcutsTitle')" :level="3" />
         <ul class="ov__shortcuts">
           <li v-for="s in shortcuts" :key="s.name">
             <RouterLink :to="{ name: s.name, params: { id: tid } }" class="ov__shortcut panel">

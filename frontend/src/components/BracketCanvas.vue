@@ -1,9 +1,10 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import BracketMatchCard from './BracketMatchCard.vue'
 import TmIcon from './TmIcon.vue'
 import { useIsMobile } from '@/composables/useMediaQuery'
-import { BRACKET_SECTION_LABELS } from '@/utils/labels'
+import { bracketSectionLabel } from '@/utils/labels'
 
 /**
  * Visual single / double elimination bracket.
@@ -28,6 +29,7 @@ const CARD_H = 88
 const PITCH = 104
 const HEAD = 34
 
+const { t } = useI18n()
 const isMobile = useIsMobile()
 const zoom = ref(1)
 const viewport = ref(null)
@@ -37,9 +39,9 @@ const sectionKey = (s) => (s === 'GRAND_FINAL_RESET' ? 'GRAND_FINAL' : s || 'WIN
 
 function roundTitle(r) {
   if (r.roundName) return r.roundName
-  if (r.section === 'GRAND_FINAL') return 'Grand Final'
-  if (r.section === 'GRAND_FINAL_RESET') return 'Grand Final Reset'
-  return `Round ${r.roundNumber ?? ''}`.trim()
+  if (r.section === 'GRAND_FINAL') return t('tournament.bracket.grandFinal')
+  if (r.section === 'GRAND_FINAL_RESET') return t('tournament.bracket.grandFinalReset')
+  return t('tournament.bracket.roundFallback', { n: r.roundNumber ?? '' }).trim()
 }
 
 const sections = computed(() => {
@@ -66,7 +68,7 @@ const sections = computed(() => {
       section: r.section,
       matches: [...(r.matches || [])].sort((a, b) => (a.matchNumber ?? a.id) - (b.matchNumber ?? b.id)),
     }))
-    out.push({ key, label: BRACKET_SECTION_LABELS[key] || key, columns, layout: layoutSection(columns) })
+    out.push({ key, label: bracketSectionLabel(key, t) || key, columns, layout: layoutSection(columns) })
   }
   return out
 })
@@ -189,8 +191,8 @@ onMounted(() => {
   <div class="bc" :class="{ 'bc--mobile': isMobile }">
     <template v-if="isMobile">
       <label class="bc__select">
-        <span class="tm-eyebrow">轮次 ROUND</span>
-        <el-select v-model="activeColumn" size="large" aria-label="选择轮次" :teleported="true">
+        <span class="tm-eyebrow">{{ t('tournament.bracket.roundLabel') }}</span>
+        <el-select v-model="activeColumn" size="large" :aria-label="t('tournament.bracket.selectRoundAria')" :teleported="true">
           <el-option v-for="c in flatColumns" :key="c.id" :label="c.label" :value="c.id" />
         </el-select>
       </label>
@@ -208,21 +210,21 @@ onMounted(() => {
     </template>
 
     <template v-else>
-      <div class="bc__toolbar" role="toolbar" aria-label="对阵图缩放">
-        <button type="button" class="bc__tool" aria-label="缩小" :disabled="zoom <= 0.5" @click="setZoom(zoom - 0.1)">
+      <div class="bc__toolbar" role="toolbar" :aria-label="t('tournament.bracket.zoomToolbarAria')">
+        <button type="button" class="bc__tool" :aria-label="t('tournament.bracket.zoomOut')" :disabled="zoom <= 0.5" @click="setZoom(zoom - 0.1)">
           <TmIcon name="zoomOut" :size="16" />
         </button>
         <span class="bc__zoom tm-num" aria-live="polite">{{ Math.round(zoom * 100) }}%</span>
-        <button type="button" class="bc__tool" aria-label="放大" :disabled="zoom >= 1.4" @click="setZoom(zoom + 0.1)">
+        <button type="button" class="bc__tool" :aria-label="t('tournament.bracket.zoomIn')" :disabled="zoom >= 1.4" @click="setZoom(zoom + 0.1)">
           <TmIcon name="zoomIn" :size="16" />
         </button>
         <button type="button" class="bc__tool bc__tool--text" @click="setZoom(1)">100%</button>
         <button type="button" class="bc__tool bc__tool--text" @click="fit">
-          <TmIcon name="fit" :size="15" /> 适应宽度
+          <TmIcon name="fit" :size="15" /> {{ t('tournament.bracket.fitWidth') }}
         </button>
       </div>
 
-      <div ref="viewport" class="bc__viewport" tabindex="0" aria-label="对阵图，可横向滚动">
+      <div ref="viewport" class="bc__viewport" tabindex="0" :aria-label="t('tournament.bracket.canvasAria')">
         <section v-for="s in sections" :key="s.key" class="bc__section" :aria-label="s.label">
           <h3 v-if="sections.length > 1" class="bc__section-title tm-eyebrow">
             <span class="bc__section-dot" :class="`is-${s.key.toLowerCase()}`" aria-hidden="true" />

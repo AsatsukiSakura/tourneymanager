@@ -1,16 +1,17 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mappools as mappoolsApi, osu as osuApi, tournaments as tournamentsApi, toApiError } from '@/api'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import {
   SLOT_CATEGORIES,
   SLOT_NAMES,
-  SLOT_NAMES_ZH,
-  STAGE_TYPE_LABELS,
   OSU_BEATMAP_URL,
   slotLabel,
+  slotNameLocal,
+  stageTypeLabel,
   sortSlots,
 } from '@/utils/labels'
 import { formatDateTime, formatDecimal, formatDuration } from '@/utils/format'
@@ -25,6 +26,8 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const route = useRoute()
 const isMobile = useIsMobile()
+const { t, locale } = useI18n()
+const listSep = computed(() => (locale.value.startsWith('zh') || locale.value === 'ja' ? '、' : ', '))
 
 const tid = computed(() => String(route.params.id))
 const pid = computed(() => String(route.params.mappoolId))
@@ -55,13 +58,13 @@ function strOrNull(v) {
   const s = v === null || v === undefined ? '' : String(v).trim()
   return s ? s : null
 }
-function describeError(e, fallback = '操作失败，请稍后重试') {
+function describeError(e, fallback = t('common.operationFailed')) {
   const err = toApiError(e)
   if (err.code === 'ABORTED') return ''
-  if (err.status === 401) return '登录状态已失效，请重新登录后再试'
-  if (err.status === 403) return '你没有该赛事的图池管理权限（需要 HOST / ADMIN / MAPPOOLER）'
-  if (err.status === 404) return '图池或槽位不存在，可能已被删除'
-  if (err.code === 'TOURNAMENT_ARCHIVED') return '赛事已归档，图池不可再修改'
+  if (err.status === 401) return t('mappool.err401')
+  if (err.status === 403) return t('mappool.err403')
+  if (err.status === 404) return t('mappool.err404')
+  if (err.code === 'TOURNAMENT_ARCHIVED') return t('mappool.errArchived')
   return err.message || fallback
 }
 
@@ -73,11 +76,11 @@ const myPermissions = ref(null)
 
 const errorTitle = computed(() => {
   const s = error.value?.status
-  if (s === 403) return '没有图池编辑权限'
-  if (s === 404) return '图池不存在'
-  return '图池加载失败'
+  if (s === 403) return t('mappool.errNoPermTitle')
+  if (s === 404) return t('mappool.errNotFoundTitle')
+  return t('mappool.errLoadTitle')
 })
-const errorText = computed(() => (error.value ? describeError(error.value, '请稍后重试') : ''))
+const errorText = computed(() => (error.value ? describeError(error.value, t('common.retryLater')) : ''))
 
 async function load({ silent = false } = {}) {
   if (!silent) loading.value = true
@@ -90,7 +93,7 @@ async function load({ silent = false } = {}) {
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !pool.value) error.value = err
-    else ElMessage.error(describeError(err, '刷新图池失败'))
+    else ElMessage.error(describeError(err, t('mappool.refreshFailed')))
   } finally {
     loading.value = false
   }
@@ -109,12 +112,16 @@ const canEdit = computed(() => !myPermissions.value || myPermissions.value.inclu
 
 const slots = computed(() => sortSlots(pool.value?.slots || []))
 const groups = computed(() =>
-  SLOT_CATEGORIES.map((cat) => ({
-    category: cat,
-    name: SLOT_NAMES[cat],
-    nameZh: SLOT_NAMES_ZH[cat],
-    slots: slots.value.filter((s) => s.category === cat),
-  })),
+  SLOT_CATEGORIES.map((cat) => {
+    const nameLocal = slotNameLocal(cat, t)
+    return {
+      category: cat,
+      name: SLOT_NAMES[cat],
+      nameLocal,
+      showLocal: Boolean(nameLocal && nameLocal !== SLOT_NAMES[cat]),
+      slots: slots.value.filter((s) => s.category === cat),
+    }
+  }),
 )
 const filledGroups = computed(() => groups.value.filter((g) => g.slots.length))
 const emptyGroups = computed(() => groups.value.filter((g) => !g.slots.length))
@@ -125,13 +132,13 @@ const checks = computed(() => {
   const list = []
   const all = slots.value
   if (!all.length) {
-    list.push({ level: 'danger', text: '图池中还没有任何槽位。' })
+    list.push({ level: 'danger', text: t('mappool.checkEmpty') })
     return list
   }
   list.push(
     hasTb.value
-      ? { level: 'ok', text: '已设置 TB 决胜图。' }
-      : { level: 'warning', text: '尚未设置 TB 决胜图（淘汰赛图池通常需要 1 张）。' },
+      ? { level: 'ok', text: t('mappool.checkHasTb') }
+      : { level: 'warning', text: t('mappool.checkNoTb') },
   )
   const byMap = new Map()
   for (const s of all) {
@@ -140,24 +147,26 @@ const checks = computed(() => {
   }
   const dups = [...byMap.entries()].filter(([, labels]) => labels.length > 1)
   if (dups.length) {
-    for (const [id, labels] of dups) list.push({ level: 'warning', text: `谱面 #${id} 在多个槽位重复出现：${labels.join('、')}` })
+    for (const [id, labels] of dups) {
+      list.push({ level: 'warning', text: t('mappool.checkDup', { id, labels: labels.join(listSep.value) }) })
+    }
   } else {
-    list.push({ level: 'ok', text: '没有重复的谱面。' })
+    list.push({ level: 'ok', text: t('mappool.checkNoDup') })
   }
   const modes = new Set(all.map((s) => s.mode).filter(Boolean))
-  if (modes.size > 1) list.push({ level: 'warning', text: `槽位包含多种游戏模式：${[...modes].join(' / ')}` })
+  if (modes.size > 1) list.push({ level: 'warning', text: t('mappool.checkMultiMode', { modes: [...modes].join(' / ') }) })
   const incomplete = all.filter((s) => !s.artist || !s.title || !s.version)
   if (incomplete.length) {
     list.push({
       level: 'warning',
-      text: `${incomplete.map((s) => s.label).join('、')} 缺少艺术家 / 标题 / 难度信息。`,
+      text: t('mappool.checkIncomplete', { labels: incomplete.map((s) => s.label).join(listSep.value) }),
     })
   }
   for (const g of groups.value) {
     if (g.category === 'TB' || g.slots.length < 2) continue
     const idx = g.slots.map((s) => s.orderIndex)
     const max = Math.max(...idx)
-    if (max !== idx.length) list.push({ level: 'info', text: `${g.category} 序号不连续（${idx.join(', ')}）。` })
+    if (max !== idx.length) list.push({ level: 'info', text: t('mappool.checkGap', { cat: g.category, idx: idx.join(', ') }) })
   }
   return list
 })
@@ -182,15 +191,15 @@ async function saveInfo() {
   infoErrors.description = ''
   const name = info.name.trim()
   if (!name) {
-    infoErrors.name = '请填写图池名称'
+    infoErrors.name = t('mappool.nameRequired')
     return
   }
   if (name.length > 100) {
-    infoErrors.name = '图池名称不能超过 100 个字符'
+    infoErrors.name = t('mappool.nameMax')
     return
   }
   if (info.description.length > 500) {
-    infoErrors.description = '图池说明不能超过 500 个字符'
+    infoErrors.description = t('mappool.descMax')
     return
   }
   infoSaving.value = true
@@ -198,13 +207,13 @@ async function saveInfo() {
     const updated = await mappoolsApi.update(pid.value, { name, description: strOrNull(info.description) })
     if (updated && typeof updated === 'object') pool.value = updated
     syncInfo()
-    ElMessage.success('图池信息已保存')
+    ElMessage.success(t('mappool.infoSaved'))
     await load({ silent: true })
   } catch (e) {
     const err = toApiError(e)
     if (err.fieldErrors.name) infoErrors.name = err.fieldErrors.name
     if (err.fieldErrors.description) infoErrors.description = err.fieldErrors.description
-    ElMessage.error(describeError(err, '保存图池信息失败'))
+    ElMessage.error(describeError(err, t('mappool.infoSaveFailed')))
   } finally {
     infoSaving.value = false
   }
@@ -213,9 +222,9 @@ async function saveInfo() {
 onBeforeRouteLeave(async () => {
   if (!infoDirty.value && !slotDialog.open) return true
   try {
-    await ElMessageBox.confirm('有尚未保存的修改，离开后将丢失。确定离开吗？', '放弃未保存的修改', {
-      confirmButtonText: '离开',
-      cancelButtonText: '继续编辑',
+    await ElMessageBox.confirm(t('mappool.leaveConfirm'), t('common.discardTitle'), {
+      confirmButtonText: t('common.leave'),
+      cancelButtonText: t('common.keepEditing'),
       type: 'warning',
     })
     return true
@@ -234,10 +243,10 @@ async function doPublish() {
     const updated = await mappoolsApi.publish(pid.value)
     if (updated && typeof updated === 'object') pool.value = updated
     publishDialog.value = false
-    ElMessage.success('图池已发布，选手与直播叠加现在可见')
+    ElMessage.success(t('mappool.publishedToast'))
     await load({ silent: true })
   } catch (e) {
-    ElMessage.error(describeError(e, '发布失败'))
+    ElMessage.error(describeError(e, t('mappool.publishFailed')))
   } finally {
     publishing.value = false
   }
@@ -246,9 +255,9 @@ async function doPublish() {
 async function doUnpublish() {
   try {
     await ElMessageBox.confirm(
-      '撤回后，公开图池页、选手端与直播叠加将不再显示该图池，比赛页的槽位标签也会隐藏。确定撤回发布吗？',
-      '撤回图池发布',
-      { confirmButtonText: '撤回发布', cancelButtonText: '取消', type: 'warning' },
+      t('mappool.unpublishConfirm'),
+      t('mappool.unpublishTitle'),
+      { confirmButtonText: t('mappool.unpublish'), cancelButtonText: t('common.cancel'), type: 'warning' },
     )
   } catch {
     return
@@ -257,10 +266,10 @@ async function doUnpublish() {
   try {
     const updated = await mappoolsApi.unpublish(pid.value)
     if (updated && typeof updated === 'object') pool.value = updated
-    ElMessage.success('已撤回发布，图池回到草稿状态')
+    ElMessage.success(t('mappool.unpublishedToast'))
     await load({ silent: true })
   } catch (e) {
-    ElMessage.error(describeError(e, '撤回发布失败'))
+    ElMessage.error(describeError(e, t('mappool.unpublishFailed')))
   } finally {
     publishing.value = false
   }
@@ -374,7 +383,7 @@ const metaMissing = computed(() => {
 async function fetchFromOsu() {
   const id = intOrNull(slotDialog.form.beatmapId)
   if (!id || Number.isNaN(id) || id <= 0) {
-    slotDialog.errors = { ...slotDialog.errors, beatmapId: '请先填写有效的谱面 ID（纯数字）' }
+    slotDialog.errors = { ...slotDialog.errors, beatmapId: t('mappool.beatmapIdFetchInvalid') }
     return
   }
   slotDialog.errors = { ...slotDialog.errors, beatmapId: '' }
@@ -394,22 +403,26 @@ async function fetchFromOsu() {
     if (b.totalLength != null) f.totalLength = Number(b.totalLength)
     if (b.bpm != null) f.bpm = Number(b.bpm)
     fetchState.kind = 'success'
-    fetchState.text = `已拉取：${b.artist || '—'} — ${b.title || '—'} [${b.version || '—'}]`
+    fetchState.text = t('mappool.fetchOk', {
+      artist: b.artist || '—',
+      title: b.title || '—',
+      version: b.version || '—',
+    })
     slotDialog.manualRequired = false
   } catch (e) {
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     fetchState.kind = 'error'
     if (err.status === 503) {
-      fetchState.text = 'osu! API 暂不可用（可能未配置 Client 凭据）。请在下方手动填写艺术家、标题和难度名，手填齐全即可保存。'
+      fetchState.text = t('mappool.fetch503')
       slotDialog.manualRequired = true
     } else if (err.status === 502) {
-      fetchState.text = 'osu! 上游请求失败，请稍后重试，或直接手动填写谱面信息。'
+      fetchState.text = t('mappool.fetch502')
       slotDialog.manualRequired = true
     } else if (err.status === 404) {
-      fetchState.text = `osu! 上没有找到谱面 #${id}，请确认填写的是难度 ID（beatmap id）而不是谱面集 ID。`
+      fetchState.text = t('mappool.fetch404', { id })
     } else {
-      fetchState.text = describeError(err, '拉取谱面失败，请手动填写')
+      fetchState.text = describeError(err, t('mappool.fetchFailed'))
     }
   } finally {
     fetchState.loading = false
@@ -421,23 +434,23 @@ function validateSlot() {
   const errors = {}
   const order = intOrNull(f.orderIndex)
   if (f.category !== 'TB' && (order === null || Number.isNaN(order) || order < 1 || order > 99)) {
-    errors.orderIndex = '序号需为 1–99 的整数'
+    errors.orderIndex = t('mappool.orderInvalid')
   }
   const bid = intOrNull(f.beatmapId)
-  if (bid === null) errors.beatmapId = '请填写谱面 ID'
-  else if (Number.isNaN(bid) || bid <= 0 || bid > 2147483647) errors.beatmapId = '谱面 ID 必须为正整数'
+  if (bid === null) errors.beatmapId = t('mappool.beatmapIdRequired')
+  else if (Number.isNaN(bid) || bid <= 0 || bid > 2147483647) errors.beatmapId = t('mappool.beatmapIdInvalid')
   const sid = intOrNull(f.beatmapsetId)
-  if (sid !== null && (Number.isNaN(sid) || sid <= 0 || sid > 2147483647)) errors.beatmapsetId = '谱面集 ID 必须为正整数'
-  if (f.starRating != null && (f.starRating < 0 || f.starRating > 99.99)) errors.starRating = '星数需在 0–99.99 之间'
-  if (f.bpm != null && (f.bpm < 0 || f.bpm > 10000)) errors.bpm = 'BPM 需在 0–10000 之间'
+  if (sid !== null && (Number.isNaN(sid) || sid <= 0 || sid > 2147483647)) errors.beatmapsetId = t('mappool.beatmapsetInvalid')
+  if (f.starRating != null && (f.starRating < 0 || f.starRating > 99.99)) errors.starRating = t('mappool.starInvalid')
+  if (f.bpm != null && (f.bpm < 0 || f.bpm > 10000)) errors.bpm = t('mappool.bpmInvalid')
   if (f.totalLength != null && (f.totalLength < 0 || f.totalLength > 86400 || !Number.isInteger(Number(f.totalLength)))) {
-    errors.totalLength = '时长需为 0–86400 的整数秒'
+    errors.totalLength = t('mappool.lengthInvalid')
   }
-  if (f.customNote.length > 500) errors.customNote = '备注不能超过 500 个字符'
+  if (f.customNote.length > 500) errors.customNote = t('mappool.slotNoteMax')
   if (slotDialog.manualRequired) {
-    if (!f.artist.trim()) errors.artist = 'osu! 不可用时请手动填写'
-    if (!f.title.trim()) errors.title = 'osu! 不可用时请手动填写'
-    if (!f.version.trim()) errors.version = 'osu! 不可用时请手动填写'
+    if (!f.artist.trim()) errors.artist = t('mappool.manualRequired')
+    if (!f.title.trim()) errors.title = t('mappool.manualRequired')
+    if (!f.version.trim()) errors.version = t('mappool.manualRequired')
   }
   slotDialog.errors = errors
   return Object.keys(errors).length === 0
@@ -470,10 +483,10 @@ async function submitSlot() {
   try {
     if (slotDialog.editing) {
       await mappoolsApi.updateSlot(slotDialog.editing.id, body)
-      ElMessage.success(`已更新槽位 ${previewLabel.value}`)
+      ElMessage.success(t('mappool.slotUpdated', { label: previewLabel.value }))
     } else {
       await mappoolsApi.createSlot(pid.value, body)
-      ElMessage.success(`已添加槽位 ${previewLabel.value}`)
+      ElMessage.success(t('mappool.slotAdded', { label: previewLabel.value }))
     }
     slotDialog.open = false
     await load({ silent: true })
@@ -487,8 +500,8 @@ async function submitSlot() {
       slotDialog.manualRequired = true
       slotDialog.banner = {
         kind: 'warning',
-        title: '服务器无法从 osu! 自动拉取谱面信息',
-        text: '艺术家 / 标题 / 难度名任一留空时，服务器会尝试请求 osu! API，但当前 osu! 不可用。请手动填写这三项（以及可选的星数、BPM、时长）后再次保存——手填齐全时不会请求 osu!。',
+        title: t('mappool.manualBannerTitle'),
+        text: t('mappool.manualBannerDesc'),
       }
       await nextTick()
       artistInput.value?.focus?.()
@@ -496,10 +509,10 @@ async function submitSlot() {
       slotDialog.banner = {
         kind: 'danger',
         title: f409Title(err),
-        text: err.message || '该槽位与现有槽位冲突',
+        text: err.message || t('mappool.conflictFallback'),
       }
     } else {
-      slotDialog.banner = { kind: 'danger', title: '保存失败', text: describeError(err, '保存槽位失败') }
+      slotDialog.banner = { kind: 'danger', title: t('console.stages.saveFailed'), text: describeError(err, t('mappool.slotSaveFailed')) }
     }
   } finally {
     slotDialog.saving = false
@@ -507,31 +520,33 @@ async function submitSlot() {
 }
 
 function f409Title(err) {
-  const msg = `${err.code} ${err.message}`
-  if (/TB/i.test(msg)) return '每个图池只能有 1 个 TB'
-  if (/DUPLICATE|已存在|重复/.test(msg)) return `槽位 ${previewLabel.value} 已存在`
-  return '槽位冲突'
+  const code = err.code || ''
+  if (code === 'TB_SLOT_EXISTS' || /TB/i.test(code)) return t('mappool.tbLimit')
+  if (code === 'SLOT_EXISTS' || code === 'SLOT_LABEL_EXISTS' || /DUPLICATE|EXISTS/i.test(code)) {
+    return t('mappool.conflictExists', { label: previewLabel.value })
+  }
+  return t('mappool.conflictTitle')
 }
 
 async function removeSlot(slot) {
   try {
     await ElMessageBox.confirm(
-      `确定删除槽位 ${slot.label}（${slot.artist || '—'} — ${slot.title || '—'}）吗？此操作不可撤销。`,
-      '删除槽位',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning', confirmButtonClass: 'el-button--danger' },
+      t('mappool.deleteConfirm', { label: slot.label, artist: slot.artist || '—', title: slot.title || '—' }),
+      t('mappool.deleteTitle'),
+      { confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), type: 'warning', confirmButtonClass: 'el-button--danger' },
     )
   } catch {
     return
   }
   try {
     await mappoolsApi.deleteSlot(slot.id)
-    ElMessage.success(`已删除槽位 ${slot.label}`)
+    ElMessage.success(t('mappool.slotDeleted', { label: slot.label }))
   } catch (e) {
     const err = toApiError(e)
     if (err.status === 409) {
-      ElMessage.error(`无法删除 ${slot.label}：${err.message || '已被资格赛成绩或比赛对局引用'}`)
+      ElMessage.error(t('mappool.slotDeleteConflict', { label: slot.label, msg: err.message || t('mappool.slotDeleteUsed') }))
     } else {
-      ElMessage.error(describeError(err, '删除槽位失败'))
+      ElMessage.error(describeError(err, t('mappool.slotDeleteFailed')))
     }
   } finally {
     await load({ silent: true })
@@ -562,8 +577,8 @@ function bpmText(v) {
 
 <template>
   <div class="mpe container container--wide page-section">
-    <nav class="mpe__crumbs" aria-label="面包屑">
-      <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">返回赛段与图池</TmButton>
+    <nav class="mpe__crumbs" :aria-label="t('common.breadcrumb')">
+      <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">{{ t('mappool.backToStages') }}</TmButton>
       <span class="tm-eyebrow">CONSOLE / MAPPOOL EDITOR · #{{ pid }}</span>
     </nav>
 
@@ -573,7 +588,7 @@ function bpmText(v) {
     </div>
 
     <ErrorState v-else-if="error && !pool" :title="errorTitle" :error="errorText" @retry="load()">
-      <TmButton size="sm" :to="backTo">返回赛段</TmButton>
+      <TmButton size="sm" :to="backTo">{{ t('mappool.backToStagesShort') }}</TmButton>
     </ErrorState>
 
     <template v-else-if="pool">
@@ -581,23 +596,23 @@ function bpmText(v) {
       <header class="mpe-hero panel ticket-lg">
         <div class="mpe-hero__main">
           <p class="tm-eyebrow">
-            {{ STAGE_TYPE_LABELS[pool.stageType] || pool.stageType || '赛段' }} · {{ pool.stageName || '—' }}
+            {{ pool.stageType ? stageTypeLabel(pool.stageType, t) : t('mappool.stageFallback') }} · {{ pool.stageName || '—' }}
           </p>
-          <h1 class="tm-h1 mpe-hero__title break-anywhere">{{ pool.name || '未命名图池' }}</h1>
+          <h1 class="tm-h1 mpe-hero__title break-anywhere">{{ pool.name || t('mappool.unnamedPool') }}</h1>
           <div class="cluster mpe-hero__stamps">
-            <StatusStamp v-if="pool.published" kind="success" label="已发布 PUBLISHED" dot />
-            <StatusStamp v-else kind="warning" label="草稿 DRAFT" />
-            <StatusStamp v-if="!canEdit" kind="muted" label="只读" />
+            <StatusStamp v-if="pool.published" kind="success" :label="t('mappool.publishedStamp')" dot />
+            <StatusStamp v-else kind="warning" :label="t('mappool.draftStamp')" />
+            <StatusStamp v-if="!canEdit" kind="muted" :label="t('common.readonly')" />
             <span class="tm-xs tm-muted tm-num">
-              {{ slots.length }} 个槽位
-              <template v-if="pool.publishedAt"> · 发布于 {{ formatDateTime(pool.publishedAt) }}</template>
-              <template v-if="pool.updatedAt"> · 更新于 {{ formatDateTime(pool.updatedAt) }}</template>
+              {{ t('console.stages.slotsCount', { count: slots.length }) }}
+              <template v-if="pool.publishedAt"> · {{ t('common.publishedAt', { time: formatDateTime(pool.publishedAt) }) }}</template>
+              <template v-if="pool.updatedAt"> · {{ t('common.updatedAt', { time: formatDateTime(pool.updatedAt) }) }}</template>
             </span>
           </div>
         </div>
         <div class="mpe-hero__actions">
-          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">刷新</TmButton>
-          <TmButton variant="secondary" size="sm" icon-left="external" :to="publicTo">公开图池页</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">{{ t('common.refresh') }}</TmButton>
+          <TmButton variant="secondary" size="sm" icon-left="external" :to="publicTo">{{ t('mappool.publicPoolPage') }}</TmButton>
           <TmButton
             v-if="pool.published"
             variant="danger"
@@ -606,7 +621,7 @@ function bpmText(v) {
             :loading="publishing"
             :disabled="!canEdit"
             @click="doUnpublish"
-          >撤回发布</TmButton>
+          >{{ t('mappool.unpublish') }}</TmButton>
           <TmButton
             v-else
             variant="signal"
@@ -614,34 +629,34 @@ function bpmText(v) {
             icon-left="broadcast"
             :disabled="!canEdit || !slots.length"
             @click="publishDialog = true"
-          >发布图池</TmButton>
+          >{{ t('mappool.publishPool') }}</TmButton>
         </div>
       </header>
 
       <p v-if="!canEdit" class="mpe-note" role="note">
-        <TmIcon name="info" :size="16" /> 你在该赛事没有图池编辑权限，修改操作会被服务器拒绝。
+        <TmIcon name="info" :size="16" /> {{ t('mappool.noPermNote') }}
       </p>
 
       <!-- 01 Info -->
       <section class="mpe-section" aria-labelledby="pool-info-h">
-        <SectionHeading id="pool-info-h" index="01" eyebrow="POOL INFO" title="图池信息" :level="2"
-          description="名称与说明会显示在公开图池页与直播叠加上。" />
+        <SectionHeading id="pool-info-h" index="01" eyebrow="POOL INFO" :title="t('mappool.infoTitle')" :level="2"
+          :description="t('mappool.infoDesc')" />
         <form class="mpe-info panel panel--pad" @submit.prevent="saveInfo">
           <div class="mpe-info__grid">
             <label class="mpe-field">
-              <span class="mpe-field__label">图池名称 <em>*</em></span>
-              <el-input v-model="info.name" maxlength="100" show-word-limit placeholder="例如 Quarterfinals Mappool" :disabled="!canEdit" />
+              <span class="mpe-field__label">{{ t('mappool.nameLabel') }} <em>*</em></span>
+              <el-input v-model="info.name" maxlength="100" show-word-limit :placeholder="t('mappool.namePlaceholder')" :disabled="!canEdit" />
               <span v-if="infoErrors.name" class="mpe-field__err">{{ infoErrors.name }}</span>
             </label>
             <label class="mpe-field mpe-field--wide">
-              <span class="mpe-field__label">图池说明</span>
+              <span class="mpe-field__label">{{ t('mappool.descLabel') }}</span>
               <el-input
                 v-model="info.description"
                 type="textarea"
                 :autosize="{ minRows: 2, maxRows: 6 }"
                 maxlength="500"
                 show-word-limit
-                placeholder="给选手与解说的补充说明（可选）"
+                :placeholder="t('mappool.descPlaceholder')"
                 :disabled="!canEdit"
               />
               <span v-if="infoErrors.description" class="mpe-field__err">{{ infoErrors.description }}</span>
@@ -649,11 +664,11 @@ function bpmText(v) {
           </div>
           <div class="mpe-info__foot">
             <span class="tm-xs" :class="infoDirty ? 'mpe-dirty' : 'tm-muted'">
-              {{ infoDirty ? '● 有未保存的修改' : '已保存' }}
+              {{ infoDirty ? t('mappool.dirty') : t('common.saved') }}
             </span>
             <div class="cluster">
-              <TmButton v-if="infoDirty" variant="ghost" size="sm" @click="syncInfo">还原</TmButton>
-              <TmButton type="submit" variant="primary" size="sm" :loading="infoSaving" :disabled="!infoDirty || !canEdit">保存信息</TmButton>
+              <TmButton v-if="infoDirty" variant="ghost" size="sm" @click="syncInfo">{{ t('common.reset') }}</TmButton>
+              <TmButton type="submit" variant="primary" size="sm" :loading="infoSaving" :disabled="!infoDirty || !canEdit">{{ t('mappool.saveInfo') }}</TmButton>
             </div>
           </div>
         </form>
@@ -661,15 +676,15 @@ function bpmText(v) {
 
       <!-- 02 Slots -->
       <section class="mpe-section" aria-labelledby="pool-slots-h">
-        <SectionHeading id="pool-slots-h" index="02" eyebrow="SLOTS" title="槽位编排" :level="2"
-          description="按 NM → HD → HR → DT → FM → TB 排列；标签由服务器根据类别与序号生成。">
+        <SectionHeading id="pool-slots-h" index="02" eyebrow="SLOTS" :title="t('mappool.slotsTitle')" :level="2"
+          :description="t('mappool.slotsDesc')">
           <template #actions>
-            <TmButton variant="primary" icon-left="plus" :disabled="!canEdit" @click="openAdd('NM')">添加槽位</TmButton>
+            <TmButton variant="primary" icon-left="plus" :disabled="!canEdit" @click="openAdd('NM')">{{ t('mappool.addSlot') }}</TmButton>
           </template>
         </SectionHeading>
 
         <!-- Outline -->
-        <div class="mpe-outline" role="list" aria-label="类别概览">
+        <div class="mpe-outline" role="list" :aria-label="t('mappool.outlineAria')">
           <button
             v-for="g in groups"
             :key="g.category"
@@ -680,7 +695,7 @@ function bpmText(v) {
             @click="g.slots.length ? scrollToGroup(g.category) : canEdit && openAdd(g.category)"
           >
             <SlotTicket :category="g.category" :show-index="false" size="sm" />
-            <span class="mpe-outline__name">{{ g.nameZh }}</span>
+            <span class="mpe-outline__name">{{ g.nameLocal }}</span>
             <span class="mpe-outline__count tm-num">{{ g.slots.length }}</span>
           </button>
         </div>
@@ -689,7 +704,7 @@ function bpmText(v) {
         <div class="mpe-checks panel panel--quiet" :class="{ 'has-warn': warnCount }">
           <p class="mpe-checks__title">
             <TmIcon :name="warnCount ? 'alert' : 'check'" :size="16" />
-            {{ warnCount ? `发布前检查 · ${warnCount} 项需要注意` : '发布前检查 · 全部通过' }}
+            {{ warnCount ? t('mappool.checksWarn', { count: warnCount }) : t('mappool.checksOk') }}
           </p>
           <ul class="mpe-checks__list">
             <li v-for="(c, i) in checks" :key="i" :class="`is-${c.level}`">
@@ -701,10 +716,10 @@ function bpmText(v) {
         <EmptyState
           v-if="!slots.length"
           icon="music"
-          title="图池还没有槽位"
-          description="添加第一个槽位：填写谱面 ID 后可以一键从 osu! 拉取谱面信息。"
+          :title="t('mappool.emptyTitle')"
+          :description="t('mappool.emptyDesc')"
         >
-          <TmButton variant="primary" icon-left="plus" :disabled="!canEdit" @click="openAdd('NM')">添加 NM1</TmButton>
+          <TmButton variant="primary" icon-left="plus" :disabled="!canEdit" @click="openAdd('NM')">{{ t('mappool.addNm1') }}</TmButton>
         </EmptyState>
 
         <div v-else class="mpe-groups">
@@ -719,7 +734,7 @@ function bpmText(v) {
               <SlotTicket :category="g.category" :show-index="false" size="lg" />
               <div class="mpe-group__title">
                 <h3 class="tm-h3">{{ g.name }}</h3>
-                <span class="tm-xs tm-muted">{{ g.nameZh }} · {{ g.slots.length }} 张</span>
+                <span class="tm-xs tm-muted"><template v-if="g.showLocal">{{ g.nameLocal }} · </template>{{ t('mappool.countUnit', { count: g.slots.length }) }}</span>
               </div>
               <TmButton
                 v-if="g.category !== 'TB'"
@@ -728,7 +743,7 @@ function bpmText(v) {
                 icon-left="plus"
                 :disabled="!canEdit"
                 @click="openAdd(g.category)"
-              >添加 {{ g.category }}</TmButton>
+              >{{ t('mappool.addCategory', { cat: g.category }) }}</TmButton>
             </header>
 
             <ol class="mpe-rows">
@@ -738,13 +753,13 @@ function bpmText(v) {
                 </div>
                 <div class="mpe-row__main">
                   <p class="mpe-row__title" :title="`${s.artist || '—'} — ${s.title || '—'}`">
-                    <span class="mpe-row__artist">{{ s.artist || '未知艺术家' }}</span>
+                    <span class="mpe-row__artist">{{ s.artist || t('common.unknownArtist') }}</span>
                     <span aria-hidden="true"> — </span>
-                    <span>{{ s.title || '未命名' }}</span>
+                    <span>{{ s.title || t('common.unnamed') }}</span>
                   </p>
                   <p class="mpe-row__meta">
                     <span class="mpe-row__ver">[{{ s.version || '—' }}]</span>
-                    <span v-if="s.mapper">mapped by {{ s.mapper }}</span>
+                    <span v-if="s.mapper">{{ t('common.mappedBy', { mapper: s.mapper }) }}</span>
                     <span v-if="s.mode" class="tm-num">{{ s.mode }}</span>
                   </p>
                   <p v-if="s.customNote" class="mpe-row__note">{{ s.customNote }}</p>
@@ -762,11 +777,11 @@ function bpmText(v) {
                   </div>
                 </dl>
                 <div class="mpe-row__actions">
-                  <TmButton variant="ghost" size="sm" icon-left="pencil" :disabled="!canEdit" :aria-label="`编辑 ${s.label}`" @click="openEdit(s)">
-                    <span v-if="!isMobile">编辑</span>
+                  <TmButton variant="ghost" size="sm" icon-left="pencil" :disabled="!canEdit" :aria-label="t('mappool.editSlotAria', { label: s.label })" @click="openEdit(s)">
+                    <span v-if="!isMobile">{{ t('common.edit') }}</span>
                   </TmButton>
-                  <TmButton variant="danger" size="sm" icon-left="close" :disabled="!canEdit" :aria-label="`删除 ${s.label}`" @click="removeSlot(s)">
-                    <span v-if="!isMobile">删除</span>
+                  <TmButton variant="danger" size="sm" icon-left="close" :disabled="!canEdit" :aria-label="t('mappool.deleteSlotAria', { label: s.label })" @click="removeSlot(s)">
+                    <span v-if="!isMobile">{{ t('common.delete') }}</span>
                   </TmButton>
                 </div>
               </li>
@@ -774,7 +789,7 @@ function bpmText(v) {
           </section>
 
           <div v-if="emptyGroups.length" class="mpe-empty-groups">
-            <span class="tm-xs tm-muted">尚无槽位的类别：</span>
+            <span class="tm-xs tm-muted">{{ t('mappool.emptyGroupsLabel') }}</span>
             <button
               v-for="g in emptyGroups"
               :key="g.category"
@@ -785,7 +800,7 @@ function bpmText(v) {
             >
               <TmIcon name="plus" :size="14" />
               <SlotTicket :category="g.category" :show-index="false" size="sm" />
-              {{ g.nameZh }}
+              {{ g.nameLocal }}
             </button>
           </div>
         </div>
@@ -796,7 +811,7 @@ function bpmText(v) {
     <el-dialog
       v-model="slotDialog.open"
       class="tm-dialog"
-      :title="slotDialog.editing ? `编辑槽位 ${slotDialog.editing.label}` : '添加槽位'"
+      :title="slotDialog.editing ? t('mappool.editSlotTitle', { label: slotDialog.editing.label }) : t('mappool.addSlot')"
       width="720px"
       :close-on-click-modal="false"
       append-to-body
@@ -811,8 +826,8 @@ function bpmText(v) {
         </div>
 
         <fieldset class="slot-form__block">
-          <legend class="mpe-field__label">类别与序号</legend>
-          <div class="slot-cats" role="radiogroup" aria-label="槽位类别">
+          <legend class="mpe-field__label">{{ t('mappool.categoryLegend') }}</legend>
+          <div class="slot-cats" role="radiogroup" :aria-label="t('mappool.categoryAria')">
             <button
               v-for="c in SLOT_CATEGORIES"
               :key="c"
@@ -822,79 +837,79 @@ function bpmText(v) {
               :class="{ 'is-active': slotDialog.form.category === c }"
               :aria-checked="slotDialog.form.category === c"
               :disabled="c === 'TB' && tbBlocked"
-              :title="c === 'TB' && tbBlocked ? '每个图池只能有 1 个 TB' : SLOT_NAMES[c]"
+              :title="c === 'TB' && tbBlocked ? t('mappool.tbLimit') : SLOT_NAMES[c]"
               @click="pickCategory(c)"
             >
               <SlotTicket :category="c" :show-index="false" size="md" />
-              <span class="slot-cat__name">{{ SLOT_NAMES_ZH[c] }}</span>
+              <span class="slot-cat__name">{{ slotNameLocal(c, t) }}</span>
             </button>
           </div>
           <div class="slot-form__row">
             <label v-if="slotDialog.form.category !== 'TB'" class="mpe-field slot-form__order">
-              <span class="mpe-field__label">序号 (1–99)</span>
+              <span class="mpe-field__label">{{ t('mappool.orderLabel') }}</span>
               <el-input-number v-model="slotDialog.form.orderIndex" :min="1" :max="99" :step="1" :precision="0" step-strictly />
               <span v-if="slotDialog.errors.orderIndex" class="mpe-field__err">{{ slotDialog.errors.orderIndex }}</span>
             </label>
             <div class="slot-form__preview">
-              <span class="mpe-field__label">生成标签</span>
+              <span class="mpe-field__label">{{ t('mappool.previewLabel') }}</span>
               <SlotTicket :category="slotDialog.form.category" :label="previewLabel" size="lg" />
             </div>
           </div>
           <p v-if="conflictSlot" class="slot-hint is-warning">
             <TmIcon name="alert" :size="14" />
-            {{ slotDialog.form.category === 'TB' ? '图池已经有 TB，每个图池最多 1 个。' : `${previewLabel} 已被占用（${conflictSlot.title || '—'}），保存时服务器会拒绝。` }}
+            {{ slotDialog.form.category === 'TB' ? t('mappool.tbConflict') : t('mappool.slotConflict', { label: previewLabel, title: conflictSlot.title || '—' }) }}
           </p>
         </fieldset>
 
         <fieldset class="slot-form__block">
-          <legend class="mpe-field__label">谱面</legend>
+          <legend class="mpe-field__label">{{ t('mappool.beatmapLegend') }}</legend>
           <div class="slot-form__lookup">
             <label class="mpe-field">
-              <span class="mpe-field__label">谱面 ID（beatmap id）<em>*</em></span>
-              <el-input v-model.trim="slotDialog.form.beatmapId" inputmode="numeric" placeholder="例如 1234567" clearable @keydown.enter.prevent="fetchFromOsu" />
+              <span class="mpe-field__label">{{ t('mappool.beatmapIdLabel') }}<em>*</em></span>
+              <el-input v-model.trim="slotDialog.form.beatmapId" inputmode="numeric" :placeholder="t('mappool.beatmapIdPlaceholder')" clearable @keydown.enter.prevent="fetchFromOsu" />
               <span v-if="slotDialog.errors.beatmapId" class="mpe-field__err">{{ slotDialog.errors.beatmapId }}</span>
             </label>
-            <TmButton variant="secondary" icon-left="refresh" :loading="fetchState.loading" @click="fetchFromOsu">从 osu! 拉取谱面</TmButton>
+            <TmButton variant="secondary" icon-left="refresh" :loading="fetchState.loading" @click="fetchFromOsu">{{ t('mappool.fetchBtn') }}</TmButton>
           </div>
           <p v-if="fetchState.text" class="slot-hint" :class="fetchState.kind === 'success' ? 'is-success' : 'is-warning'" role="status">
             <TmIcon :name="fetchState.kind === 'success' ? 'check' : 'alert'" :size="14" />{{ fetchState.text }}
           </p>
           <p v-if="duplicateMap" class="slot-hint is-warning">
-            <TmIcon name="alert" :size="14" />该谱面已在 {{ duplicateMap.label }} 中使用。
+            <TmIcon name="alert" :size="14" />{{ t('mappool.dupMapHint', { label: duplicateMap.label }) }}
           </p>
           <p v-else-if="!fetchState.text && metaMissing && !slotDialog.manualRequired" class="slot-hint">
-            <TmIcon name="info" :size="14" />艺术家 / 标题 / 难度名任一留空时，服务器保存时会自动向 osu! 拉取；osu! 不可用时请手动填写。
+            <TmIcon name="info" :size="14" />{{ t('mappool.autoFetchHint') }}
           </p>
 
           <div class="slot-form__grid">
             <label class="mpe-field">
-              <span class="mpe-field__label">艺术家 <em v-if="slotDialog.manualRequired">*</em></span>
+              <span class="mpe-field__label">{{ t('mappool.artist') }} <em v-if="slotDialog.manualRequired">*</em></span>
               <el-input ref="artistInput" v-model="slotDialog.form.artist" maxlength="255" />
               <span v-if="slotDialog.errors.artist" class="mpe-field__err">{{ slotDialog.errors.artist }}</span>
             </label>
             <label class="mpe-field">
-              <span class="mpe-field__label">标题 <em v-if="slotDialog.manualRequired">*</em></span>
+              <span class="mpe-field__label">{{ t('mappool.title') }} <em v-if="slotDialog.manualRequired">*</em></span>
               <el-input v-model="slotDialog.form.title" maxlength="255" />
               <span v-if="slotDialog.errors.title" class="mpe-field__err">{{ slotDialog.errors.title }}</span>
             </label>
             <label class="mpe-field">
-              <span class="mpe-field__label">难度名 <em v-if="slotDialog.manualRequired">*</em></span>
+              <span class="mpe-field__label">{{ t('mappool.version') }} <em v-if="slotDialog.manualRequired">*</em></span>
               <el-input v-model="slotDialog.form.version" maxlength="255" />
               <span v-if="slotDialog.errors.version" class="mpe-field__err">{{ slotDialog.errors.version }}</span>
             </label>
             <label class="mpe-field">
-              <span class="mpe-field__label">谱师</span>
+              <span class="mpe-field__label">{{ t('mappool.mapper') }}</span>
               <el-input v-model="slotDialog.form.mapper" maxlength="128" />
               <span v-if="slotDialog.errors.mapper" class="mpe-field__err">{{ slotDialog.errors.mapper }}</span>
             </label>
             <label class="mpe-field">
-              <span class="mpe-field__label">谱面集 ID</span>
-              <el-input v-model.trim="slotDialog.form.beatmapsetId" inputmode="numeric" placeholder="可选" />
+              <span class="mpe-field__label">{{ t('mappool.beatmapsetId') }}</span>
+              <el-input v-model.trim="slotDialog.form.beatmapsetId" inputmode="numeric" :placeholder="t('common.optional')" />
               <span v-if="slotDialog.errors.beatmapsetId" class="mpe-field__err">{{ slotDialog.errors.beatmapsetId }}</span>
             </label>
             <label class="mpe-field">
-              <span class="mpe-field__label">模式</span>
-              <el-select v-model="slotDialog.form.mode" placeholder="选择模式" clearable>
+              <span class="mpe-field__label">{{ t('mappool.mode') }}</span>
+              <el-select v-model="slotDialog.form.mode" :placeholder="t('mappool.modePlaceholder')" clearable>
                 <el-option v-for="m in MODES" :key="m.value" :label="m.label" :value="m.value" />
               </el-select>
             </label>
@@ -902,10 +917,10 @@ function bpmText(v) {
         </fieldset>
 
         <fieldset class="slot-form__block">
-          <legend class="mpe-field__label">数据</legend>
+          <legend class="mpe-field__label">{{ t('mappool.dataLegend') }}</legend>
           <div class="slot-form__grid slot-form__grid--3">
             <label class="mpe-field">
-              <span class="mpe-field__label">星数 ★</span>
+              <span class="mpe-field__label">{{ t('mappool.starRating') }}</span>
               <el-input-number v-model="slotDialog.form.starRating" :min="0" :max="99.99" :step="0.01" :precision="2" :controls="false" placeholder="5.42" />
               <span v-if="slotDialog.errors.starRating" class="mpe-field__err">{{ slotDialog.errors.starRating }}</span>
             </label>
@@ -915,32 +930,32 @@ function bpmText(v) {
               <span v-if="slotDialog.errors.bpm" class="mpe-field__err">{{ slotDialog.errors.bpm }}</span>
             </label>
             <label class="mpe-field">
-              <span class="mpe-field__label">时长（秒）<span class="tm-num tm-muted"> {{ slotDialog.form.totalLength != null ? formatDuration(slotDialog.form.totalLength) : '' }}</span></span>
+              <span class="mpe-field__label">{{ t('mappool.lengthLabel') }}<span class="tm-num tm-muted"> {{ slotDialog.form.totalLength != null ? formatDuration(slotDialog.form.totalLength) : '' }}</span></span>
               <el-input-number v-model="slotDialog.form.totalLength" :min="0" :max="86400" :step="1" :precision="0" :controls="false" placeholder="125" />
               <span v-if="slotDialog.errors.totalLength" class="mpe-field__err">{{ slotDialog.errors.totalLength }}</span>
             </label>
           </div>
           <label class="mpe-field">
-            <span class="mpe-field__label">槽位备注</span>
-            <el-input v-model="slotDialog.form.customNote" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit placeholder="例如：自定义谱面 / 需要 Fail 计分" />
+            <span class="mpe-field__label">{{ t('mappool.slotNote') }}</span>
+            <el-input v-model="slotDialog.form.customNote" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit :placeholder="t('mappool.slotNotePlaceholder')" />
             <span v-if="slotDialog.errors.customNote" class="mpe-field__err">{{ slotDialog.errors.customNote }}</span>
           </label>
         </fieldset>
       </form>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="slotDialog.open = false">取消</TmButton>
+          <TmButton variant="ghost" @click="slotDialog.open = false">{{ t('common.cancel') }}</TmButton>
           <TmButton variant="primary" :loading="slotDialog.saving" @click="submitSlot">
-            {{ slotDialog.editing ? '保存修改' : `添加 ${previewLabel}` }}
+            {{ slotDialog.editing ? t('mappool.saveChanges') : t('mappool.addCategory', { cat: previewLabel }) }}
           </TmButton>
         </div>
       </template>
     </el-dialog>
 
     <!-- Publish dialog -->
-    <el-dialog v-model="publishDialog" class="tm-dialog" title="发布图池" width="560px" append-to-body>
+    <el-dialog v-model="publishDialog" class="tm-dialog" :title="t('mappool.publishPool')" width="560px" append-to-body>
       <p class="tm-sm tm-secondary">
-        发布后，<strong>公开图池页、选手端、比赛页与直播叠加</strong>都会显示此图池。之后仍可修改槽位，修改会立即对外可见。
+        {{ t('mappool.publishDesc') }}
       </p>
       <ul class="mpe-checks__list publish-list">
         <li v-for="(c, i) in checks" :key="i" :class="`is-${c.level}`">
@@ -948,12 +963,12 @@ function bpmText(v) {
         </li>
       </ul>
       <p v-if="warnCount" class="slot-hint is-warning">
-        <TmIcon name="alert" :size="14" />存在 {{ warnCount }} 项提示，仍可发布，但建议先处理。
+        <TmIcon name="alert" :size="14" />{{ t('mappool.publishWarn', { count: warnCount }) }}
       </p>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="publishDialog = false">再检查一下</TmButton>
-          <TmButton variant="signal" icon-left="broadcast" :loading="publishing" @click="doPublish">确认发布</TmButton>
+          <TmButton variant="ghost" @click="publishDialog = false">{{ t('mappool.publishRecheck') }}</TmButton>
+          <TmButton variant="signal" icon-left="broadcast" :loading="publishing" @click="doPublish">{{ t('mappool.publishConfirm') }}</TmButton>
         </div>
       </template>
     </el-dialog>

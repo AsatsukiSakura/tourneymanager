@@ -1,8 +1,10 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import StatusStamp from './StatusStamp.vue'
 import TmIcon from './TmIcon.vue'
 import { formatSeed } from '@/utils/format'
+import { matchStatusLabel } from '@/utils/labels'
 
 /** Chamfer-ticket match card used by BracketCanvas and stacked round lists. */
 const props = defineProps({
@@ -14,6 +16,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['select'])
 
+const { t } = useI18n()
 const m = computed(() => props.match)
 const decided = computed(() => m.value.status === 'COMPLETED' || m.value.status === 'FORFEIT')
 
@@ -42,9 +45,16 @@ const ghost = computed(() => rows.value.every((r) => r.empty))
 const header = computed(() => `M${m.value.matchNumber ?? m.value.id}`)
 const aria = computed(() => {
   const [a, b] = rows.value
-  const status = { SCHEDULED: '未开始', LIVE: '进行中', COMPLETED: '已结束', FORFEIT: '弃权' }[m.value.status] || ''
-  const score = a.score != null || b.score != null ? `，比分 ${a.score ?? 0} 比 ${b.score ?? 0}` : ''
-  return `比赛 ${header.value}${props.roundLabel ? ' ' + props.roundLabel : ''}：${a.name} 对 ${b.name}${score}，${status}`
+  const status = matchStatusLabel(m.value.status, t)
+  const score = a.score != null || b.score != null ? t('tournament.bracket.matchCardScoreAria', { a: a.score ?? 0, b: b.score ?? 0 }) : ''
+  return t('tournament.bracket.matchCardAria', {
+    header: header.value,
+    round: props.roundLabel ? ` ${props.roundLabel}` : '',
+    a: a.name,
+    b: b.name,
+    score,
+    status: status === '—' ? '' : status,
+  })
 })
 
 function onClick() {

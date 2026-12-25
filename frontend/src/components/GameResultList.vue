@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SlotTicket from './SlotTicket.vue'
 import StatusStamp from './StatusStamp.vue'
 import EmptyState from './EmptyState.vue'
@@ -12,6 +13,8 @@ const props = defineProps({
   entrant2: { type: Object, default: null },
   showReviewNote: { type: Boolean, default: false },
 })
+
+const { t } = useI18n()
 
 const rows = computed(() =>
   [...(props.games || [])]
@@ -38,11 +41,11 @@ const nameB = computed(() => props.entrant2?.displayName || 'Side B')
       v-if="!rows.length"
       compact
       icon="music"
-      title="暂无对局记录"
-      description="比赛开始后，裁判导入的多人房间成绩会显示在这里。"
+      :title="t('match.noGamesTitle')"
+      :description="t('match.noGamesDesc')"
     />
     <template v-else>
-      <p class="grl__hint">系列比分仅统计状态为「计入」且已判定胜者的对局。</p>
+      <p class="grl__hint">{{ t('match.gamesHint') }}</p>
       <ol class="grl__list">
         <li v-for="g in rows" :key="g.id" class="grl__row" :class="{ 'is-excluded': !g.counted }">
           <span class="grl__idx tm-num">#{{ g.gameIndex ?? '—' }}</span>
@@ -51,7 +54,7 @@ const nameB = computed(() => props.entrant2?.displayName || 'Side B')
             <span v-else class="grl__noslot tm-num">—</span>
           </span>
           <span class="grl__map">
-            <span class="grl__title" :title="g.beatmapTitle || ''">{{ g.beatmapTitle || (g.beatmapId ? `Beatmap ${g.beatmapId}` : '未知谱面') }}</span>
+            <span class="grl__title" :title="g.beatmapTitle || ''">{{ g.beatmapTitle || (g.beatmapId ? `Beatmap ${g.beatmapId}` : t('common.unknownBeatmap')) }}</span>
             <span v-if="g.mods" class="grl__mods tm-num">+{{ g.mods }}</span>
           </span>
           <span class="grl__scores tm-num">
@@ -65,7 +68,7 @@ const nameB = computed(() => props.entrant2?.displayName || 'Side B')
           <span class="grl__status">
             <StatusStamp type="game" :status="g.status" size="sm" />
           </span>
-          <p v-if="showReviewNote && g.reviewNote" class="grl__note">裁定：{{ g.reviewNote }}</p>
+          <p v-if="showReviewNote && g.reviewNote" class="grl__note">{{ t('common.rulingPrefix', { note: g.reviewNote }) }}</p>
         </li>
       </ol>
     </template>

@@ -1,4 +1,6 @@
 <script setup>
+import { useI18n } from 'vue-i18n'
+
 /**
  * Segmented filter chips (radio-group semantics). v-model holds the selected value ('' = all).
  * options: [{ value, label, count? }]
@@ -6,8 +8,9 @@
 defineProps({
   modelValue: { type: [String, Number], default: '' },
   options: { type: Array, default: () => [] },
-  label: { type: String, default: '筛选' },
+  label: { type: String, default: '' },
 })
+const { t } = useI18n()
 const emit = defineEmits(['update:modelValue', 'change'])
 
 function pick(value) {
@@ -17,7 +20,7 @@ function pick(value) {
 </script>
 
 <template>
-  <div class="fc scroll-tabs" role="radiogroup" :aria-label="label">
+  <div class="fc scroll-tabs" role="radiogroup" :aria-label="label || t('common.filter')">
     <button
       v-for="o in options"
       :key="String(o.value)"

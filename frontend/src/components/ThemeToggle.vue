@@ -1,10 +1,12 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useThemeStore } from '@/stores/theme'
 import TmIcon from './TmIcon.vue'
 
+const { t } = useI18n()
 const theme = useThemeStore()
-const label = computed(() => (theme.isDark ? '切换到浅色主题' : '切换到深色主题'))
+const label = computed(() => (theme.isDark ? t('nav.switchToLight') : t('nav.switchToDark')))
 </script>
 
 <template>

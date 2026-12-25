@@ -1,14 +1,15 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { matches as matchesApi, stages as stagesApi, tournaments as tournamentsApi, toApiError } from '@/api'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import {
-  BAN_PICK_PHASE_LABELS,
-  GAME_STATUS_LABELS,
   OSU_BEATMAP_URL,
   OSU_MATCH_URL,
+  banPickPhaseLabel,
+  gameStatusLabel,
   groupSlotsByCategory,
   sortSlots,
 } from '@/utils/labels'
@@ -23,8 +24,13 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
+const { t: tr, locale } = useI18n()
 const route = useRoute()
 const wide = useMediaQuery('(min-width: 900px)')
+
+const isCjkLocale = computed(() => locale.value.startsWith('zh') || locale.value === 'ja')
+const listSep = computed(() => (isCjkLocale.value ? '、' : ', '))
+const noteColon = computed(() => (isCjkLocale.value ? '：' : ': '))
 
 const tid = computed(() => String(route.params.id))
 const mid = computed(() => String(route.params.matchId))
@@ -33,25 +39,25 @@ const publicTo = computed(() => ({ name: 'match-detail', params: { id: tid.value
 
 const MAX_SCORE = 9999999999
 const GAME_STATUSES = ['ACTIVE', 'WARMUP', 'REPLAYED', 'DISCONNECT_REVIEW', 'VOID']
-const GAME_STATUS_HELP = {
-  ACTIVE: '计入系列比分；需确定胜者（显式指定或按分数比较）。',
-  WARMUP: '暖场局，不计入比分。',
-  REPLAYED: '被重开覆盖的原局，不计入比分。',
-  DISCONNECT_REVIEW: '掉线待裁定；结束比赛前必须处理。',
-  VOID: '作废，不计入比分。',
-}
+const GAME_STATUS_HELP = computed(() => ({
+  ACTIVE: tr('referee.helpACTIVE'),
+  WARMUP: tr('referee.helpWARMUP'),
+  REPLAYED: tr('referee.helpREPLAYED'),
+  DISCONNECT_REVIEW: tr('referee.helpDISCONNECT_REVIEW'),
+  VOID: tr('referee.helpVOID'),
+}))
 const BEST_OF_OPTIONS = [1, 3, 5, 7, 9, 11, 13, 15]
 const DEFAULT_MODS = { NM: 'NM', HD: 'HD', HR: 'HR', DT: 'DT', FM: '', TB: '' }
 
-function describeError(e, fallback = '操作失败，请稍后重试') {
+function describeError(e, fallback = tr('common.operationFailed')) {
   const err = toApiError(e)
   if (err.code === 'ABORTED') return ''
-  if (err.status === 401) return '登录状态已失效，请重新登录后再试'
-  if (err.status === 403) return '你没有该赛事的裁判权限（需要 HOST / ADMIN / REFEREE）'
-  if (err.status === 404) return '比赛或对局不存在，可能已被重建'
-  if (err.code === 'TOURNAMENT_ARCHIVED') return '赛事已归档，比赛不可再修改'
-  if (err.code === 'OSU_API_NOT_CONFIGURED') return '服务器未配置 osu! API 凭据，mp 导入不可用；请手动添加对局。'
-  if (err.status === 502 || err.status === 503) return `osu! 上游暂不可用：${err.message || '请稍后重试'}。可改为手动添加对局。`
+  if (err.status === 401) return tr('referee.err401')
+  if (err.status === 403) return tr('referee.noPerm403')
+  if (err.status === 404) return tr('referee.err404')
+  if (err.code === 'TOURNAMENT_ARCHIVED') return tr('referee.errArchived')
+  if (err.code === 'OSU_API_NOT_CONFIGURED') return tr('referee.errNoOsu')
+  if (err.status === 502 || err.status === 503) return tr('referee.errOsuDown', { msg: err.message || tr('common.operationFailed') })
   return err.message || fallback
 }
 function firstFieldError(err) {
@@ -69,9 +75,9 @@ const stagePoolFor = ref(null)
 
 const errorTitle = computed(() => {
   const s = error.value?.status
-  if (s === 403) return '没有查看权限'
-  if (s === 404) return '比赛不存在'
-  return '比赛加载失败'
+  if (s === 403) return tr('referee.errNoView')
+  if (s === 404) return tr('referee.errNotFound')
+  return tr('referee.errLoadFailed')
 })
 
 async function load({ silent = false } = {}) {
@@ -79,7 +85,7 @@ async function load({ silent = false } = {}) {
   try {
     const m = await matchesApi.get(mid.value)
     if (m && m.tournamentId != null && String(m.tournamentId) !== tid.value) {
-      error.value = { status: 404, code: 'NOT_FOUND', message: '该比赛不属于当前赛事' }
+      error.value = { status: 404, code: 'NOT_FOUND', message: tr('referee.errNotInTournament') }
       match.value = null
       return
     }
@@ -92,7 +98,7 @@ async function load({ silent = false } = {}) {
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !match.value) error.value = err
-    else ElMessage.error(describeError(err, '刷新比赛失败'))
+    else ElMessage.error(describeError(err, tr('referee.refreshFailed')))
   } finally {
     loading.value = false
   }
@@ -148,8 +154,8 @@ function sideOf(entrantId) {
   return 0
 }
 function nameOfSide(side) {
-  if (side === 1) return e1.value?.displayName || 'Side A'
-  if (side === 2) return e2.value?.displayName || 'Side B'
+  if (side === 1) return e1.value?.displayName || tr('common.sideA')
+  if (side === 2) return e2.value?.displayName || tr('common.sideB')
   return '—'
 }
 function isPending(g) {
@@ -185,13 +191,13 @@ const decided = computed(() => firstTo.value != null && (countedA.value >= first
 const leaderSide = computed(() => (countedA.value > countedB.value ? 1 : countedB.value > countedA.value ? 2 : 0))
 const finalizeBlockers = computed(() => {
   const list = []
-  if (!isLive.value) list.push('只有进行中（LIVE）的比赛可以结束')
-  if (pendingCount.value > 0) list.push(`还有 ${pendingCount.value} 局待复核（掉线复核或平分未定胜者）`)
+  if (!isLive.value) list.push(tr('referee.blockerNotLive'))
+  if (pendingCount.value > 0) list.push(tr('referee.blockerPending', { count: pendingCount.value }))
   return list
 })
 const finalizeWarning = computed(() =>
   isLive.value && !pendingCount.value && !decided.value && firstTo.value
-    ? `双方都还没有达到 ${firstTo.value} 胜，服务器会拒绝结束比赛。`
+    ? tr('referee.warnNotDecided', { ft: firstTo.value })
     : '',
 )
 
@@ -232,7 +238,7 @@ async function saveEdit() {
   if (editDialog.mpLink.trim() !== (m.value.mpLink || '')) body.mpLink = editDialog.mpLink.trim()
   if (editDialog.notes.trim() !== (m.value.notes || '')) body.notes = editDialog.notes.trim()
   if (editDialog.notes.length > 500) {
-    editDialog.error = '备注不能超过 500 个字符'
+    editDialog.error = tr('referee.editNotesMax')
     return
   }
   if (!Object.keys(body).length) {
@@ -240,9 +246,9 @@ async function saveEdit() {
     return
   }
   editDialog.error = ''
-  const res = await run('edit', () => matchesApi.update(mid.value, body), '比赛信息已更新', {
+  const res = await run('edit', () => matchesApi.update(mid.value, body), tr('referee.editUpdated'), {
     onError: (err) => {
-      editDialog.error = firstFieldError(err) || describeError(err, '保存失败')
+      editDialog.error = firstFieldError(err) || describeError(err, tr('referee.editSaveFailed'))
       return true
     },
   })
@@ -256,14 +262,14 @@ async function saveEdit() {
 async function startMatch() {
   try {
     await ElMessageBox.confirm(
-      `开始 ${nameOfSide(1)} vs ${nameOfSide(2)}？开始后 BO 将锁定，可以导入 mp 或录入对局。`,
-      '开始比赛',
-      { confirmButtonText: '开始比赛', cancelButtonText: '取消', type: 'info' },
+      tr('referee.startConfirm', { a: nameOfSide(1), b: nameOfSide(2) }),
+      tr('referee.startMatch'),
+      { confirmButtonText: tr('referee.startMatch'), cancelButtonText: tr('common.cancel'), type: 'info' },
     )
   } catch {
     return
   }
-  await run('start', () => matchesApi.start(mid.value), '比赛已开始（LIVE）')
+  await run('start', () => matchesApi.start(mid.value), tr('referee.startedToast'))
 }
 
 /* ------------------------------------------------------------ import */
@@ -272,16 +278,16 @@ async function runImport() {
   const link = importForm.mpLink.trim()
   importForm.error = ''
   if (!link) {
-    importForm.error = '请输入 mp link 或纯数字房间 ID'
+    importForm.error = tr('referee.mpRequired')
     return
   }
   const res = await run(
     'import',
     () => matchesApi.importMp(mid.value, link),
-    (s) => `导入完成：新增 ${s?.imported ?? 0} 局`,
+    (s) => tr('referee.importToast', { count: s?.imported ?? 0 }),
     {
       onError: (err) => {
-        importForm.error = err.status === 400 ? firstFieldError(err) || err.message || 'mp link 格式不正确' : describeError(err, '导入失败')
+        importForm.error = err.status === 400 ? firstFieldError(err) || err.message || tr('referee.mpInvalid') : describeError(err, tr('referee.importFailed'))
         return true
       },
     },
@@ -292,15 +298,15 @@ const summaryItems = computed(() => {
   const s = importForm.summary
   if (!s) return []
   const items = [
-    ['gamesFetched', '读取对局'],
-    ['imported', '新增对局'],
-    ['overwritten', '覆盖'],
-    ['skippedExisting', '已存在跳过'],
-    ['warmup', '暖场'],
-    ['ignoredWarmup', '暖场'],
-    ['replayed', '重开'],
-    ['disconnectReview', '待掉线复核'],
-    ['ignoredUnmatched', '未匹配'],
+    ['gamesFetched', tr('referee.sumFetched')],
+    ['imported', tr('referee.sumImported')],
+    ['overwritten', tr('referee.sumOverwritten')],
+    ['skippedExisting', tr('referee.sumSkipped')],
+    ['warmup', tr('referee.sumWarmup')],
+    ['ignoredWarmup', tr('referee.sumWarmup')],
+    ['replayed', tr('referee.sumReplayed')],
+    ['disconnectReview', tr('referee.sumDisconnect')],
+    ['ignoredUnmatched', tr('referee.sumUnmatched')],
   ]
   return items.filter(([k]) => s[k] !== undefined && s[k] !== null).map(([k, label]) => ({ k, label, v: s[k] }))
 })
@@ -358,23 +364,23 @@ async function submitGame() {
   let beatmapId = null
   if (d.mode === 'slot') {
     if (d.slotId == null) {
-      d.error = '请选择图池槽位'
+      d.error = tr('referee.errPickSlot')
       return
     }
   } else {
     const n = Number(String(d.beatmapId).trim())
     if (!Number.isInteger(n) || n <= 0) {
-      d.error = '请填写有效的谱面 ID'
+      d.error = tr('referee.errValidBeatmap')
       return
     }
     beatmapId = n
   }
   if (scoresInvalid(d.entrant1Score, d.entrant2Score)) {
-    d.error = '请填写双方分数（0–9,999,999,999 的整数）'
+    d.error = tr('referee.errScores')
     return
   }
   if (d.status === 'ACTIVE' && !d.winner && d.entrant1Score === d.entrant2Score) {
-    d.error = '双方分数相同，请显式指定胜者'
+    d.error = tr('referee.errTieWinner')
     return
   }
   const body = {
@@ -388,9 +394,9 @@ async function submitGame() {
     status: d.status,
     reviewNote: d.reviewNote.trim() ? d.reviewNote.trim() : null,
   }
-  const res = await run('game', () => matchesApi.addGame(mid.value, body), '已添加对局', {
+  const res = await run('game', () => matchesApi.addGame(mid.value, body), tr('referee.gameAdded'), {
     onError: (err) => {
-      d.error = firstFieldError(err) || describeError(err, '添加对局失败')
+      d.error = firstFieldError(err) || describeError(err, tr('referee.gameAddFailed'))
       return true
     },
   })
@@ -422,28 +428,28 @@ function openReview(g) {
 }
 const reviewOutcome = computed(() => {
   const d = reviewDialog
-  if (d.status !== 'ACTIVE') return { counted: false, text: `${GAME_STATUS_LABELS[d.status] || d.status} — 此局不计入系列比分` }
+  if (d.status !== 'ACTIVE') return { counted: false, text: tr('referee.outcomeExcluded', { status: gameStatusLabel(d.status, tr) || d.status }) }
   let side = 0
   if (d.winner) side = sideOf(d.winner)
   else if (d.entrant1Score != null && d.entrant2Score != null && d.entrant1Score !== d.entrant2Score) {
     side = d.entrant1Score > d.entrant2Score ? 1 : 2
   }
-  if (!side) return { counted: false, error: true, text: '分数相同且未指定胜者，服务器会拒绝保存' }
-  return { counted: true, side, text: `计入：${nameOfSide(side)}（Side ${side === 1 ? 'A' : 'B'}）赢下此局` }
+  if (!side) return { counted: false, error: true, text: tr('referee.outcomeTieErr') }
+  return { counted: true, side, text: tr('referee.outcomeCounted', { name: nameOfSide(side), letter: side === 1 ? 'A' : 'B' }) }
 })
 async function submitReview() {
   const d = reviewDialog
   d.error = ''
   if (scoresInvalid(d.entrant1Score, d.entrant2Score)) {
-    d.error = '请填写双方分数（0–9,999,999,999 的整数）'
+    d.error = tr('referee.errScores')
     return
   }
   if (d.reviewNote.length > 500) {
-    d.error = '复核备注不能超过 500 个字符'
+    d.error = tr('referee.reviewNoteMax')
     return
   }
   if (d.status === 'ACTIVE' && reviewOutcome.value.error) {
-    d.error = '双方分数相同，请显式指定胜者'
+    d.error = tr('referee.errTieWinner')
     return
   }
   const body = {
@@ -453,9 +459,9 @@ async function submitReview() {
     winnerEntrantId: d.status === 'ACTIVE' && d.winner ? d.winner : null,
     reviewNote: d.reviewNote.trim() ? d.reviewNote.trim() : null,
   }
-  const res = await run('review', () => matchesApi.reviewGame(mid.value, d.game.id, body), `第 ${d.game.gameIndex} 局已裁定`, {
+  const res = await run('review', () => matchesApi.reviewGame(mid.value, d.game.id, body), tr('referee.reviewSaved', { idx: d.game.gameIndex }), {
     onError: (err) => {
-      d.error = firstFieldError(err) || describeError(err, '复核失败')
+      d.error = firstFieldError(err) || describeError(err, tr('referee.reviewFailed'))
       return true
     },
   })
@@ -492,28 +498,28 @@ watch(
 async function addBanPick() {
   bpForm.error = ''
   if (!bpForm.entrantId) {
-    bpForm.error = '请选择执行方'
+    bpForm.error = tr('referee.bpNeedActor')
     return
   }
   if (bpForm.slotId == null) {
-    bpForm.error = '请选择槽位'
+    bpForm.error = tr('referee.bpNeedSlot')
     return
   }
   const order = bpForm.actionOrder
   if (order != null && (!Number.isInteger(order) || order < 1 || order > 99)) {
-    bpForm.error = '行动顺序需为 1–99 的整数'
+    bpForm.error = tr('referee.bpOrderInvalid')
     return
   }
   const body = { phase: bpForm.phase, entrantId: bpForm.entrantId, slotId: bpForm.slotId, actionOrder: order ?? null }
   const label = slotById.value.get(bpForm.slotId)?.label || ''
-  await run('bp', () => matchesApi.addBanPick(mid.value, body), `已记录 ${BAN_PICK_PHASE_LABELS[bpForm.phase]} ${label}`, {
+  await run('bp', () => matchesApi.addBanPick(mid.value, body), tr('referee.bpRecorded', { phase: banPickPhaseLabel(bpForm.phase, tr), slot: label }), {
     onError: (err) => {
       bpForm.error =
         err.code === 'SLOT_ALREADY_USED'
-          ? '该槽位已被 Ban 或 Pick'
+          ? tr('referee.bpSlotUsedErr')
           : err.code === 'ORDER_ALREADY_USED'
-            ? `行动顺序 #${order} 已存在`
-            : firstFieldError(err) || describeError(err, '记录失败')
+            ? tr('referee.bpOrderUsedErr', { order })
+            : firstFieldError(err) || describeError(err, tr('referee.bpRecordFailed'))
       return true
     },
   })
@@ -521,14 +527,19 @@ async function addBanPick() {
 async function removeBanPick(bp) {
   try {
     await ElMessageBox.confirm(
-      `删除第 ${bp.actionOrder} 步：${nameOfSide(bp.side)} ${BAN_PICK_PHASE_LABELS[bp.phase] || bp.phase} ${bp.slot?.label || ''}？`,
-      '删除 B/P 记录',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning', confirmButtonClass: 'el-button--danger' },
+      tr('referee.bpDeleteConfirm', {
+        order: bp.actionOrder,
+        side: nameOfSide(bp.side),
+        phase: banPickPhaseLabel(bp.phase, tr) || bp.phase,
+        slot: bp.slot?.label || '',
+      }),
+      tr('referee.bpDeleteTitle'),
+      { confirmButtonText: tr('common.delete'), cancelButtonText: tr('common.cancel'), type: 'warning', confirmButtonClass: 'el-button--danger' },
     )
   } catch {
     return
   }
-  await run(`bp-del-${bp.id}`, () => matchesApi.deleteBanPick(mid.value, bp.id), '已删除 B/P 记录')
+  await run(`bp-del-${bp.id}`, () => matchesApi.deleteBanPick(mid.value, bp.id), tr('referee.bpDeleted'))
 }
 
 /* ---------------------------------------------------------- finalize */
@@ -538,22 +549,22 @@ async function finalizeMatch() {
   const winner = leaderSide.value ? nameOfSide(leaderSide.value) : '—'
   try {
     await ElMessageBox.confirm(
-      `以 ${countedA.value} – ${countedB.value} 结束比赛，胜者 ${winner}。结束后将自动晋级 / 落位，且无法再修改对局。`,
-      '结束比赛',
-      { confirmButtonText: '确认结束', cancelButtonText: '取消', type: 'warning' },
+      tr('referee.finalizeConfirm', { a: countedA.value, b: countedB.value, winner }),
+      tr('referee.finalize'),
+      { confirmButtonText: tr('referee.finalizeOk'), cancelButtonText: tr('common.cancel'), type: 'warning' },
     )
   } catch {
     return
   }
-  await run('finalize', () => matchesApi.finalize(mid.value), '比赛已结束，晋级已处理', {
+  await run('finalize', () => matchesApi.finalize(mid.value), tr('referee.finalizeToast'), {
     onError: (err) => {
       if (err.status === 409 || err.status === 400) {
         finalizeError.value =
           err.code === 'MATCH_NOT_DECIDED'
-            ? `比分尚未决出胜者：${err.message}`
+            ? tr('referee.finalizeNotDecided', { msg: err.message })
             : err.code === 'MATCH_HAS_PENDING_REVIEW'
-              ? `仍有待复核对局：${err.message}`
-              : err.message || '当前状态不允许结束比赛'
+              ? tr('referee.finalizePending', { msg: err.message })
+              : err.message || tr('referee.finalizeBlocked')
         return true
       }
       return false
@@ -569,17 +580,17 @@ function openForfeit() {
 async function submitForfeit() {
   forfeitDialog.error = ''
   if (!forfeitDialog.winner) {
-    forfeitDialog.error = '请选择胜者'
+    forfeitDialog.error = tr('referee.forfeitNeedWinner')
     return
   }
   if (forfeitDialog.reason.length > 500) {
-    forfeitDialog.error = '原因不能超过 500 个字符'
+    forfeitDialog.error = tr('referee.forfeitReasonMax')
     return
   }
   const body = { winnerEntrantId: forfeitDialog.winner, reason: forfeitDialog.reason.trim() || null }
-  const res = await run('forfeit', () => matchesApi.forfeit(mid.value, body), '已判定弃权，晋级已处理', {
+  const res = await run('forfeit', () => matchesApi.forfeit(mid.value, body), tr('referee.forfeitToast'), {
     onError: (err) => {
-      forfeitDialog.error = firstFieldError(err) || describeError(err, '判定弃权失败')
+      forfeitDialog.error = firstFieldError(err) || describeError(err, tr('referee.forfeitFailed'))
       return true
     },
   })
@@ -608,8 +619,8 @@ watch(
 
 <template>
   <div class="ref container container--wide page-section">
-    <nav class="ref__crumbs" aria-label="面包屑">
-      <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">返回对阵管理</TmButton>
+    <nav class="ref__crumbs" :aria-label="tr('common.breadcrumb')">
+      <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">{{ tr('referee.backToBracket') }}</TmButton>
       <span class="tm-eyebrow">CONSOLE / REFEREE · MATCH #{{ mid }}</span>
     </nav>
 
@@ -618,38 +629,38 @@ watch(
       <LoadingSkeleton variant="table" :count="5" />
     </div>
 
-    <ErrorState v-else-if="error && !match" :title="errorTitle" :error="describeError(error, '请稍后重试')" @retry="load()">
-      <TmButton size="sm" :to="backTo">返回对阵</TmButton>
+    <ErrorState v-else-if="error && !match" :title="errorTitle" :error="describeError(error, tr('common.retryLater'))" @retry="load()">
+      <TmButton size="sm" :to="backTo">{{ tr('referee.back') }}</TmButton>
     </ErrorState>
 
     <template v-else-if="m">
       <!-- Header -->
       <div class="ref-head">
         <div class="ref-head__title">
-          <h1 class="tm-h1">裁判台</h1>
+          <h1 class="tm-h1">{{ tr('referee.title') }}</h1>
           <p class="tm-sm tm-muted tm-num">
             M{{ m.matchNumber }} · {{ m.stageName || '—' }}
-            <template v-if="m.startedAt"> · 开始于 {{ formatDateTime(m.startedAt) }}</template>
-            <template v-if="lastUpdated"> · 更新于 {{ lastUpdated.toLocaleTimeString('zh-CN', { hour12: false }) }}</template>
+            <template v-if="m.startedAt"> · {{ tr('referee.startedAt', { time: formatDateTime(m.startedAt) }) }}</template>
+            <template v-if="lastUpdated"> · {{ tr('common.updatedAt', { time: lastUpdated.toLocaleTimeString(locale, { hour12: false }) }) }}</template>
           </p>
         </div>
         <div class="cluster">
-          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">刷新</TmButton>
-          <TmButton variant="secondary" size="sm" icon-left="external" :to="publicTo">公开比赛页</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">{{ tr('common.refresh') }}</TmButton>
+          <TmButton variant="secondary" size="sm" icon-left="external" :to="publicTo">{{ tr('console.bracket.publicMatch') }}</TmButton>
         </div>
       </div>
 
       <p v-if="!canAct" class="ref-note" role="note">
-        <TmIcon name="info" :size="16" /> 你在该赛事没有裁判权限，以下操作会被服务器拒绝。
+        <TmIcon name="info" :size="16" /> {{ tr('referee.noPermNote') }}
       </p>
 
       <MatchSummaryHeader :match="m" />
 
       <!-- Control strip -->
-      <section class="ref-control panel" aria-label="比赛控制">
+      <section class="ref-control panel" :aria-label="tr('referee.controlAria')">
         <div class="ref-control__score">
-          <span class="tm-eyebrow">计入比分 COUNTED</span>
-          <div class="ref-control__digits tm-num" :aria-label="`计入比分 ${countedA} 比 ${countedB}`">
+          <span class="tm-eyebrow">{{ tr('referee.countedEyebrow') }}</span>
+          <div class="ref-control__digits tm-num" :aria-label="tr('referee.countedAria', { a: countedA, b: countedB })">
             <span class="side-chip side-chip--a">A</span>
             <span :class="{ 'is-lead': leaderSide === 1 }">{{ countedA }}</span>
             <span class="tm-muted">–</span>
@@ -657,35 +668,35 @@ watch(
             <span class="side-chip side-chip--b">B</span>
           </div>
           <span class="tm-xs tm-muted tm-num">
-            BO{{ m.bestOf }} · 先到 {{ firstTo ?? '—' }} 胜 · 共 {{ games.length }} 局
+            {{ tr('referee.boInfo', { bo: m.bestOf, ft: firstTo ?? '—', count: games.length }) }}
           </span>
         </div>
         <div class="ref-control__flags">
-          <StatusStamp v-if="pendingCount" kind="warning" :label="`待复核 ${pendingCount}`" dot />
-          <StatusStamp v-else-if="isLive" kind="success" label="无待复核" />
-          <StatusStamp v-if="decided && isLive" kind="signal" label="已到赛点" />
+          <StatusStamp v-if="pendingCount" kind="warning" :label="tr('referee.pendingCount', { count: pendingCount })" dot />
+          <StatusStamp v-else-if="isLive" kind="success" :label="tr('referee.noPending')" />
+          <StatusStamp v-if="decided && isLive" kind="signal" :label="tr('referee.matchPoint')" />
         </div>
         <div class="ref-control__actions">
           <template v-if="isScheduled">
-            <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canAct" @click="openEdit">编辑赛程</TmButton>
-            <TmButton variant="danger" size="sm" icon-left="flag" :disabled="!canAct || !bothReady" @click="openForfeit">判定弃权</TmButton>
-            <TmButton variant="signal" icon-left="broadcast" :loading="busy === 'start'" :disabled="!canAct || !bothReady" @click="startMatch">开始比赛</TmButton>
+            <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canAct" @click="openEdit">{{ tr('referee.editSchedule') }}</TmButton>
+            <TmButton variant="danger" size="sm" icon-left="flag" :disabled="!canAct || !bothReady" @click="openForfeit">{{ tr('referee.forfeit') }}</TmButton>
+            <TmButton variant="signal" icon-left="broadcast" :loading="busy === 'start'" :disabled="!canAct || !bothReady" @click="startMatch">{{ tr('referee.startMatch') }}</TmButton>
           </template>
           <template v-else-if="isLive">
-            <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canAct" @click="openEdit">编辑</TmButton>
-            <TmButton variant="danger" size="sm" icon-left="flag" :disabled="!canAct" @click="openForfeit">判定弃权</TmButton>
+            <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canAct" @click="openEdit">{{ tr('common.edit') }}</TmButton>
+            <TmButton variant="danger" size="sm" icon-left="flag" :disabled="!canAct" @click="openForfeit">{{ tr('referee.forfeit') }}</TmButton>
             <TmButton
               variant="signal"
               icon-left="check"
               :loading="busy === 'finalize'"
               :disabled="!canAct || finalizeBlockers.length > 0"
               @click="finalizeMatch"
-            >结束比赛</TmButton>
+            >{{ tr('referee.finalize') }}</TmButton>
           </template>
           <StatusStamp v-else type="match" :status="m.status" size="lg" />
         </div>
         <ul v-if="(isLive && finalizeBlockers.length) || finalizeWarning || finalizeError || (isScheduled && !bothReady)" class="ref-control__blockers">
-          <li v-if="isScheduled && !bothReady"><TmIcon name="info" :size="14" /> 双方参赛者确定后才能开始比赛或判定弃权。</li>
+          <li v-if="isScheduled && !bothReady"><TmIcon name="info" :size="14" /> {{ tr('referee.blockerNotReady') }}</li>
           <template v-if="isLive">
             <li v-for="b in finalizeBlockers" :key="b" class="is-warn"><TmIcon name="alert" :size="14" /> {{ b }}</li>
           </template>
@@ -693,8 +704,8 @@ watch(
           <li v-if="finalizeError" class="is-danger" role="alert"><TmIcon name="alert" :size="14" /> {{ finalizeError }}</li>
         </ul>
         <p v-if="isTerminal" class="ref-control__done tm-sm">
-          比赛已{{ m.status === 'FORFEIT' ? '以弃权' : '' }}结束<template v-if="m.completedAt">（{{ formatDateTime(m.completedAt) }}）</template>，对局与 B/P 已锁定。
-          <template v-if="m.notes"><br /><span class="tm-muted">备注：{{ m.notes }}</span></template>
+          {{ m.status === 'FORFEIT' ? tr('referee.doneForfeit') : tr('referee.doneNormal') }}<template v-if="m.completedAt">{{ isCjkLocale ? `（${formatDateTime(m.completedAt)}）` : ` (${formatDateTime(m.completedAt)})` }}</template>{{ tr('referee.doneLocked') }}
+          <template v-if="m.notes"><br /><span class="tm-muted">{{ tr('common.notes') }}{{ noteColon }}{{ m.notes }}</span></template>
         </p>
       </section>
 
@@ -702,21 +713,21 @@ watch(
         <div class="ref-main">
           <!-- 01 Import -->
           <section v-if="isLive" class="ref-section" aria-labelledby="ref-import-h">
-            <SectionHeading id="ref-import-h" index="01" eyebrow="MP IMPORT" title="导入多人房间" :level="2"
-              description="不在本赛段图池的谱面记为暖场；同槽位重开时旧局自动标记为重开；掉线或平分局需人工裁定。" />
+            <SectionHeading id="ref-import-h" index="01" eyebrow="MP IMPORT" :title="tr('referee.importTitle')" :level="2"
+              :description="tr('referee.importDesc')" />
             <div class="panel panel--pad ref-import">
               <form class="ref-import__form" @submit.prevent="runImport">
                 <label class="ref-field">
-                  <span class="ref-field__label">mp link 或房间 ID</span>
+                  <span class="ref-field__label">{{ tr('referee.mpLabel') }}</span>
                   <el-input v-model="importForm.mpLink" placeholder="https://osu.ppy.sh/community/matches/12345" clearable :disabled="!canAct" @input="importForm.touched = true" />
                 </label>
-                <TmButton type="submit" variant="primary" icon-left="refresh" :loading="busy === 'import'" :disabled="!canAct">导入对局</TmButton>
+                <TmButton type="submit" variant="primary" icon-left="refresh" :loading="busy === 'import'" :disabled="!canAct">{{ tr('referee.importBtn') }}</TmButton>
               </form>
               <p v-if="importForm.error" class="ref-alert is-danger" role="alert"><TmIcon name="alert" :size="16" /> <span>{{ importForm.error }}</span></p>
               <div v-if="importForm.summary" class="ref-summary" role="status">
                 <p class="ref-summary__head">
-                  <TmIcon name="check" :size="16" /> 导入完成
-                  <span v-if="importForm.summary.entrant1Score != null" class="tm-num">· 当前比分 {{ importForm.summary.entrant1Score }} – {{ importForm.summary.entrant2Score }}</span>
+                  <TmIcon name="check" :size="16" /> {{ tr('referee.importDone') }}
+                  <span v-if="importForm.summary.entrant1Score != null" class="tm-num">{{ tr('referee.importCurrentScore', { a: importForm.summary.entrant1Score, b: importForm.summary.entrant2Score }) }}</span>
                 </p>
                 <dl class="ref-summary__grid">
                   <div v-for="it in summaryItems" :key="it.k" :class="{ 'is-warn': (it.k === 'disconnectReview' || it.k === 'ignoredUnmatched') && it.v }">
@@ -726,7 +737,9 @@ watch(
                 </dl>
                 <p v-if="importForm.summary.unmatchedOsuUserIds?.length" class="ref-alert is-warning">
                   <TmIcon name="alert" :size="16" />
-                  <span>未匹配到参赛者的 osu! 用户：<span class="tm-num">{{ importForm.summary.unmatchedOsuUserIds.join('、') }}</span></span>
+                  <i18n-t keypath="referee.importUnmatched" tag="span">
+                    <template #ids><span class="tm-num">{{ importForm.summary.unmatchedOsuUserIds.join(listSep) }}</span></template>
+                  </i18n-t>
                 </p>
               </div>
             </div>
@@ -734,20 +747,20 @@ watch(
 
           <!-- 02 Games -->
           <section class="ref-section" aria-labelledby="ref-games-h">
-            <SectionHeading id="ref-games-h" :index="isLive ? '02' : '01'" eyebrow="GAMES" title="对局与复核" :level="2"
-              description="系列比分只统计「计入」且胜者已确定的对局。">
+            <SectionHeading id="ref-games-h" :index="isLive ? '02' : '01'" eyebrow="GAMES" :title="tr('referee.gamesTitle')" :level="2"
+              :description="tr('referee.gamesDesc')">
               <template #actions>
-                <TmButton v-if="isLive" variant="primary" size="sm" icon-left="plus" :disabled="!canAct" @click="openAddGame">添加对局</TmButton>
+                <TmButton v-if="isLive" variant="primary" size="sm" icon-left="plus" :disabled="!canAct" @click="openAddGame">{{ tr('referee.addGame') }}</TmButton>
               </template>
             </SectionHeading>
 
             <EmptyState
               v-if="!games.length"
               icon="music"
-              title="还没有对局"
-              :description="isLive ? '导入多人房间结果，或手动添加一局。' : isScheduled ? '比赛开始后即可导入或录入对局。' : '这场比赛没有记录对局。'"
+              :title="tr('referee.noGamesTitle')"
+              :description="isLive ? tr('referee.noGamesLive') : isScheduled ? tr('referee.noGamesSched') : tr('referee.noGamesDone')"
             >
-              <TmButton v-if="isLive" variant="primary" size="sm" icon-left="plus" :disabled="!canAct" @click="openAddGame">添加对局</TmButton>
+              <TmButton v-if="isLive" variant="primary" size="sm" icon-left="plus" :disabled="!canAct" @click="openAddGame">{{ tr('referee.addGame') }}</TmButton>
             </EmptyState>
 
             <div v-else-if="wide" class="panel ref-games-wrap">
@@ -755,13 +768,13 @@ watch(
                 <thead>
                   <tr>
                     <th scope="col">#</th>
-                    <th scope="col">谱面</th>
+                    <th scope="col">{{ tr('referee.colBeatmap') }}</th>
                     <th scope="col">Mods</th>
                     <th scope="col" class="align-right">A</th>
                     <th scope="col" class="align-right">B</th>
-                    <th scope="col">胜者</th>
-                    <th scope="col">裁定</th>
-                    <th scope="col"><span class="sr-only">操作</span></th>
+                    <th scope="col">{{ tr('referee.colWinner') }}</th>
+                    <th scope="col">{{ tr('referee.colRuling') }}</th>
+                    <th scope="col"><span class="sr-only">{{ tr('common.actions') }}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -771,7 +784,7 @@ watch(
                       <div class="ref-games__mapline">
                         <SlotTicket v-if="g.label" :category="g.category" :label="g.label" size="sm" />
                         <span v-else class="ref-nolabel tm-num">—</span>
-                        <span class="ref-games__title" :title="g.title || ''">{{ g.title || `谱面 #${g.beatmapId}` }}</span>
+                        <span class="ref-games__title" :title="g.title || ''">{{ g.title || tr('referee.beatmapFallback', { id: g.beatmapId }) }}</span>
                       </div>
                       <div class="tm-xs tm-muted tm-num">
                         <a v-if="OSU_BEATMAP_URL(g.beatmapId)" :href="OSU_BEATMAP_URL(g.beatmapId)" target="_blank" rel="noopener noreferrer">#{{ g.beatmapId }}</a>
@@ -787,12 +800,12 @@ watch(
                         <span class="side-chip" :class="g.winnerSide === 1 ? 'side-chip--a' : 'side-chip--b'">{{ sideLetter(g.winnerSide) }}</span>
                         <span class="break-anywhere">{{ nameOfSide(g.winnerSide) }}</span>
                       </span>
-                      <span v-else class="tm-muted">未定</span>
+                      <span v-else class="tm-muted">{{ tr('referee.undecided') }}</span>
                     </td>
                     <td>
                       <div class="ref-games__status">
                         <StatusStamp type="game" :status="g.status" size="sm" />
-                        <span v-if="g.pending" class="ref-pill is-pending">待复核</span>
+                        <span v-if="g.pending" class="ref-pill is-pending">{{ tr('referee.pendingBadge') }}</span>
                       </div>
                     </td>
                     <td class="align-right">
@@ -803,7 +816,7 @@ watch(
                         icon-left="shield"
                         :disabled="!canAct"
                         @click="openReview(g)"
-                      >{{ g.pending ? '裁定' : '复核' }}</TmButton>
+                      >{{ g.pending ? tr('referee.ruleBtn') : tr('referee.reviewBtn') }}</TmButton>
                     </td>
                   </tr>
                 </tbody>
@@ -818,10 +831,10 @@ watch(
                   <span class="tm-num tm-xs">{{ g.mods || '' }}</span>
                   <span class="ref-gcard__stamps">
                     <StatusStamp type="game" :status="g.status" size="sm" />
-                    <span v-if="g.pending" class="ref-pill is-pending">待复核</span>
+                    <span v-if="g.pending" class="ref-pill is-pending">{{ tr('referee.pendingBadge') }}</span>
                   </span>
                 </div>
-                <p class="ref-gcard__title break-anywhere">{{ g.title || `谱面 #${g.beatmapId}` }}</p>
+                <p class="ref-gcard__title break-anywhere">{{ g.title || tr('referee.beatmapFallback', { id: g.beatmapId }) }}</p>
                 <div class="ref-gcard__scores">
                   <div :class="{ 'is-win': g.winnerSide === 1 }">
                     <span class="side-chip side-chip--a">A</span>
@@ -843,7 +856,7 @@ watch(
                   icon-left="shield"
                   :disabled="!canAct"
                   @click="openReview(g)"
-                >{{ g.pending ? '裁定此局' : '复核此局' }}</TmButton>
+                >{{ g.pending ? tr('referee.ruleThisBtn') : tr('referee.reviewThisBtn') }}</TmButton>
               </li>
             </ul>
           </section>
@@ -852,7 +865,7 @@ watch(
         <aside class="ref-rail">
           <!-- B/P -->
           <section class="ref-section" aria-labelledby="ref-bp-h">
-            <SectionHeading id="ref-bp-h" eyebrow="BAN / PICK" title="禁选记录" :level="2" />
+            <SectionHeading id="ref-bp-h" eyebrow="BAN / PICK" :title="tr('referee.bpTitle')" :level="2" />
             <div class="panel ref-bp">
               <ol v-if="banPicks.length" class="ref-bp__list">
                 <li v-for="bp in banPicks" :key="bp.id" class="ref-bp__step" :class="`is-${(bp.phase || '').toLowerCase()}`">
@@ -866,7 +879,7 @@ watch(
                     v-if="bpOpen && canAct"
                     type="button"
                     class="ref-bp__del"
-                    :aria-label="`删除第 ${bp.actionOrder} 步`"
+                    :aria-label="tr('referee.bpDeleteAria', { order: bp.actionOrder })"
                     :disabled="busy === `bp-del-${bp.id}`"
                     @click="removeBanPick(bp)"
                   >
@@ -874,11 +887,11 @@ watch(
                   </button>
                 </li>
               </ol>
-              <EmptyState v-else compact icon="ban" title="暂无禁选记录" description="按顺序录入双方的 BAN / PICK。" />
+              <EmptyState v-else compact icon="ban" :title="tr('referee.bpEmptyTitle')" :description="tr('referee.bpEmptyDesc')" />
 
               <form v-if="bpOpen" class="ref-bp__form" @submit.prevent="addBanPick">
-                <p class="tm-eyebrow">新增一步</p>
-                <div class="ref-bp__phases" role="radiogroup" aria-label="阶段">
+                <p class="tm-eyebrow">{{ tr('referee.bpAddEyebrow') }}</p>
+                <div class="ref-bp__phases" role="radiogroup" :aria-label="tr('referee.bpPhaseAria')">
                   <button
                     v-for="p in ['BAN', 'PICK']"
                     :key="p"
@@ -888,24 +901,24 @@ watch(
                     class="ref-bp__phasebtn"
                     :class="{ 'is-active': bpForm.phase === p, [`is-${p.toLowerCase()}`]: true }"
                     @click="bpForm.phase = p"
-                  >{{ p }} · {{ BAN_PICK_PHASE_LABELS[p] }}</button>
+                  >{{ p }} · {{ banPickPhaseLabel(p, tr) }}</button>
                 </div>
                 <div class="ref-bp__grid">
                   <label class="ref-field">
-                    <span class="ref-field__label">执行方</span>
-                    <el-select v-model="bpForm.entrantId" placeholder="选择执行方" :disabled="!bothReady">
+                    <span class="ref-field__label">{{ tr('referee.bpActor') }}</span>
+                    <el-select v-model="bpForm.entrantId" :placeholder="tr('referee.bpActorPlaceholder')" :disabled="!bothReady">
                       <el-option v-if="e1" :value="e1.entrantId" :label="`A · ${e1.displayName}`" />
                       <el-option v-if="e2" :value="e2.entrantId" :label="`B · ${e2.displayName}`" />
                     </el-select>
                   </label>
                   <label class="ref-field">
-                    <span class="ref-field__label">顺序</span>
+                    <span class="ref-field__label">{{ tr('referee.bpOrder') }}</span>
                     <el-input-number v-model="bpForm.actionOrder" :min="1" :max="99" :step="1" :precision="0" :controls="false" />
                   </label>
                 </div>
                 <label class="ref-field">
-                  <span class="ref-field__label">槽位</span>
-                  <el-select v-model="bpForm.slotId" placeholder="选择图池槽位" filterable :disabled="!poolSlots.length">
+                  <span class="ref-field__label">{{ tr('referee.bpSlot') }}</span>
+                  <el-select v-model="bpForm.slotId" :placeholder="tr('referee.bpSlotPlaceholder')" filterable :disabled="!poolSlots.length">
                     <el-option
                       v-for="s in poolSlots"
                       :key="s.id"
@@ -916,16 +929,16 @@ watch(
                       <span class="ref-opt">
                         <SlotTicket :category="s.category" :label="s.label" size="sm" />
                         <span class="ref-opt__title">{{ s.title || '—' }} [{{ s.version || '—' }}]</span>
-                        <span v-if="usedSlotIds.has(s.id)" class="tm-xs tm-muted">已使用</span>
+                        <span v-if="usedSlotIds.has(s.id)" class="tm-xs tm-muted">{{ tr('referee.bpUsed') }}</span>
                       </span>
                     </el-option>
                   </el-select>
                 </label>
-                <p v-if="!poolSlots.length" class="tm-xs tm-muted">本赛段图池未发布或你无权查看，无法选择槽位。</p>
-                <p v-if="!bothReady" class="tm-xs tm-muted">双方参赛者确定后才能录入 B/P。</p>
+                <p v-if="!poolSlots.length" class="tm-xs tm-muted">{{ tr('referee.bpNoPool') }}</p>
+                <p v-if="!bothReady" class="tm-xs tm-muted">{{ tr('referee.bpNeedBoth') }}</p>
                 <p v-if="bpForm.error" class="ref-field__err" role="alert">{{ bpForm.error }}</p>
                 <TmButton type="submit" variant="primary" size="sm" block icon-left="plus" :loading="busy === 'bp'" :disabled="!canAct || !bothReady || !poolSlots.length">
-                  记录 {{ bpForm.phase }}
+                  {{ tr('referee.bpRecord', { phase: bpForm.phase }) }}
                 </TmButton>
               </form>
             </div>
@@ -933,7 +946,7 @@ watch(
 
           <!-- Pool -->
           <section class="ref-section" aria-labelledby="ref-pool-h">
-            <SectionHeading id="ref-pool-h" eyebrow="MAPPOOL" :title="pool?.name || '本赛段图池'" :level="2" />
+            <SectionHeading id="ref-pool-h" eyebrow="MAPPOOL" :title="pool?.name || tr('referee.poolFallback')" :level="2" />
             <div v-if="poolSlots.length" class="panel ref-pool">
               <div v-for="grp in poolGroups" :key="grp.category" class="ref-pool__grp">
                 <div v-for="s in grp.slots" :key="s.id" class="ref-pool__row" :class="{ 'is-used': usedSlotIds.has(s.id) }">
@@ -947,14 +960,14 @@ watch(
                 </div>
               </div>
               <p v-if="pool && pool.published === false" class="tm-xs tm-muted ref-pool__note">
-                <TmIcon name="lock" :size="13" /> 图池尚未发布，仅工作人员可见。
+                <TmIcon name="lock" :size="13" /> {{ tr('referee.poolDraft') }}
               </p>
             </div>
-            <EmptyState v-else compact icon="lock" title="图池不可用" description="本赛段图池尚未发布，或你没有查看未发布图池的权限。" />
+            <EmptyState v-else compact icon="lock" :title="tr('referee.poolUnavailableTitle')" :description="tr('referee.poolUnavailableDesc')" />
           </section>
 
           <section v-if="m.entrant1 || m.entrant2" class="ref-section ref-entrants panel panel--pad">
-            <p class="tm-eyebrow">参赛方</p>
+            <p class="tm-eyebrow">{{ tr('referee.entrantsEyebrow') }}</p>
             <div v-for="side in [1, 2]" :key="side" class="ref-entrant">
               <span class="side-chip" :class="side === 1 ? 'side-chip--a' : 'side-chip--b'">{{ sideLetter(side) }}</span>
               <span class="break-anywhere">{{ nameOfSide(side) }}</span>
@@ -964,7 +977,7 @@ watch(
               </span>
             </div>
             <a v-if="OSU_MATCH_URL(m.mpLink)" :href="OSU_MATCH_URL(m.mpLink)" target="_blank" rel="noopener noreferrer" class="tm-sm">
-              打开 osu! 多人房间 <TmIcon name="external" :size="13" />
+              {{ tr('common.openOsuMultiplayer') }} <TmIcon name="external" :size="13" />
             </a>
           </section>
         </aside>
@@ -973,53 +986,53 @@ watch(
       <!-- Mobile sticky bar -->
       <div v-if="isLive && !wide" class="ref-sticky">
         <span class="tm-num ref-sticky__score">A {{ countedA }} – {{ countedB }} B</span>
-        <span v-if="pendingCount" class="ref-pill is-pending">待复核 {{ pendingCount }}</span>
-        <TmButton variant="signal" size="sm" :loading="busy === 'finalize'" :disabled="!canAct || finalizeBlockers.length > 0" @click="finalizeMatch">结束比赛</TmButton>
+        <span v-if="pendingCount" class="ref-pill is-pending">{{ tr('referee.pendingCount', { count: pendingCount }) }}</span>
+        <TmButton variant="signal" size="sm" :loading="busy === 'finalize'" :disabled="!canAct || finalizeBlockers.length > 0" @click="finalizeMatch">{{ tr('referee.finalize') }}</TmButton>
       </div>
     </template>
 
     <!-- Edit match -->
-    <el-dialog v-model="editDialog.open" class="tm-dialog" title="编辑比赛" width="520px" append-to-body>
+    <el-dialog v-model="editDialog.open" class="tm-dialog" :title="tr('referee.editTitle')" width="520px" append-to-body>
       <form class="stack" @submit.prevent="saveEdit">
         <label class="ref-field">
-          <span class="ref-field__label">比赛时间（UTC+8）</span>
-          <el-date-picker v-model="editDialog.scheduledAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" format="YYYY-MM-DD HH:mm" placeholder="选择时间" :clearable="false" />
+          <span class="ref-field__label">{{ tr('referee.editTime') }}</span>
+          <el-date-picker v-model="editDialog.scheduledAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" format="YYYY-MM-DD HH:mm" :placeholder="tr('common.pickTime')" :clearable="false" />
         </label>
         <label class="ref-field">
-          <span class="ref-field__label">BO（局数）</span>
+          <span class="ref-field__label">{{ tr('referee.editBo') }}</span>
           <el-select v-model="editDialog.bestOf" :disabled="!isScheduled">
-            <el-option v-for="n in BEST_OF_OPTIONS" :key="n" :value="n" :label="`BO${n} · 先到 ${Math.floor(n / 2) + 1} 胜`" />
+            <el-option v-for="n in BEST_OF_OPTIONS" :key="n" :value="n" :label="tr('referee.editBoOption', { n, ft: Math.floor(n / 2) + 1 })" />
           </el-select>
-          <span v-if="!isScheduled" class="tm-xs tm-muted">比赛开始后 BO 不可修改。</span>
+          <span v-if="!isScheduled" class="tm-xs tm-muted">{{ tr('referee.editBoLocked') }}</span>
         </label>
         <label class="ref-field">
           <span class="ref-field__label">mp link</span>
           <el-input v-model="editDialog.mpLink" placeholder="https://osu.ppy.sh/community/matches/12345" clearable />
         </label>
         <label class="ref-field">
-          <span class="ref-field__label">备注</span>
+          <span class="ref-field__label">{{ tr('common.notes') }}</span>
           <el-input v-model="editDialog.notes" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit />
         </label>
         <p v-if="editDialog.error" class="ref-field__err" role="alert">{{ editDialog.error }}</p>
       </form>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="editDialog.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="busy === 'edit'" @click="saveEdit">保存</TmButton>
+          <TmButton variant="ghost" @click="editDialog.open = false">{{ tr('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="busy === 'edit'" @click="saveEdit">{{ tr('common.save') }}</TmButton>
         </div>
       </template>
     </el-dialog>
 
     <!-- Add game -->
-    <el-dialog v-model="gameDialog.open" class="tm-dialog" title="手动添加对局" width="600px" :close-on-click-modal="false" append-to-body>
+    <el-dialog v-model="gameDialog.open" class="tm-dialog" :title="tr('referee.addGameTitle')" width="600px" :close-on-click-modal="false" append-to-body>
       <form class="stack" @submit.prevent="submitGame">
-        <div class="ref-seg" role="radiogroup" aria-label="谱面来源">
-          <button type="button" role="radio" :aria-checked="gameDialog.mode === 'slot'" :class="{ 'is-active': gameDialog.mode === 'slot' }" :disabled="!poolSlots.length" @click="gameDialog.mode = 'slot'">图池槽位</button>
-          <button type="button" role="radio" :aria-checked="gameDialog.mode === 'beatmap'" :class="{ 'is-active': gameDialog.mode === 'beatmap' }" @click="gameDialog.mode = 'beatmap'">谱面 ID</button>
+        <div class="ref-seg" role="radiogroup" :aria-label="tr('referee.sourceAria')">
+          <button type="button" role="radio" :aria-checked="gameDialog.mode === 'slot'" :class="{ 'is-active': gameDialog.mode === 'slot' }" :disabled="!poolSlots.length" @click="gameDialog.mode = 'slot'">{{ tr('referee.sourceSlot') }}</button>
+          <button type="button" role="radio" :aria-checked="gameDialog.mode === 'beatmap'" :class="{ 'is-active': gameDialog.mode === 'beatmap' }" @click="gameDialog.mode = 'beatmap'">{{ tr('referee.sourceBeatmap') }}</button>
         </div>
         <label v-if="gameDialog.mode === 'slot'" class="ref-field">
-          <span class="ref-field__label">槽位</span>
-          <el-select v-model="gameDialog.slotId" placeholder="选择槽位" filterable>
+          <span class="ref-field__label">{{ tr('referee.bpSlot') }}</span>
+          <el-select v-model="gameDialog.slotId" :placeholder="tr('referee.slotPlaceholder')" filterable>
             <el-option v-for="s in poolSlots" :key="s.id" :value="s.id" :label="`${s.label} · ${s.title || '—'}`">
               <span class="ref-opt">
                 <SlotTicket :category="s.category" :label="s.label" size="sm" />
@@ -1030,21 +1043,21 @@ watch(
         </label>
         <div v-else class="ref-grid2">
           <label class="ref-field">
-            <span class="ref-field__label">谱面 ID</span>
+            <span class="ref-field__label">{{ tr('referee.beatmapId') }}</span>
             <el-input v-model.trim="gameDialog.beatmapId" inputmode="numeric" placeholder="1234567" />
           </label>
           <label class="ref-field">
-            <span class="ref-field__label">谱面标题（可选）</span>
+            <span class="ref-field__label">{{ tr('referee.beatmapTitleOptional') }}</span>
             <el-input v-model="gameDialog.beatmapTitle" maxlength="255" />
           </label>
         </div>
         <div class="ref-grid2">
           <label class="ref-field">
-            <span class="ref-field__label">A · {{ nameOfSide(1) }} 分数</span>
+            <span class="ref-field__label">{{ tr('referee.sideScore', { side: 'A', name: nameOfSide(1) }) }}</span>
             <el-input-number v-model="gameDialog.entrant1Score" :min="0" :max="MAX_SCORE" :precision="0" :controls="false" placeholder="0" />
           </label>
           <label class="ref-field">
-            <span class="ref-field__label">B · {{ nameOfSide(2) }} 分数</span>
+            <span class="ref-field__label">{{ tr('referee.sideScore', { side: 'B', name: nameOfSide(2) }) }}</span>
             <el-input-number v-model="gameDialog.entrant2Score" :min="0" :max="MAX_SCORE" :precision="0" :controls="false" placeholder="0" />
           </label>
         </div>
@@ -1054,30 +1067,30 @@ watch(
             <el-input v-model="gameDialog.mods" maxlength="64" placeholder="HD / HR / DT…" @input="gameDialog.modsAuto = false" />
           </label>
           <label class="ref-field">
-            <span class="ref-field__label">状态</span>
+            <span class="ref-field__label">{{ tr('common.status') }}</span>
             <el-select v-model="gameDialog.status">
-              <el-option v-for="s in GAME_STATUSES" :key="s" :value="s" :label="GAME_STATUS_LABELS[s]" />
+              <el-option v-for="s in GAME_STATUSES" :key="s" :value="s" :label="gameStatusLabel(s, tr)" />
             </el-select>
           </label>
         </div>
         <label v-if="gameDialog.status === 'ACTIVE'" class="ref-field">
-          <span class="ref-field__label">胜者</span>
+          <span class="ref-field__label">{{ tr('referee.colWinner') }}</span>
           <el-select v-model="gameDialog.winner">
-            <el-option :value="0" label="自动（按分数高者）" />
+            <el-option :value="0" :label="tr('referee.winnerAuto')" />
             <el-option v-if="e1" :value="e1.entrantId" :label="`A · ${e1.displayName}`" />
             <el-option v-if="e2" :value="e2.entrantId" :label="`B · ${e2.displayName}`" />
           </el-select>
         </label>
         <label class="ref-field">
-          <span class="ref-field__label">备注（可选）</span>
+          <span class="ref-field__label">{{ tr('referee.noteOptional') }}</span>
           <el-input v-model="gameDialog.reviewNote" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit />
         </label>
         <p v-if="gameDialog.error" class="ref-alert is-danger" role="alert"><TmIcon name="alert" :size="16" /> <span>{{ gameDialog.error }}</span></p>
       </form>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="gameDialog.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="busy === 'game'" @click="submitGame">添加对局</TmButton>
+          <TmButton variant="ghost" @click="gameDialog.open = false">{{ tr('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="busy === 'game'" @click="submitGame">{{ tr('referee.addGame') }}</TmButton>
         </div>
       </template>
     </el-dialog>
@@ -1086,7 +1099,7 @@ watch(
     <el-dialog
       v-model="reviewDialog.open"
       class="tm-dialog"
-      :title="reviewDialog.game ? `复核第 ${reviewDialog.game.gameIndex} 局` : '复核对局'"
+      :title="reviewDialog.game ? tr('referee.reviewTitle', { idx: reviewDialog.game.gameIndex }) : tr('referee.reviewTitleDefault')"
       width="620px"
       :close-on-click-modal="false"
       append-to-body
@@ -1094,11 +1107,11 @@ watch(
       <form v-if="reviewDialog.game" class="stack" @submit.prevent="submitReview">
         <div class="ref-review__map">
           <SlotTicket v-if="reviewDialog.game.label" :category="reviewDialog.game.category" :label="reviewDialog.game.label" />
-          <span class="break-anywhere">{{ reviewDialog.game.title || `谱面 #${reviewDialog.game.beatmapId}` }}</span>
+          <span class="break-anywhere">{{ reviewDialog.game.title || tr('referee.beatmapFallback', { id: reviewDialog.game.beatmapId }) }}</span>
           <span class="tm-xs tm-muted tm-num">{{ reviewDialog.game.mods || '' }}</span>
         </div>
         <fieldset class="ref-review__statuses">
-          <legend class="ref-field__label">裁定状态</legend>
+          <legend class="ref-field__label">{{ tr('referee.rulingStatus') }}</legend>
           <label v-for="s in GAME_STATUSES" :key="s" class="ref-radio" :class="{ 'is-active': reviewDialog.status === s }">
             <input v-model="reviewDialog.status" type="radio" name="game-status" :value="s" />
             <span class="ref-radio__body">
@@ -1118,16 +1131,16 @@ watch(
           </label>
         </div>
         <label v-if="reviewDialog.status === 'ACTIVE'" class="ref-field">
-          <span class="ref-field__label">胜者</span>
+          <span class="ref-field__label">{{ tr('referee.colWinner') }}</span>
           <el-select v-model="reviewDialog.winner">
-            <el-option :value="0" label="自动（按分数高者）" />
+            <el-option :value="0" :label="tr('referee.winnerAuto')" />
             <el-option v-if="e1" :value="e1.entrantId" :label="`A · ${e1.displayName}`" />
             <el-option v-if="e2" :value="e2.entrantId" :label="`B · ${e2.displayName}`" />
           </el-select>
         </label>
         <label class="ref-field">
-          <span class="ref-field__label">复核备注</span>
-          <el-input v-model="reviewDialog.reviewNote" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit placeholder="例如：掉线裁定，保留成绩" />
+          <span class="ref-field__label">{{ tr('referee.reviewNote') }}</span>
+          <el-input v-model="reviewDialog.reviewNote" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit :placeholder="tr('referee.reviewNotePlaceholder')" />
         </label>
         <p class="ref-outcome" :class="reviewOutcome.error ? 'is-danger' : reviewOutcome.counted ? 'is-counted' : 'is-excluded'">
           <TmIcon :name="reviewOutcome.error ? 'alert' : reviewOutcome.counted ? 'check' : 'info'" :size="15" />
@@ -1137,18 +1150,18 @@ watch(
       </form>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="reviewDialog.open = false">取消</TmButton>
-          <TmButton variant="primary" :loading="busy === 'review'" @click="submitReview">保存裁定</TmButton>
+          <TmButton variant="ghost" @click="reviewDialog.open = false">{{ tr('common.cancel') }}</TmButton>
+          <TmButton variant="primary" :loading="busy === 'review'" @click="submitReview">{{ tr('referee.saveRuling') }}</TmButton>
         </div>
       </template>
     </el-dialog>
 
     <!-- Forfeit -->
-    <el-dialog v-model="forfeitDialog.open" class="tm-dialog" title="判定弃权" width="520px" append-to-body>
+    <el-dialog v-model="forfeitDialog.open" class="tm-dialog" :title="tr('referee.forfeitTitle')" width="520px" append-to-body>
       <form class="stack" @submit.prevent="submitForfeit">
-        <p class="tm-sm tm-secondary">弃权会立即结束比赛，并为胜者执行晋级 / 败者组落位，无法撤销。</p>
+        <p class="tm-sm tm-secondary">{{ tr('referee.forfeitDesc') }}</p>
         <fieldset class="ref-review__statuses">
-          <legend class="ref-field__label">胜者</legend>
+          <legend class="ref-field__label">{{ tr('referee.colWinner') }}</legend>
           <label v-for="side in [1, 2]" :key="side" class="ref-radio" :class="{ 'is-active': forfeitDialog.winner === (side === 1 ? e1 : e2)?.entrantId }">
             <input v-model="forfeitDialog.winner" type="radio" name="forfeit-winner" :value="(side === 1 ? e1 : e2)?.entrantId" :disabled="!(side === 1 ? e1 : e2)" />
             <span class="ref-radio__body ref-radio__body--row">
@@ -1158,15 +1171,15 @@ watch(
           </label>
         </fieldset>
         <label class="ref-field">
-          <span class="ref-field__label">原因</span>
-          <el-input v-model="forfeitDialog.reason" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit placeholder="例如：对手未到场" />
+          <span class="ref-field__label">{{ tr('referee.forfeitReason') }}</span>
+          <el-input v-model="forfeitDialog.reason" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" maxlength="500" show-word-limit :placeholder="tr('referee.forfeitReasonPlaceholder')" />
         </label>
         <p v-if="forfeitDialog.error" class="ref-alert is-danger" role="alert"><TmIcon name="alert" :size="16" /> <span>{{ forfeitDialog.error }}</span></p>
       </form>
       <template #footer>
         <div class="dialog-foot">
-          <TmButton variant="ghost" @click="forfeitDialog.open = false">取消</TmButton>
-          <el-button type="danger" :loading="busy === 'forfeit'" @click="submitForfeit">确认弃权</el-button>
+          <TmButton variant="ghost" @click="forfeitDialog.open = false">{{ tr('common.cancel') }}</TmButton>
+          <el-button type="danger" :loading="busy === 'forfeit'" @click="submitForfeit">{{ tr('referee.forfeitOk') }}</el-button>
         </div>
       </template>
     </el-dialog>

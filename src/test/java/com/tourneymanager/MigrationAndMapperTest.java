@@ -1,11 +1,13 @@
 package com.tourneymanager;
 
+import com.tourneymanager.draft.*;
 import com.tourneymanager.mappool.*;
 import com.tourneymanager.registration.BwsCalculator;
 import com.tourneymanager.registration.Registration;
 import com.tourneymanager.registration.RegistrationMapper;
 import com.tourneymanager.registration.RegistrationStatus;
 import com.tourneymanager.support.ApiTestBase;
+import com.tourneymanager.team.*;
 import com.tourneymanager.tournament.*;
 import com.tourneymanager.user.User;
 import com.tourneymanager.user.UserMapper;
@@ -29,11 +31,15 @@ class MigrationAndMapperTest extends ApiTestBase {
     @Autowired StageMapper stageMapper;
     @Autowired MappoolMapper mappoolMapper;
     @Autowired MappoolSlotMapper slotMapper;
+    @Autowired TeamMapper teamMapper;
+    @Autowired DraftSessionMapper draftSessionMapper;
+    @Autowired DraftCaptainMapper draftCaptainMapper;
+    @Autowired DraftPickMapper draftPickMapper;
 
     @Test
     void flywayAppliedInitialMigration() {
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -148,6 +154,90 @@ class MigrationAndMapperTest extends ApiTestBase {
         assertThat(slotMapper.findByMappoolId(pool.getId())).isEmpty();
     }
 
+    @Test
+    void draftTablesPersistAndEnforceConstraints() {
+        User host = userService.ensureUser(5010L, "DraftHost");
+        User cap = userService.ensureUser(5011L, "DraftCap");
+        User pickUser = userService.ensureUser(5012L, "DraftPick");
+        Tournament t = new Tournament();
+        t.setName("Draft Mapper Cup");
+        t.setRuleset(Ruleset.OSU);
+        t.setFormat(TournamentFormat.TEAM_DRAFT);
+        t.setDraftTiming(DraftTiming.AFTER_QUALIFIERS);
+        t.setStatus(TournamentStatus.QUALIFIERS);
+        t.setDescription("");
+        t.setTeamMinSize(2);
+        t.setTeamMaxSize(3);
+        t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setBracketType(BracketType.SINGLE_ELIMINATION);
+        t.setCreatorUserId(host.getId());
+        tournamentMapper.insert(t);
+        Tournament loaded = tournamentMapper.findById(t.getId()).orElseThrow();
+        assertThat(loaded.getFormat()).isEqualTo(TournamentFormat.TEAM_DRAFT);
+        assertThat(loaded.getDraftTiming()).isEqualTo(DraftTiming.AFTER_QUALIFIERS);
+
+        Registration capReg = registration(t.getId(), cap);
+        capReg.setCaptainVolunteer(true);
+        registrationMapper.insert(capReg);
+        assertThat(registrationMapper.findById(capReg.getId()).orElseThrow().getCaptainVolunteer()).isTrue();
+        Registration pickReg = registration(t.getId(), pickUser);
+        registrationMapper.insert(pickReg);
+
+        Team team = new Team();
+        team.setTournamentId(t.getId());
+        team.setName("Alpha");
+        team.setNameKey("alpha");
+        team.setDescription("");
+        team.setCaptainUserId(cap.getId());
+        team.setStatus(TeamStatus.DRAFT);
+        teamMapper.insert(team);
+
+        DraftSession session = new DraftSession();
+        session.setTournamentId(t.getId());
+        session.setStatus(DraftStatus.LIVE);
+        session.setRosterSize(2);
+        session.setCurrentPickNumber(1);
+        draftSessionMapper.insert(session);
+        assertThat(draftSessionMapper.findByTournamentId(t.getId())).isPresent();
+
+        DraftCaptain captain = new DraftCaptain();
+        captain.setSessionId(session.getId());
+        captain.setTournamentId(t.getId());
+        captain.setTeamId(team.getId());
+        captain.setRegistrationId(capReg.getId());
+        captain.setUserId(cap.getId());
+        captain.setOsuUserId(cap.getOsuUserId());
+        captain.setUsername(cap.getUsername());
+        captain.setDraftOrder(1);
+        draftCaptainMapper.insert(captain);
+        assertThatThrownBy(() -> draftCaptainMapper.insert(captain)).isInstanceOf(DuplicateKeyException.class);
+
+        DraftPick pick = new DraftPick();
+        pick.setSessionId(session.getId());
+        pick.setTournamentId(t.getId());
+        pick.setPickNumber(1);
+        pick.setRoundNumber(1);
+        pick.setPickInRound(1);
+        pick.setTeamId(team.getId());
+        pick.setCaptainUserId(cap.getId());
+        pick.setRegistrationId(pickReg.getId());
+        pick.setPickedUserId(pickUser.getId());
+        pick.setPickedOsuUserId(pickUser.getOsuUserId());
+        pick.setPickedUsername(pickUser.getUsername());
+        pick.setPickedByUserId(cap.getId());
+        pick.setStaffOverride(false);
+        draftPickMapper.insert(pick);
+        assertThat(draftPickMapper.countBySession(session.getId())).isEqualTo(1);
+        assertThatThrownBy(() -> draftPickMapper.insert(pick)).isInstanceOf(DuplicateKeyException.class);
+
+        DraftSession badRoster = new DraftSession();
+        badRoster.setTournamentId(t.getId());
+        badRoster.setStatus(DraftStatus.SETUP);
+        badRoster.setRosterSize(1);
+        badRoster.setCurrentPickNumber(1);
+        assertThatThrownBy(() -> draftSessionMapper.insert(badRoster)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private static Registration registration(long tournamentId, User player) {
         Registration reg = new Registration();
         reg.setTournamentId(tournamentId);
@@ -158,6 +248,7 @@ class MigrationAndMapperTest extends ApiTestBase {
         reg.setBadgeCount(0);
         reg.setBwsScore(BwsCalculator.calculate(1000, 0));
         reg.setStatus(RegistrationStatus.PENDING);
+        reg.setCaptainVolunteer(false);
         reg.setPlayerNote("");
         return reg;
     }

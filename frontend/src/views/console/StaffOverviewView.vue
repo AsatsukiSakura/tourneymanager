@@ -23,6 +23,7 @@ import { formatDate, formatDateTime, formatDecimal, formatNumber } from '@/utils
 import {
   TOURNAMENT_STATUSES,
   bracketTypeLabel,
+  draftTimingLabel,
   formatLabel,
   seedingMethodLabel,
   tournamentStatusLabel,
@@ -56,7 +57,7 @@ async function loadStats() {
     matches: bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : [])),
   }
   if (c.can('review')) {
-    if (c.isTeam.value) {
+    if (c.isPremade.value) {
       jobs.pendingTeams = teamsApi.list(id, { all: true, status: 'PENDING', page: 1, size: 1 }).then((r) => r?.total ?? 0)
       jobs.waitTeams = teamsApi.list(id, { all: true, status: 'WAITLISTED', page: 1, size: 1 }).then((r) => r?.total ?? 0)
     } else {
@@ -100,16 +101,16 @@ const cards = computed(() => {
     },
   ]
   if (c.can('review')) {
-    const pend = c.isTeam.value ? 'pendingTeams' : 'pendingSolo'
-    const wait = c.isTeam.value ? 'waitTeams' : 'waitSolo'
+    const pend = c.isPremade.value ? 'pendingTeams' : 'pendingSolo'
+    const wait = c.isPremade.value ? 'waitTeams' : 'waitSolo'
     list.push({
       key: pend,
-      label: c.isTeam.value ? tr('console.overview.statPendingTeams') : tr('console.overview.statPendingSolo'),
+      label: c.isPremade.value ? tr('console.overview.statPendingTeams') : tr('console.overview.statPendingSolo'),
       en: 'PENDING',
       value: val(pend),
       error: stats.value[pend] && !stats.value[pend].ok,
       hint: val(wait) != null ? tr('console.overview.statWaitlist', { count: val(wait) }) : '',
-      to: c.isTeam.value ? 'console-teams' : 'console-registrations',
+      to: c.isPremade.value ? 'console-teams' : 'console-registrations',
       attention: (val(pend) || 0) > 0,
     })
   }
@@ -228,10 +229,13 @@ const shortcuts = computed(() => {
   const list = []
   if (c.can('review')) {
     list.push(
-      c.isTeam.value
+      c.isPremade.value
         ? { name: 'console-teams', label: tr('console.layout.navTeams'), icon: 'users', text: tr('console.overview.scTeams') }
         : { name: 'console-registrations', label: tr('console.layout.navRegistrations'), icon: 'user', text: tr('console.overview.scRegs') },
     )
+  }
+  if (c.isDraftFormat.value && (c.can('manage') || c.can('view'))) {
+    list.push({ name: 'console-draft', label: tr('console.layout.navDraft'), icon: 'users', text: tr('console.overview.scDraft') })
   }
   if (c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
   if (c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
@@ -254,6 +258,7 @@ const configRows = computed(() => {
     [tr('tournament.overview.eligBws'), d.minBws != null || d.maxBws != null ? `${formatDecimal(d.minBws, 2, '0')} – ${formatDecimal(d.maxBws, 2, '∞')}` : tr('common.unlimited')],
   ]
   if (c.isTeam.value) rows.push([tr('tournament.overview.eligTeamSize'), `${d.teamMinSize ?? 2} – ${d.teamMaxSize ?? 4}`])
+  if (c.isDraftFormat.value) rows.push([tr('console.overview.configDraftTiming'), draftTimingLabel(d.draftTiming || 'BEFORE_QUALIFIERS', tr)])
   rows.push([tr('tournament.overview.factSeeding'), seedingMethodLabel(d.seedingMethod, tr)])
   rows.push([tr('console.overview.configBracketType'), bracketTypeLabel(d.bracketType, tr)])
   rows.push([tr('console.overview.configLastUpdated'), formatDateTime(d.updatedAt)])

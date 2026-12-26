@@ -31,6 +31,8 @@ export function useConsole() {
     can: () => false,
     canGrantHost: computed(() => false),
     isTeam: computed(() => false),
+    isPremade: computed(() => false),
+    isDraftFormat: computed(() => false),
     isArchived: computed(() => false),
   }
 }

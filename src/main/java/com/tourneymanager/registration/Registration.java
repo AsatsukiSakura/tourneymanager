@@ -18,6 +18,7 @@ public class Registration {
     private Integer badgeCount;
     private BigDecimal bwsScore;
     private RegistrationStatus status;
+    private Boolean captainVolunteer;
     private String playerNote;
     private String reviewNote;
     private Long reviewedByUserId;

@@ -50,6 +50,33 @@ export const registrations = {
   roster: (tournamentId, opts = {}) => request(`/api/tournaments/${enc(tournamentId)}/roster`, opts),
 }
 
+/* ------------------------------------------------------------------- draft */
+export const draft = {
+  board: (tournamentId, opts = {}) => request(`/api/tournaments/${enc(tournamentId)}/draft`, opts),
+  updateConfig: (tournamentId, body) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/config`, { method: 'PUT', body }),
+  addCaptain: (tournamentId, body) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/captains`, { method: 'POST', body }),
+  updateCaptain: (tournamentId, captainId, body) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/captains/${enc(captainId)}`, { method: 'PATCH', body }),
+  removeCaptain: (tournamentId, captainId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/captains/${enc(captainId)}`, { method: 'DELETE' }),
+  reorder: (tournamentId, body) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/order`, { method: 'PUT', body }),
+  start: (tournamentId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/start`, { method: 'POST' }),
+  pick: (tournamentId, registrationId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/picks`, { method: 'POST', body: { registrationId } }),
+  undo: (tournamentId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/picks/undo`, { method: 'POST' }),
+  complete: (tournamentId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/complete`, { method: 'POST' }),
+  reset: (tournamentId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/reset`, { method: 'POST' }),
+  finalize: (tournamentId) =>
+    request(`/api/tournaments/${enc(tournamentId)}/draft/finalize`, { method: 'POST' }),
+}
+
 /* ----------------------------------------------------------------- teams */
 export const teams = {
   list: (tournamentId, params = {}, opts = {}) =>

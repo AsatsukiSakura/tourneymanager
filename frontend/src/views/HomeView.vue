@@ -221,6 +221,7 @@ function scrollToLobby() {
         >
           <el-option :label="formatLabel('SOLO_1V1', t)" value="SOLO_1V1" />
           <el-option :label="formatLabel('TEAM_PREMADE', t)" value="TEAM_PREMADE" />
+          <el-option :label="formatLabel('TEAM_DRAFT', t)" value="TEAM_DRAFT" />
         </el-select>
         <el-select
           :model-value="filters.sort"

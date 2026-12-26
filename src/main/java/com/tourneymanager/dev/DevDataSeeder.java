@@ -7,6 +7,9 @@ import com.tourneymanager.bracket.BracketService;
 import com.tourneymanager.bracket.GameStatus;
 import com.tourneymanager.bracket.MatchStatus;
 import com.tourneymanager.config.TourneyProperties;
+import com.tourneymanager.draft.DraftService;
+import com.tourneymanager.draft.DraftSession;
+import com.tourneymanager.draft.DraftSessionMapper;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.MappoolSlot;
@@ -76,6 +79,8 @@ public class DevDataSeeder {
     private final TeamMapper teamMapper;
     private final TeamMemberMapper memberMapper;
     private final TeamJoinRequestMapper joinRequestMapper;
+    private final DraftService draftService;
+    private final DraftSessionMapper draftSessionMapper;
 
     private static final Map<Long, Integer> PLAYER_RANKS = Map.of(
             2001L, 1180, 2002L, 2450, 2003L, 3320, 2004L, 4105,
@@ -113,6 +118,7 @@ public class DevDataSeeder {
         }
         seedSoloCup(users, host);
         seedTeamClash(users, host);
+        seedDraftCup(users, host);
         seedArchivedEvent(host);
         log.info("Dev demo data seeded");
     }
@@ -144,6 +150,7 @@ public class DevDataSeeder {
             reg.setBadgeCount(osuId == 2001 ? 1 : 0);
             reg.setBwsScore(BwsCalculator.calculate(reg.getRankValue(), reg.getBadgeCount()));
             reg.setStatus(RegistrationStatus.PENDING);
+            reg.setCaptainVolunteer(false);
             reg.setPlayerNote("");
             registrationMapper.insert(reg);
             reg.setStatus(RegistrationStatus.APPROVED);
@@ -314,6 +321,111 @@ public class DevDataSeeder {
         Team nightfall = team(t.getId(), "Nightfall", "NTF", users.get(2002L), TeamStatus.DRAFT);
         addMember(nightfall, users.get(2002L), TeamMemberRole.CAPTAIN, TeamMemberStatus.ACTIVE, null);
         addMember(nightfall, users.get(2004L), TeamMemberRole.MEMBER, TeamMemberStatus.INVITED, users.get(2002L));
+    }
+
+    private void seedDraftCup(Map<Long, User> users, User host) {
+        Tournament t = baseTournament("Summer Snake Draft 2026", Ruleset.OSU, TournamentFormat.TEAM_DRAFT, host);
+        t.setDraftTiming(DraftTiming.AFTER_QUALIFIERS);
+        t.setDescription("""
+                蛇形选秀演示赛事（资格赛后选秀）：8 名选手先打个人资格赛定级，再由队长按蛇形顺位挑选队友成队（2–3 人）。
+                当前选秀进行中（LIVE），第 1 顺位 Solar Flare 已完成选人，轮到第 2 顺位 Cobalt Pulse（Haru / 2002）选人。
+                """.strip());
+        t.setStartDate(LocalDate.of(2027, 6, 12));
+        t.setTeamMinSize(2);
+        t.setTeamMaxSize(3);
+        t.setMinRank(1);
+        t.setMaxRank(20000);
+        t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setBracketType(BracketType.SINGLE_ELIMINATION);
+        t.setStatus(TournamentStatus.QUALIFIERS);
+        tournamentMapper.insert(t);
+        grantDemoStaff(t.getId(), users, host);
+
+        Map<Long, Registration> regByOsuId = new LinkedHashMap<>();
+        List<Entrant> entrants = new ArrayList<>();
+        for (long osuId = 2001; osuId <= 2008; osuId++) {
+            User player = users.get(osuId);
+            Registration reg = new Registration();
+            reg.setTournamentId(t.getId());
+            reg.setUserId(player.getId());
+            reg.setOsuUserId(osuId);
+            reg.setUsername(player.getUsername());
+            reg.setRankValue(PLAYER_RANKS.get(osuId));
+            reg.setBadgeCount(osuId == 2001 ? 1 : 0);
+            reg.setBwsScore(BwsCalculator.calculate(reg.getRankValue(), reg.getBadgeCount()));
+            reg.setStatus(RegistrationStatus.PENDING);
+            reg.setCaptainVolunteer(osuId <= 2004);
+            reg.setPlayerNote(osuId <= 2004 ? "愿意担任队长，周末晚均可参加。" : "擅长 HD/HR 槽位。");
+            registrationMapper.insert(reg);
+            reg.setStatus(RegistrationStatus.APPROVED);
+            reg.setReviewNote("演示数据：自动通过");
+            reg.setReviewedByUserId(host.getId());
+            registrationMapper.review(reg);
+            regByOsuId.put(osuId, reg);
+
+            Entrant entrant = new Entrant();
+            entrant.setTournamentId(t.getId());
+            entrant.setKind("PLAYER");
+            entrant.setRegistrationId(reg.getId());
+            entrant.setOsuUserId(osuId);
+            entrant.setDisplayName(player.getUsername());
+            entrant.setStatus("ACTIVE");
+            entrantMapper.insert(entrant);
+            entrants.add(entrant);
+        }
+
+        Stage qualifiers = createStage(t.getId(), "Qualifiers", StageType.QUALIFIERS, 1);
+        Mappool qPool = createPool(qualifiers, "Qualifiers Mappool", true);
+        List<MappoolSlot> qSlots = List.of(
+                slot(qPool, SlotCategory.NM, 1, 930001L, "Prism Harbor", "Summer Ticket", "Extra", "Kyouka", "5.30", 160, "178"),
+                slot(qPool, SlotCategory.HD, 1, 930002L, "Glass Signal", "Night Ferry", "Insane", "Rokuro", "5.18", 148, "172"),
+                slot(qPool, SlotCategory.HR, 1, 930003L, "Amber Field", "High Tide", "Expert", "Hoshino", "5.42", 136, "185"),
+                slot(qPool, SlotCategory.DT, 1, 930004L, "Volt Express", "Rapid Line", "Hard", "Seika", "5.51", 118, "164"));
+        QualifierSession session = new QualifierSession();
+        session.setTournamentId(t.getId());
+        session.setStageId(qualifiers.getId());
+        session.setName("Draft Qualifier Lobby A");
+        session.setStatus(QualifierSessionStatus.COMPLETED);
+        session.setPlayedAt(LocalDateTime.of(2027, 6, 5, 20, 0));
+        session.setCreatedByUserId(users.get(1004L).getId());
+        session.setMpLink("https://osu.ppy.sh/community/matches/100000201");
+        session.setMpMatchId(100000201L);
+        sessionMapper.insert(session);
+        int playerIndex = 0;
+        for (Entrant entrant : entrants) {
+            int slotIndex = 0;
+            for (MappoolSlot slot : qSlots) {
+                long base = 945_000L - playerIndex * 24_000L;
+                long wiggle = ((playerIndex * 29L + slotIndex * 41L) % 7) * 5_500L;
+                QualifierScore score = new QualifierScore();
+                score.setTournamentId(t.getId());
+                score.setStageId(qualifiers.getId());
+                score.setSessionId(session.getId());
+                score.setEntrantId(entrant.getId());
+                score.setSlotId(slot.getId());
+                score.setScoreValue(Math.max(150_000L, base - wiggle + slotIndex * 3_500L));
+                score.setAccuracy(BigDecimal.valueOf(99.0 - playerIndex * 0.4 - slotIndex * 0.12)
+                        .setScale(4, java.math.RoundingMode.HALF_UP));
+                score.setMaxCombo(850 + slotIndex * 110 - playerIndex * 12);
+                score.setMods(slot.getCategory() == SlotCategory.NM ? "NM" : slot.getCategory().name());
+                score.setSource("MANUAL");
+                scoreMapper.insert(score);
+                slotIndex++;
+            }
+            playerIndex++;
+        }
+        qualifierService.generateSeedingUnchecked(t, qualifiers.getId(), SeedingMethod.Z_SCORE);
+
+        draftService.addCaptainUnchecked(t, new DraftService.AddCaptainCommand(
+                regByOsuId.get(2001L).getId(), "Solar Flare", "SLR", "演示选秀战队 #1"), host.getId());
+        draftService.addCaptainUnchecked(t, new DraftService.AddCaptainCommand(
+                regByOsuId.get(2002L).getId(), "Cobalt Pulse", "CBP", "演示选秀战队 #2"), host.getId());
+        DraftSession draftSession = draftSessionMapper.findByTournamentId(t.getId()).orElseThrow();
+        draftSession.setRosterSize(3);
+        draftSessionMapper.update(draftSession);
+        draftService.startUnchecked(t);
+        // Pick #1 completed by captain 2001; Pick #2 is on the clock for captain 2002 (Haru).
+        draftService.makePickUnchecked(t, regByOsuId.get(2003L).getId(), users.get(2001L).getId(), false);
     }
 
     private void seedArchivedEvent(User host) {

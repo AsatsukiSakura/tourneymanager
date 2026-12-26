@@ -3,6 +3,9 @@ package com.tourneymanager.qualifier;
 import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.common.ApiException;
+import com.tourneymanager.draft.DraftSession;
+import com.tourneymanager.draft.DraftSessionMapper;
+import com.tourneymanager.draft.DraftStatus;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.MappoolService;
@@ -18,10 +21,15 @@ import com.tourneymanager.osu.OsuModels.MatchInfo;
 import com.tourneymanager.osu.OsuModels.ScoreInfo;
 import com.tourneymanager.registration.Entrant;
 import com.tourneymanager.registration.EntrantMapper;
+import com.tourneymanager.registration.Registration;
+import com.tourneymanager.registration.RegistrationMapper;
+import com.tourneymanager.registration.RegistrationStatus;
 import com.tourneymanager.team.TeamMember;
 import com.tourneymanager.team.TeamMemberMapper;
+import com.tourneymanager.tournament.DraftTiming;
 import com.tourneymanager.tournament.SeedingMethod;
 import com.tourneymanager.tournament.Tournament;
+import com.tourneymanager.tournament.TournamentFormat;
 import com.tourneymanager.tournament.TournamentService;
 import com.tourneymanager.tournament.TournamentStatus;
 import com.tourneymanager.user.User;
@@ -60,6 +68,8 @@ public class QualifierService {
     private final TournamentAuthService auth;
     private final OsuApiClient osuApiClient;
     private final UserMapper userMapper;
+    private final RegistrationMapper registrationMapper;
+    private final DraftSessionMapper draftSessionMapper;
 
     public record SessionCommand(Long stageId, String name, String mpLink, LocalDateTime playedAt) {
     }
@@ -186,9 +196,11 @@ public class QualifierService {
         slots.forEach(s -> slotById.put(s.getId(), s));
         Map<Long, Entrant> entrantById = new HashMap<>();
         List<EntrantOption> entrantOptions = new ArrayList<>();
-        for (Entrant entrant : entrantMapper.findActiveByTournament(tournament.getId())) {
+        for (Entrant entrant : entrantMapper.findByTournament(tournament.getId())) {
             entrantById.put(entrant.getId(), entrant);
-            entrantOptions.add(new EntrantOption(entrant.getId(), entrant.getDisplayName(), entrant.getKind(), entrant.getOsuUserId()));
+            if ("ACTIVE".equals(entrant.getStatus())) {
+                entrantOptions.add(new EntrantOption(entrant.getId(), entrant.getDisplayName(), entrant.getKind(), entrant.getOsuUserId()));
+            }
         }
         List<ScoreView> scores = scoreMapper.findBySessionId(sessionId).stream()
                 .map(sc -> toScoreView(sc, entrantById.get(sc.getEntrantId()), slotById.get(sc.getSlotId())))
@@ -202,6 +214,7 @@ public class QualifierService {
         Tournament tournament = tournamentService.requireEntity(session.getTournamentId());
         auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_QUALIFIER);
         auth.requireNotArchived(tournament);
+        requireDraftNotFinalizedForAfterQualifiers(tournament);
         if (session.getStatus() == QualifierSessionStatus.VOID) {
             throw ApiException.conflict("SESSION_VOID", "已作废的场次不能录入成绩");
         }
@@ -257,6 +270,7 @@ public class QualifierService {
         Tournament tournament = tournamentService.requireEntity(session.getTournamentId());
         auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_QUALIFIER);
         auth.requireNotArchived(tournament);
+        requireDraftNotFinalizedForAfterQualifiers(tournament);
         if (session.getStatus() == QualifierSessionStatus.VOID) {
             throw ApiException.conflict("SESSION_VOID", "已作废的场次不能修改成绩");
         }
@@ -271,6 +285,7 @@ public class QualifierService {
         Tournament tournament = tournamentService.requireEntity(session.getTournamentId());
         auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_QUALIFIER);
         auth.requireNotArchived(tournament);
+        requireDraftNotFinalizedForAfterQualifiers(tournament);
         if (session.getStatus() == QualifierSessionStatus.VOID) {
             throw ApiException.conflict("SESSION_VOID", "已作废的场次不能导入成绩");
         }
@@ -377,7 +392,7 @@ public class QualifierService {
         Tournament tournament = tournamentService.requireEntity(tournamentId);
         Stage stage = resolveStage(tournamentId, stageId);
         SeedingMethod method = requestedMethod == null ? tournament.getSeedingMethod() : requestedMethod;
-        boolean generated = entrantMapper.findByTournament(tournamentId).stream().anyMatch(e -> e.getSeedValue() != null);
+        boolean generated = seedingEntrants(tournament).stream().anyMatch(e -> e.getSeedValue() != null);
         return computeSeeding(tournament, stage, method, generated);
     }
 
@@ -386,6 +401,7 @@ public class QualifierService {
         Tournament tournament = tournamentService.requireEntity(tournamentId);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_QUALIFIER);
         auth.requireNotArchived(tournament);
+        requireDraftNotFinalizedForAfterQualifiers(tournament);
         if (tournament.getStatus() != TournamentStatus.QUALIFIERS) {
             throw ApiException.conflict("SEEDING_LOCKED", "只有 QUALIFIERS 阶段可以生成种子排名");
         }
@@ -421,7 +437,7 @@ public class QualifierService {
         }
         Set<Long> countedIds = new LinkedHashSet<>();
         counted.forEach(s -> countedIds.add(s.getId()));
-        List<Entrant> activeEntrants = entrantMapper.findActiveByTournament(tournament.getId());
+        List<Entrant> activeEntrants = seedingEntrants(tournament);
         Map<Long, Map<Long, Long>> bestScores = new LinkedHashMap<>();
         for (Entrant e : activeEntrants) {
             bestScores.put(e.getId(), new HashMap<>());
@@ -547,6 +563,39 @@ public class QualifierService {
                     e.getTeamId(), totals.get(e.getId()), ar, az, mapsPlayed.get(e.getId()), rowScores));
         }
         return new SeedingResponse(tournament.getId(), stage.getId(), method, generated, slotViews, standings);
+    }
+
+    private void requireDraftNotFinalizedForAfterQualifiers(Tournament tournament) {
+        if (isAfterQualifiersDraft(tournament)) {
+            DraftSession session = draftSessionMapper.findByTournamentId(tournament.getId()).orElse(null);
+            if (session != null && session.getStatus() == DraftStatus.FINALIZED) {
+                throw ApiException.conflict("DRAFT_FINALIZED", "选秀已锁定，无法修改个人资格赛成绩或重新生成个人种子");
+            }
+        }
+    }
+
+    private List<Entrant> seedingEntrants(Tournament tournament) {
+        if (!isAfterQualifiersDraft(tournament)) {
+            return entrantMapper.findActiveByTournament(tournament.getId());
+        }
+        return entrantMapper.findByTournament(tournament.getId()).stream()
+                .filter(e -> "PLAYER".equals(e.getKind()))
+                .filter(e -> {
+                    if ("ACTIVE".equals(e.getStatus())) {
+                        return true;
+                    }
+                    if (e.getRegistrationId() == null) {
+                        return false;
+                    }
+                    Registration reg = registrationMapper.findById(e.getRegistrationId()).orElse(null);
+                    return reg != null && reg.getStatus() == RegistrationStatus.APPROVED;
+                })
+                .toList();
+    }
+
+    private static boolean isAfterQualifiersDraft(Tournament tournament) {
+        return tournament.getFormat() == TournamentFormat.TEAM_DRAFT
+                && tournament.getDraftTiming() == DraftTiming.AFTER_QUALIFIERS;
     }
 
     private static int tieBreak(Entrant a, Entrant b) {

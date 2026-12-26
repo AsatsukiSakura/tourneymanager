@@ -14,6 +14,7 @@ public class Tournament {
     private String name;
     private Ruleset ruleset;
     private TournamentFormat format;
+    private DraftTiming draftTiming;
     private TournamentStatus status;
     private LocalDate startDate;
     private String description;

@@ -74,7 +74,7 @@ class TournamentApiTest extends ApiTestBase {
             "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"minRank\":5000,\"maxRank\":100}",
             "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"minRank\":0}",
             "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"minBws\":-1}",
-            "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"format\":\"TEAM_DRAFT\"}",
+            "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"format\":\"TEAM_DRAFT\",\"draftTiming\":\"INVALID\"}",
             "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"format\":\"TEAM_PREMADE\",\"teamMinSize\":4,\"teamMaxSize\":2}",
             "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"format\":\"TEAM_PREMADE\",\"teamMinSize\":1}",
             "{\"name\":\"Cup\",\"ruleset\":\"OSU\",\"registrationOpensAt\":\"2026-12-02T00:00:00\",\"registrationClosesAt\":\"2026-12-01T00:00:00\"}"
@@ -110,6 +110,21 @@ class TournamentApiTest extends ApiTestBase {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.teamMinSize").value(2))
                 .andExpect(jsonPath("$.teamMaxSize").value(4));
+        post("/api/tournaments", host, "{\"name\":\"Draft\",\"ruleset\":\"OSU\",\"format\":\"TEAM_DRAFT\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.format").value("TEAM_DRAFT"))
+                .andExpect(jsonPath("$.draftTiming").value("BEFORE_QUALIFIERS"))
+                .andExpect(jsonPath("$.teamMinSize").value(2))
+                .andExpect(jsonPath("$.teamMaxSize").value(4));
+        long draftId = body(post("/api/tournaments", host,
+                "{\"name\":\"Draft After\",\"ruleset\":\"OSU\",\"format\":\"TEAM_DRAFT\",\"draftTiming\":\"AFTER_QUALIFIERS\",\"teamMinSize\":2,\"teamMaxSize\":3}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.draftTiming").value("AFTER_QUALIFIERS"))).get("id").asLong();
+        setStatus(draftId, host, "REGISTRATION");
+        put("/api/tournaments/" + draftId, host,
+                "{\"name\":\"Draft After\",\"ruleset\":\"OSU\",\"format\":\"TEAM_DRAFT\",\"draftTiming\":\"BEFORE_QUALIFIERS\",\"teamMinSize\":2,\"teamMaxSize\":3}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DRAFT_TIMING_LOCKED"));
     }
 
     @Test

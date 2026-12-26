@@ -23,13 +23,14 @@ const ctx = useTournamentContext()
 const auth = useAuthStore()
 const route = useRoute()
 const t = computed(() => ctx?.detail.value || null)
-const isTeam = computed(() => !!ctx?.isTeam.value)
+const isPremade = computed(() => t.value?.format === 'TEAM_PREMADE')
+const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
 
 const mine = useAsync((id, signal) => registrationsApi.mine(id, { signal }))
 const registration = computed(() => mine.data.value?.registration || null)
 
 function loadMine() {
-  if (t.value && auth.isAuthenticated && !isTeam.value) mine.run(t.value.id)
+  if (t.value && auth.isAuthenticated && !isPremade.value) mine.run(t.value.id)
 }
 
 watch(
@@ -47,7 +48,7 @@ const canWithdraw = computed(
 )
 const showForm = computed(() => auth.isAuthenticated && isOpen.value && !hasActive.value && mine.loaded.value)
 
-const form = reactive({ rank: null, badgeCount: 0, note: '' })
+const form = reactive({ rank: null, badgeCount: 0, captainVolunteer: false, note: '' })
 const fieldErrors = ref({})
 const submitError = ref('')
 const submitting = ref(false)
@@ -103,6 +104,7 @@ async function submit() {
     const res = await registrationsApi.register(t.value.id, {
       rank,
       badgeCount: Math.trunc(badgeCount),
+      captainVolunteer: isDraftFormat.value ? Boolean(form.captainVolunteer) : false,
       note: form.note.trim() || null,
     })
     mine.data.value = { registration: res }
@@ -143,7 +145,7 @@ async function withdraw() {
 
 const statusCopy = computed(() => ({
   PENDING: tr('tournament.registration.statusPending'),
-  APPROVED: tr('tournament.registration.statusApproved'),
+  APPROVED: isDraftFormat.value ? tr('tournament.registration.draftStatusApproved') : tr('tournament.registration.statusApproved'),
   WAITLISTED: tr('tournament.registration.statusWaitlisted'),
   REJECTED: tr('tournament.registration.statusRejected'),
   WITHDRAWN: tr('tournament.registration.statusWithdrawn'),
@@ -166,7 +168,7 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
       <SectionHeading index="01" :eyebrow="tr('tournament.registration.eyebrow')" :title="tr('tournament.registration.title')" :description="tr('tournament.registration.desc')" />
 
       <EmptyState
-        v-if="isTeam"
+        v-if="isPremade"
         icon="users"
         :title="tr('tournament.registration.isTeamTitle')"
         :description="tr('tournament.registration.isTeamDesc')"
@@ -197,6 +199,7 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
                 <p class="reg__name">{{ registration.username }}</p>
                 <p class="tm-xs tm-muted tm-num">osu! #{{ registration.osuUserId }}</p>
               </div>
+              <StatusStamp v-if="isDraftFormat && registration.captainVolunteer" kind="signal" :label="tr('tournament.registration.captainVolunteerBadge')" size="sm" />
               <StatusStamp type="registration" :status="registration.status" size="lg" />
             </div>
             <p class="reg__status-text">{{ statusCopy[registration.status] || '' }}</p>
@@ -208,8 +211,11 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
             </dl>
             <p v-if="registration.playerNote" class="reg__note"><span class="tm-eyebrow">{{ tr('tournament.registration.myNote') }}</span>{{ registration.playerNote }}</p>
             <p v-if="registration.reviewNote" class="reg__note reg__note--review"><span class="tm-eyebrow">{{ tr('common.reviewNote') }}</span>{{ registration.reviewNote }}</p>
-            <div v-if="canWithdraw" class="reg__actions">
-              <TmButton variant="danger" :loading="withdrawing" @click="withdraw">{{ tr('tournament.registration.withdrawBtn') }}</TmButton>
+            <div v-if="canWithdraw || (isDraftFormat && registration.status === 'APPROVED')" class="reg__actions">
+              <TmButton v-if="isDraftFormat && registration.status === 'APPROVED'" variant="primary" :to="{ name: 'tournament-draft', params: { id: String(t.id) } }" icon-right="arrowRight">
+                {{ tr('tournament.registration.goToDraft') }}
+              </TmButton>
+              <TmButton v-if="canWithdraw" variant="danger" :loading="withdrawing" @click="withdraw">{{ tr('tournament.registration.withdrawBtn') }}</TmButton>
             </div>
           </section>
 
@@ -232,6 +238,12 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
               <ul v-if="eligibilityIssues.length" class="reg__issues" role="status">
                 <li v-for="i in eligibilityIssues" :key="i"><TmIcon name="alert" :size="14" /> {{ i }}</li>
               </ul>
+              <el-form-item v-if="isDraftFormat" :label="tr('tournament.registration.captainVolunteerLabel')">
+                <div>
+                  <el-checkbox v-model="form.captainVolunteer">{{ tr('tournament.registration.captainVolunteerLabel') }}</el-checkbox>
+                  <p class="tm-xs tm-muted" style="margin-top: 2px">{{ tr('tournament.registration.captainVolunteerHint') }}</p>
+                </div>
+              </el-form-item>
               <el-form-item :label="tr('tournament.registration.noteLabel')" :error="fieldErrors.note">
                 <el-input v-model="form.note" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="tr('tournament.registration.notePlaceholder')" />
               </el-form-item>
@@ -257,7 +269,12 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
     <aside class="reg__side">
       <section class="panel panel--pad">
         <p class="tm-eyebrow">{{ tr('tournament.registration.howEyebrow') }}</p>
-        <ol class="reg__steps">
+        <ol v-if="isDraftFormat" class="reg__steps">
+          <li><span class="tm-num">01</span><div><strong>{{ tr('tournament.registration.draftStep1Title') }}</strong><p>{{ tr('tournament.registration.draftStep1Desc') }}</p></div></li>
+          <li><span class="tm-num">02</span><div><strong>{{ tr('draft.title') }}</strong><p>{{ t.draftTiming === 'AFTER_QUALIFIERS' ? tr('tournament.registration.draftStep2AfterDesc') : tr('tournament.registration.draftStep2BeforeDesc') }}</p></div></li>
+          <li><span class="tm-num">03</span><div><strong>{{ tr('tournament.registration.draftStep3Title') }}</strong><p>{{ tr('tournament.registration.draftStep3Desc') }}</p></div></li>
+        </ol>
+        <ol v-else class="reg__steps">
           <li><span class="tm-num">01</span><div><strong>{{ tr('tournament.registration.step1Title') }}</strong><p>{{ tr('tournament.registration.step1Desc') }}</p></div></li>
           <li><span class="tm-num">02</span><div><strong>{{ tr('tournament.registration.step2Title') }}</strong><p>{{ tr('tournament.registration.step2Desc') }}</p></div></li>
           <li><span class="tm-num">03</span><div><strong>{{ tr('tournament.registration.step3Title') }}</strong><p>{{ tr('tournament.registration.step3Desc') }}</p></div></li>

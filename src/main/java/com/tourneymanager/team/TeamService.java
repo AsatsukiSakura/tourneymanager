@@ -213,6 +213,7 @@ public class TeamService {
         User user = auth.requireCurrentUser();
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         requireEditable(team);
         String name = requireName(command.name());
@@ -238,6 +239,7 @@ public class TeamService {
         User user = auth.requireCurrentUser();
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         if (team.getStatus() != TeamStatus.DRAFT && team.getStatus() != TeamStatus.REJECTED) {
             throw ApiException.conflict("INVALID_STATUS_TRANSITION", "当前队伍状态不能提交审核");
@@ -254,6 +256,7 @@ public class TeamService {
         User user = auth.requireCurrentUser();
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION
                 && tournament.getStatus() != TournamentStatus.QUALIFIERS) {
             throw ApiException.conflict("WITHDRAW_LOCKED", "赛事当前阶段不允许队伍退赛");
@@ -275,6 +278,7 @@ public class TeamService {
         User captain = auth.requireCurrentUser();
         requireCaptain(team, captain);
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         requireEditable(team);
         if (command.osuUserId() == null) {
@@ -318,6 +322,7 @@ public class TeamService {
         Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         requireEditable(team);
         TeamMember member = requireOwnInvitation(teamId, memberId, user);
@@ -341,6 +346,7 @@ public class TeamService {
         Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         TeamMember member = requireOwnInvitation(teamId, memberId, user);
         member.setStatus(TeamMemberStatus.REMOVED);
         member.setMemberRole(TeamMemberRole.MEMBER);
@@ -353,6 +359,7 @@ public class TeamService {
         Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         requireEditable(team);
         TeamMember member = memberMapper.findByTeamAndUser(teamId, user.getId())
@@ -372,6 +379,7 @@ public class TeamService {
         User captain = auth.requireCurrentUser();
         requireCaptain(team, captain);
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         requireEditable(team);
         TeamMember member = memberMapper.findById(memberId)
@@ -444,6 +452,7 @@ public class TeamService {
         Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         TeamJoinRequest request = joinRequestMapper.findById(requestId)
                 .filter(r -> r.getTeamId().equals(teamId))
                 .orElseThrow(() -> ApiException.notFound("入队申请不存在"));
@@ -480,6 +489,7 @@ public class TeamService {
         User captain = auth.requireCurrentUser();
         requireCaptain(team, captain);
         auth.requireNotArchived(tournament);
+        requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
         requireEditable(team);
         String decision = command.decision() == null ? "" : command.decision().trim().toUpperCase(Locale.ROOT);
@@ -697,7 +707,10 @@ public class TeamService {
 
     private static void requireTeamFormat(Tournament tournament) {
         if (tournament.getFormat() != TournamentFormat.TEAM_PREMADE) {
-            throw ApiException.conflict("FORMAT_MISMATCH", "该赛事为个人赛，不支持战队报名");
+            String message = tournament.getFormat() == TournamentFormat.TEAM_DRAFT
+                    ? "该赛事为选秀赛，请通过选秀台管理队伍"
+                    : "该赛事为个人赛，不支持战队报名";
+            throw ApiException.conflict("FORMAT_MISMATCH", message);
         }
     }
 

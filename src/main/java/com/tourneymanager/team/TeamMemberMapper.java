@@ -53,4 +53,10 @@ public interface TeamMemberMapper {
             WHERE id = #{id}
             """)
     int update(TeamMember member);
+
+    @Delete("DELETE FROM team_members WHERE team_id = #{teamId} AND user_id = #{userId} AND member_role = 'MEMBER'")
+    int deleteDraftedMember(@Param("teamId") long teamId, @Param("userId") long userId);
+
+    @Delete("DELETE FROM team_members WHERE team_id = #{teamId} AND member_role = 'MEMBER'")
+    int deleteNonCaptains(long teamId);
 }

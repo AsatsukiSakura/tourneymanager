@@ -22,7 +22,7 @@ public class RegistrationController {
     public RegistrationService.RegistrationView register(@PathVariable long tournamentId,
                                                          @Valid @RequestBody RegisterRequest request) {
         return service.register(tournamentId, new RegistrationService.RegisterCommand(
-                request.rank(), request.badgeCount(), request.note()));
+                request.rank(), request.badgeCount(), request.note(), request.captainVolunteer()));
     }
 
     @GetMapping("/me")
@@ -55,7 +55,8 @@ public class RegistrationController {
     public record RegisterRequest(
             @Positive(message = "Rank 必须为正整数") @Max(value = 2147483647, message = "Rank 超出范围") Integer rank,
             @Min(value = 0, message = "徽章数量不能为负数") @Max(value = 20, message = "徽章数量不能超过 20") Integer badgeCount,
-            @Size(max = 500, message = "备注不能超过 500 个字符") String note) {
+            @Size(max = 500, message = "备注不能超过 500 个字符") String note,
+            Boolean captainVolunteer) {
     }
 
     public record ReviewRequest(

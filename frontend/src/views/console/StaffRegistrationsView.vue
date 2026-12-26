@@ -49,11 +49,12 @@ const rows = computed(() => (Array.isArray(list.data.value?.items) ? list.data.v
 const total = computed(() => list.data.value?.total ?? 0)
 
 const allowed = computed(() => c.can('review'))
-const isSolo = computed(() => !c.isTeam.value)
+const isIndividual = computed(() => !c.isPremade.value)
+const isDraftFormat = computed(() => c.isDraftFormat.value)
 const windowOpen = computed(() => reviewWindowOpen(t.value))
 
 function load() {
-  if (!allowed.value || !isSolo.value || !tid.value) return
+  if (!allowed.value || !isIndividual.value || !tid.value) return
   list.run(tid.value, { status: status.value || undefined, page: page.value, size: PAGE_SIZE })
 }
 
@@ -135,13 +136,19 @@ function outOfRange(row) {
 
 <template>
   <div class="rv">
-    <SectionHeading index="02" :eyebrow="tr('console.registrations.eyebrow')" :title="tr('console.registrations.title')" :description="tr('console.registrations.desc')">
+    <SectionHeading
+      index="02"
+      :eyebrow="tr('console.registrations.eyebrow')"
+      :title="tr('console.registrations.title')"
+      :description="isDraftFormat ? tr('console.registrations.draftDesc') : tr('console.registrations.desc')"
+    >
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isSolo" @click="load">{{ tr('common.refresh') }}</TmButton>
+        <TmButton v-if="isDraftFormat" size="sm" variant="primary" :to="{ name: 'console-draft', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.registrations.goToDraft') }}</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isIndividual" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
-    <ConsoleNotice v-if="!isSolo" tone="info" :title="tr('console.registrations.isTeamTitle')">
+    <ConsoleNotice v-if="!isIndividual" tone="info" :title="tr('console.registrations.isTeamTitle')">
       {{ tr('console.registrations.isTeamDesc') }}
       <template #actions>
         <TmButton size="sm" variant="primary" :to="{ name: 'console-teams', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.registrations.goToTeams') }}</TmButton>
@@ -194,6 +201,7 @@ function outOfRange(row) {
                     {{ row.username }}
                   </a>
                   <span class="rv__uid tm-num">#{{ row.osuUserId }}</span>
+                  <StatusStamp v-if="isDraftFormat && row.captainVolunteer" kind="signal" :label="tr('console.registrations.captainVolunteerBadge')" size="sm" style="margin-top: 4px" />
                 </td>
                 <td class="align-right tm-num">{{ formatNumber(row.rank) }}</td>
                 <td class="align-right tm-num">{{ row.badgeCount ?? 0 }}</td>
@@ -232,6 +240,7 @@ function outOfRange(row) {
               <div>
                 <p class="rv__name">{{ row.username }}</p>
                 <p class="rv__uid tm-num">#{{ row.osuUserId }}</p>
+                <StatusStamp v-if="isDraftFormat && row.captainVolunteer" kind="signal" :label="tr('console.registrations.captainVolunteerBadge')" size="sm" style="margin-top: 4px" />
               </div>
               <StatusStamp type="registration" :status="row.status" size="sm" />
             </div>

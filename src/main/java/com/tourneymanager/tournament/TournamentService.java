@@ -135,6 +135,12 @@ public class TournamentService {
                 throw ApiException.conflict("FORMAT_LOCKED", "已存在报名或队伍，不能修改赛制类型");
             }
         }
+        if (existing.getFormat() == TournamentFormat.TEAM_DRAFT
+                && candidate.getFormat() == TournamentFormat.TEAM_DRAFT
+                && candidate.getDraftTiming() != existing.getDraftTiming()
+                && existing.getStatus() != TournamentStatus.DRAFT) {
+            throw ApiException.conflict("DRAFT_TIMING_LOCKED", "赛事已开始，不能修改选秀时机");
+        }
         if (candidate.getRuleset() != existing.getRuleset() && existing.getStatus() != TournamentStatus.DRAFT) {
             throw ApiException.conflict("RULESET_LOCKED", "赛事已开始，不能修改游戏模式");
         }
@@ -231,8 +237,8 @@ public class TournamentService {
         Set<String> permissions = auth.permissionsFor(t.getId(), user);
         CreatorView creatorView = creator == null ? null
                 : new CreatorView(creator.getOsuUserId(), creator.getUsername(), creator.getAvatarUrl());
-        return new TournamentDetail(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getStatus(),
-                t.getStartDate(), t.getDescription(), t.getRegistrationOpensAt(), t.getRegistrationClosesAt(),
+        return new TournamentDetail(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getDraftTiming(),
+                t.getStatus(), t.getStartDate(), t.getDescription(), t.getRegistrationOpensAt(), t.getRegistrationClosesAt(),
                 t.getMinRank(), t.getMaxRank(), t.getMinBws(), t.getMaxBws(), t.getTeamMinSize(), t.getTeamMaxSize(),
                 t.getSeedingMethod(), t.getBracketType(), creatorView, entrantCount, registrationCount,
                 approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.getCreatedAt(), t.getUpdatedAt());
@@ -240,8 +246,8 @@ public class TournamentService {
 
     private TournamentSummary toSummary(Tournament t) {
         User creator = t.getCreatorUserId() == null ? null : userMapper.findById(t.getCreatorUserId()).orElse(null);
-        return new TournamentSummary(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getStatus(),
-                t.getStartDate(), t.getDescription(), creator == null ? null : creator.getUsername(),
+        return new TournamentSummary(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getDraftTiming(),
+                t.getStatus(), t.getStartDate(), t.getDescription(), creator == null ? null : creator.getUsername(),
                 entrantMapper.countActive(t.getId()), registrationMapper.countByTournament(t.getId()),
                 teamMapper.countPage(t.getId(), "APPROVED"), t.getCreatedAt());
     }
@@ -281,7 +287,7 @@ public class TournamentService {
         }
         TournamentFormat format = command.format() == null ? TournamentFormat.SOLO_1V1 : command.format();
         if (!format.supported()) {
-            throw ApiException.badRequest("UNSUPPORTED_FORMAT", "当前版本仅支持 SOLO_1V1 与 TEAM_PREMADE，TEAM_DRAFT 为预留扩展");
+            throw ApiException.badRequest("UNSUPPORTED_FORMAT", "不支持的赛制类型");
         }
         if (command.ruleset() == null) {
             throw ApiException.badRequest("INVALID_RULESET", "请选择游戏模式");
@@ -293,13 +299,16 @@ public class TournamentService {
         validateRanges(command.minRank(), command.maxRank(), command.minBws(), command.maxBws());
         Integer teamMin = null;
         Integer teamMax = null;
-        if (format == TournamentFormat.TEAM_PREMADE) {
+        if (format.teamBased()) {
             teamMin = command.teamMinSize() == null ? 2 : command.teamMinSize();
             teamMax = command.teamMaxSize() == null ? 4 : command.teamMaxSize();
             if (teamMin < 2 || teamMax < 2 || teamMin > teamMax || teamMax > 16) {
                 throw ApiException.badRequest("INVALID_TEAM_SIZE", "队伍人数需满足 2 ≤ 下限 ≤ 上限 ≤ 16");
             }
         }
+        DraftTiming draftTiming = format == TournamentFormat.TEAM_DRAFT
+                ? (command.draftTiming() == null ? DraftTiming.BEFORE_QUALIFIERS : command.draftTiming())
+                : null;
         if (command.registrationOpensAt() != null && command.registrationClosesAt() != null
                 && !command.registrationOpensAt().isBefore(command.registrationClosesAt())) {
             throw ApiException.badRequest("INVALID_REGISTRATION_WINDOW", "报名开始时间必须早于报名截止时间");
@@ -307,6 +316,7 @@ public class TournamentService {
         t.setName(name);
         t.setRuleset(command.ruleset());
         t.setFormat(format);
+        t.setDraftTiming(draftTiming);
         t.setStartDate(command.startDate());
         t.setDescription(description);
         t.setRegistrationOpensAt(command.registrationOpensAt());
@@ -348,30 +358,31 @@ public class TournamentService {
         return value == null ? null : value.replaceAll("(?U)^\\s+|\\s+$", "");
     }
 
-    public record CreateCommand(String name, Ruleset ruleset, TournamentFormat format, LocalDate startDate,
-                                String description, LocalDateTime registrationOpensAt, LocalDateTime registrationClosesAt,
-                                Integer minRank, Integer maxRank, BigDecimal minBws, BigDecimal maxBws,
-                                Integer teamMinSize, Integer teamMaxSize, SeedingMethod seedingMethod,
-                                BracketType bracketType) {
+    public record CreateCommand(String name, Ruleset ruleset, TournamentFormat format, DraftTiming draftTiming,
+                                LocalDate startDate, String description, LocalDateTime registrationOpensAt,
+                                LocalDateTime registrationClosesAt, Integer minRank, Integer maxRank,
+                                BigDecimal minBws, BigDecimal maxBws, Integer teamMinSize, Integer teamMaxSize,
+                                SeedingMethod seedingMethod, BracketType bracketType) {
     }
 
     public record CreatorView(long osuUserId, String username, String avatarUrl) {
     }
 
     public record TournamentSummary(long id, String name, Ruleset ruleset, TournamentFormat format,
-                                    TournamentStatus status, LocalDate startDate, String description,
-                                    String creatorName, long entrantCount, long registrationCount,
-                                    long approvedTeamCount, LocalDateTime createdAt) {
+                                    DraftTiming draftTiming, TournamentStatus status, LocalDate startDate,
+                                    String description, String creatorName, long entrantCount,
+                                    long registrationCount, long approvedTeamCount, LocalDateTime createdAt) {
     }
 
     public record TournamentDetail(long id, String name, Ruleset ruleset, TournamentFormat format,
-                                   TournamentStatus status, LocalDate startDate, String description,
-                                   LocalDateTime registrationOpensAt, LocalDateTime registrationClosesAt,
-                                   Integer minRank, Integer maxRank, BigDecimal minBws, BigDecimal maxBws,
-                                   Integer teamMinSize, Integer teamMaxSize, SeedingMethod seedingMethod,
-                                   BracketType bracketType, CreatorView creator, long entrantCount,
-                                   long registrationCount, long approvedTeamCount, List<String> myRoles,
-                                   List<String> myPermissions, LocalDateTime createdAt, LocalDateTime updatedAt) {
+                                   DraftTiming draftTiming, TournamentStatus status, LocalDate startDate,
+                                   String description, LocalDateTime registrationOpensAt,
+                                   LocalDateTime registrationClosesAt, Integer minRank, Integer maxRank,
+                                   BigDecimal minBws, BigDecimal maxBws, Integer teamMinSize, Integer teamMaxSize,
+                                   SeedingMethod seedingMethod, BracketType bracketType, CreatorView creator,
+                                   long entrantCount, long registrationCount, long approvedTeamCount,
+                                   List<String> myRoles, List<String> myPermissions,
+                                   LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 
     public record StaffView(long id, StaffRole role, Long osuUserId, String username, LocalDateTime createdAt) {

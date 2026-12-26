@@ -213,7 +213,10 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
     </template>
     <template v-else-if="isDraftFormat">
       <SectionHeading index="01" :eyebrow="tr('team.hub.eyebrow')" :title="tr('team.hub.title')" />
-      <EmptyState icon="users" :title="tr('team.hub.draftTitle')" :description="tr('team.hub.draftDesc')" />
+      <EmptyState icon="users" :title="tr('team.hub.draftTitle')" :description="tr('team.hub.draftDesc')">
+        <TmButton variant="primary" :to="{ name: 'tournament-draft', params: { id: tid } }" icon-right="arrowRight">{{ tr('team.hub.goToDraft') }}</TmButton>
+        <TmButton variant="secondary" :to="{ name: 'tournament-registration', params: { id: tid } }">{{ tr('team.hub.goToReg') }}</TmButton>
+      </EmptyState>
     </template>
 
     <template v-else>

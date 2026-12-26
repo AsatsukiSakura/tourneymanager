@@ -4,6 +4,12 @@ import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.common.ApiException;
 import com.tourneymanager.common.PageResponse;
+import com.tourneymanager.draft.DraftCaptainMapper;
+import com.tourneymanager.draft.DraftPickMapper;
+import com.tourneymanager.draft.DraftSession;
+import com.tourneymanager.draft.DraftSessionMapper;
+import com.tourneymanager.draft.DraftStatus;
+import com.tourneymanager.tournament.DraftTiming;
 import com.tourneymanager.tournament.Tournament;
 import com.tourneymanager.tournament.TournamentFormat;
 import com.tourneymanager.tournament.TournamentMapper;
@@ -28,8 +34,11 @@ public class RegistrationService {
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
     private final com.tourneymanager.user.UserMapper userMapper;
+    private final DraftSessionMapper draftSessionMapper;
+    private final DraftCaptainMapper draftCaptainMapper;
+    private final DraftPickMapper draftPickMapper;
 
-    public record RegisterCommand(Integer rank, Integer badgeCount, String note) {
+    public record RegisterCommand(Integer rank, Integer badgeCount, String note, Boolean captainVolunteer) {
     }
 
     public record ReviewCommand(RegistrationStatus status, String note) {
@@ -37,8 +46,9 @@ public class RegistrationService {
 
     public record RegistrationView(long id, long tournamentId, long osuUserId, String username, int rank,
                                    int badgeCount, BigDecimal bwsScore, RegistrationStatus status,
-                                   String playerNote, String reviewNote, LocalDateTime reviewedAt,
-                                   Long entrantId, LocalDateTime createdAt, LocalDateTime updatedAt) {
+                                   boolean captainVolunteer, String playerNote, String reviewNote,
+                                   LocalDateTime reviewedAt, Long entrantId, LocalDateTime createdAt,
+                                   LocalDateTime updatedAt) {
     }
 
     public record MyRegistration(RegistrationView registration) {
@@ -49,7 +59,7 @@ public class RegistrationService {
         Tournament tournament = tournamentService.requireEntity(tournamentId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
-        requireSoloFormat(tournament);
+        requireIndividualFormat(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION) {
             throw ApiException.conflict("REGISTRATION_CLOSED", "赛事当前不在报名阶段");
         }
@@ -76,6 +86,8 @@ public class RegistrationService {
         }
         BigDecimal bws = BwsCalculator.calculate(rank, badges);
         validateRanges(tournament, rank, bws);
+        boolean volunteer = tournament.getFormat() == TournamentFormat.TEAM_DRAFT
+                && Boolean.TRUE.equals(command.captainVolunteer());
 
         Registration existing = registrationMapper
                 .findByTournamentAndOsuUserId(tournamentId, user.getOsuUserId()).orElse(null);
@@ -90,6 +102,7 @@ public class RegistrationService {
             saved.setBadgeCount(badges);
             saved.setBwsScore(bws);
             saved.setStatus(RegistrationStatus.PENDING);
+            saved.setCaptainVolunteer(volunteer);
             saved.setPlayerNote(note);
             registrationMapper.insert(saved);
         } else {
@@ -101,6 +114,7 @@ public class RegistrationService {
             existing.setRankValue(rank);
             existing.setBadgeCount(badges);
             existing.setBwsScore(bws);
+            existing.setCaptainVolunteer(volunteer);
             existing.setPlayerNote(note);
             registrationMapper.reapply(existing);
             entrantMapper.findByRegistrationId(tournamentId, existing.getId())
@@ -137,7 +151,7 @@ public class RegistrationService {
         AuthUser reviewer = auth.requireAuthUser();
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_REVIEW);
         auth.requireNotArchived(tournament);
-        requireSoloFormat(tournament);
+        requireIndividualFormat(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION
                 && tournament.getStatus() != TournamentStatus.QUALIFIERS) {
             throw ApiException.conflict("REVIEW_LOCKED", "赛事当前阶段不允许审核报名");
@@ -152,6 +166,16 @@ public class RegistrationService {
             throw ApiException.conflict("INVALID_STATUS_TRANSITION",
                     "报名状态不能从 " + reg.getStatus() + " 变更为 " + command.status());
         }
+        if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
+            DraftSession session = draftSessionMapper.findByTournamentId(tournamentId).orElse(null);
+            if (session != null && session.getStatus() == DraftStatus.FINALIZED) {
+                throw ApiException.conflict("DRAFT_FINALIZED", "选秀已锁定成队，不能再变更报名状态");
+            }
+            if (reg.getStatus() == RegistrationStatus.APPROVED && command.status() != RegistrationStatus.APPROVED
+                    && isInDraft(tournamentId, reg.getId())) {
+                throw ApiException.conflict("PLAYER_IN_DRAFT", "该选手已进入选秀阵容，请先在选秀台移除或撤销后再操作");
+            }
+        }
         String note = command.note() == null ? "" : command.note().trim();
         if (note.length() > 500) {
             throw ApiException.badRequest("INVALID_NOTE", "审核备注不能超过 500 个字符");
@@ -160,7 +184,7 @@ public class RegistrationService {
         reg.setReviewNote(note);
         reg.setReviewedByUserId(reviewer.id());
         registrationMapper.review(reg);
-        syncEntrant(reg);
+        syncEntrant(tournament, reg);
         return toView(registrationMapper.findById(registrationId).orElseThrow(), findEntrantId(reg));
     }
 
@@ -178,15 +202,33 @@ public class RegistrationService {
         if (reg.getStatus() == RegistrationStatus.REJECTED || reg.getStatus() == RegistrationStatus.WITHDRAWN) {
             throw ApiException.conflict("INVALID_STATUS_TRANSITION", "当前报名状态不能退赛");
         }
+        if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
+            DraftSession session = draftSessionMapper.findByTournamentId(tournamentId).orElse(null);
+            if ((session != null && session.getStatus() == DraftStatus.FINALIZED)
+                    || isInDraft(tournamentId, reg.getId())) {
+                throw ApiException.conflict("WITHDRAW_LOCKED", "你已进入选秀阵容或选秀已锁定，无法自行退赛，请联系主办方");
+            }
+        }
         registrationMapper.withdraw(reg.getId());
         entrantMapper.findByRegistrationId(tournamentId, reg.getId())
                 .ifPresent(e -> entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN"));
         return toView(registrationMapper.findById(reg.getId()).orElseThrow(), findEntrantId(reg));
     }
 
-    private void syncEntrant(Registration reg) {
+    private boolean isInDraft(long tournamentId, long registrationId) {
+        return draftCaptainMapper.findByTournamentAndRegistration(tournamentId, registrationId).isPresent()
+                || draftPickMapper.findByTournamentAndRegistration(tournamentId, registrationId).isPresent();
+    }
+
+    private void syncEntrant(Tournament tournament, Registration reg) {
+        boolean shouldCreatePlayerEntrant = tournament.getFormat() == TournamentFormat.SOLO_1V1
+                || (tournament.getFormat() == TournamentFormat.TEAM_DRAFT
+                && tournament.getDraftTiming() == DraftTiming.AFTER_QUALIFIERS);
         Entrant entrant = entrantMapper.findByRegistrationId(reg.getTournamentId(), reg.getId()).orElse(null);
         if (reg.getStatus() == RegistrationStatus.APPROVED) {
+            if (!shouldCreatePlayerEntrant) {
+                return;
+            }
             if (entrant == null) {
                 entrant = new Entrant();
                 entrant.setTournamentId(reg.getTournamentId());
@@ -211,13 +253,14 @@ public class RegistrationService {
 
     public RegistrationView toView(Registration r, Long entrantId) {
         return new RegistrationView(r.getId(), r.getTournamentId(), r.getOsuUserId(), r.getUsername(),
-                r.getRankValue(), r.getBadgeCount(), r.getBwsScore(), r.getStatus(), r.getPlayerNote(),
+                r.getRankValue(), r.getBadgeCount(), r.getBwsScore(), r.getStatus(),
+                Boolean.TRUE.equals(r.getCaptainVolunteer()), r.getPlayerNote(),
                 r.getReviewNote(), r.getReviewedAt(), entrantId, r.getCreatedAt(), r.getUpdatedAt());
     }
 
-    private static void requireSoloFormat(Tournament tournament) {
-        if (tournament.getFormat() != TournamentFormat.SOLO_1V1) {
-            throw ApiException.conflict("FORMAT_MISMATCH", "该赛事为战队赛，请通过队伍报名");
+    private static void requireIndividualFormat(Tournament tournament) {
+        if (tournament.getFormat() == TournamentFormat.TEAM_PREMADE) {
+            throw ApiException.conflict("FORMAT_MISMATCH", "该赛事为自由组队战队赛，请通过队伍报名");
         }
     }
 

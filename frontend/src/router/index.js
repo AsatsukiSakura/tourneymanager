@@ -26,6 +26,12 @@ const tournamentChildren = [
     meta: { titleKey: 'meta.tournamentTeams', tournamentTab: true },
   },
   {
+    path: 'draft',
+    name: 'tournament-draft',
+    component: () => import('@/views/TournamentDraftView.vue'),
+    meta: { titleKey: 'meta.tournamentDraft', tournamentTab: true },
+  },
+  {
     path: 'roster',
     name: 'tournament-roster',
     component: () => import('@/views/TournamentRosterView.vue'),
@@ -56,6 +62,7 @@ const consoleChildren = [
   { path: 'overview', name: 'console-overview', component: () => import('@/views/console/StaffOverviewView.vue'), meta: { titleKey: 'meta.consoleOverview' } },
   { path: 'registrations', name: 'console-registrations', component: () => import('@/views/console/StaffRegistrationsView.vue'), meta: { titleKey: 'meta.consoleRegistrations' } },
   { path: 'teams', name: 'console-teams', component: () => import('@/views/console/StaffTeamsView.vue'), meta: { titleKey: 'meta.consoleTeams' } },
+  { path: 'draft', name: 'console-draft', component: () => import('@/views/console/StaffDraftView.vue'), meta: { titleKey: 'meta.consoleDraft' } },
   { path: 'stages', name: 'console-stages', component: () => import('@/views/console/StaffStagesView.vue'), meta: { titleKey: 'meta.consoleStages' } },
   { path: 'qualifiers', name: 'console-qualifiers', component: () => import('@/views/console/StaffQualifiersView.vue'), meta: { titleKey: 'meta.consoleQualifiers' } },
   { path: 'bracket', name: 'console-bracket', component: () => import('@/views/console/StaffBracketView.vue'), meta: { titleKey: 'meta.consoleBracket' } },

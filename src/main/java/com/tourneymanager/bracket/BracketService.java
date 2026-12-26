@@ -3,6 +3,9 @@ package com.tourneymanager.bracket;
 import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.common.ApiException;
+import com.tourneymanager.draft.DraftSession;
+import com.tourneymanager.draft.DraftSessionMapper;
+import com.tourneymanager.draft.DraftStatus;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.MappoolService;
@@ -23,6 +26,7 @@ import com.tourneymanager.team.TeamMember;
 import com.tourneymanager.team.TeamMemberMapper;
 import com.tourneymanager.tournament.BracketType;
 import com.tourneymanager.tournament.Tournament;
+import com.tourneymanager.tournament.TournamentFormat;
 import com.tourneymanager.tournament.TournamentMapper;
 import com.tourneymanager.tournament.TournamentService;
 import com.tourneymanager.tournament.TournamentStatus;
@@ -51,6 +55,7 @@ public class BracketService {
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
     private final OsuApiClient osuApiClient;
+    private final DraftSessionMapper draftSessionMapper;
 
     // ---------------------------------------------------------------- records
 
@@ -158,6 +163,13 @@ public class BracketService {
             matchMapper.deleteByTournament(tournamentId);
         }
         List<Entrant> entrants = new ArrayList<>(entrantMapper.findActiveByTournament(tournamentId));
+        if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
+            DraftSession draftSession = draftSessionMapper.findByTournamentId(tournamentId).orElse(null);
+            if (draftSession == null || draftSession.getStatus() != DraftStatus.FINALIZED) {
+                throw ApiException.conflict("DRAFT_NOT_FINALIZED", "选秀尚未锁定成队，无法生成淘汰赛对阵");
+            }
+            entrants.removeIf(e -> !"TEAM".equals(e.getKind()));
+        }
         if (entrants.size() < 2) {
             throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "至少需要 2 名已通过的参赛者才能生成对阵");
         }

@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  DRAFT_STATUS_KIND,
+  DRAFT_STATUS_LABEL_KEYS,
   GAME_STATUS_KIND,
   GAME_STATUS_LABEL_KEYS,
   MATCH_STATUS_KIND,
@@ -36,6 +38,7 @@ const props = defineProps({
 const { t } = useI18n()
 
 const MAPS = {
+  draft: [DRAFT_STATUS_LABEL_KEYS, DRAFT_STATUS_KIND],
   tournament: [TOURNAMENT_STATUS_LABEL_KEYS, TOURNAMENT_STATUS_KIND],
   registration: [REGISTRATION_STATUS_LABEL_KEYS, REGISTRATION_STATUS_KIND],
   team: [TEAM_STATUS_LABEL_KEYS, TEAM_STATUS_KIND],

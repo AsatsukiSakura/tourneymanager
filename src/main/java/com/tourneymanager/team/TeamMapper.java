@@ -68,4 +68,7 @@ public interface TeamMapper {
                 updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
             """)
     int review(Team team);
+
+    @Delete("DELETE FROM teams WHERE id = #{id}")
+    int deleteById(long id);
 }

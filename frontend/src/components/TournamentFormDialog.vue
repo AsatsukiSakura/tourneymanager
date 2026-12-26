@@ -5,9 +5,11 @@ import { ElMessage } from 'element-plus'
 import { tournaments as tournamentsApi, errorMessage, toApiError } from '@/api'
 import {
   BRACKET_TYPES,
+  DRAFT_TIMINGS,
   RULESET_LABELS,
   SEEDING_METHODS,
   bracketTypeLabel,
+  draftTimingLabel,
   formatLabel,
   seedingMethodLabel,
 } from '@/utils/labels'
@@ -36,6 +38,7 @@ function blank() {
     name: '',
     ruleset: 'OSU',
     format: 'SOLO_1V1',
+    draftTiming: 'BEFORE_QUALIFIERS',
     startDate: '',
     description: '',
     registrationOpensAt: '',
@@ -54,7 +57,8 @@ function blank() {
 const form = reactive(blank())
 const isEdit = computed(() => props.mode === 'edit')
 const isDraft = computed(() => !isEdit.value || props.tournament?.status === 'DRAFT')
-const isTeam = computed(() => form.format === 'TEAM_PREMADE')
+const isDraftFormat = computed(() => form.format === 'TEAM_DRAFT')
+const isTeam = computed(() => form.format === 'TEAM_PREMADE' || form.format === 'TEAM_DRAFT')
 
 watch(
   () => props.modelValue,
@@ -99,6 +103,7 @@ function payload() {
     name: form.name.trim(),
     ruleset: form.ruleset,
     format: form.format,
+    draftTiming: isDraftFormat.value ? form.draftTiming : null,
     startDate: nullable(form.startDate),
     description: nullable(form.description?.trim()),
     registrationOpensAt: nullable(form.registrationOpensAt),
@@ -184,8 +189,16 @@ async function submit() {
           <el-select v-model="form.format" :disabled="!isDraft">
             <el-option :label="formatLabel('SOLO_1V1', tr)" value="SOLO_1V1" />
             <el-option :label="formatLabel('TEAM_PREMADE', tr)" value="TEAM_PREMADE" />
-            <el-option :label="tr('tournament.form.teamDraftDisabled', { label: formatLabel('TEAM_DRAFT', tr) })" value="TEAM_DRAFT" disabled />
+            <el-option :label="formatLabel('TEAM_DRAFT', tr)" value="TEAM_DRAFT" />
           </el-select>
+        </el-form-item>
+        <el-form-item v-if="isDraftFormat" :label="tr('tournament.form.draftTiming')" :error="fieldErrors.draftTiming">
+          <el-select v-model="form.draftTiming" :disabled="!isDraft">
+            <el-option v-for="key in DRAFT_TIMINGS" :key="key" :label="draftTimingLabel(key, tr)" :value="key" />
+          </el-select>
+          <p class="tm-xs tm-muted" style="margin-top: 4px">
+            {{ form.draftTiming === 'AFTER_QUALIFIERS' ? tr('tournament.form.draftTimingAfterHint') : tr('tournament.form.draftTimingBeforeHint') }}
+          </p>
         </el-form-item>
         <el-form-item :label="tr('tournament.form.startDate')" :error="fieldErrors.startDate">
           <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" :placeholder="tr('common.pickDate')" style="width: 100%" />

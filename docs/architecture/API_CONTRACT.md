@@ -39,7 +39,10 @@
 ### 1.4 枚举
 
 - `Ruleset`: `OSU | TAIKO | CATCH | MANIA`
-- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT`（`TEAM_DRAFT` 为预留枚举，创建时返回 400）
+- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT`
+- `DraftTiming`: `BEFORE_QUALIFIERS | AFTER_QUALIFIERS`（仅 `TEAM_DRAFT` 赛事使用，离开 `DRAFT` 阶段后锁定）
+- `DraftStatus`: `SETUP | LIVE | COMPLETED | FINALIZED`
+- `DraftOrderSort`: `RANK_ASC | RANK_DESC | BWS_ASC | BWS_DESC | QUALIFIER_SEED_ASC | QUALIFIER_SEED_DESC`
 - `TournamentStatus`: `DRAFT | REGISTRATION | QUALIFIERS | BRACKET | COMPLETED | ARCHIVED`
 - `SeedingMethod`: `Z_SCORE | AVG_RANK | TOTAL_SCORE`
 - `BracketType`: `SINGLE_ELIMINATION | DOUBLE_ELIMINATION`
@@ -181,10 +184,10 @@
 报名请求：
 
 ```json
-{"rank": 1200, "badgeCount": 1, "note": "晚上有空"}
+{"rank": 1200, "badgeCount": 1, "note": "晚上有空", "captainVolunteer": false}
 ```
 
-- 仅 `SOLO_1V1` 且赛事状态为 `REGISTRATION`，并需处于报名时间窗口。
+- 仅 `SOLO_1V1` 或 `TEAM_DRAFT`（`captainVolunteer` 仅 `TEAM_DRAFT` 使用）且赛事状态为 `REGISTRATION`，并需处于报名时间窗口。
 - `rank` 缺省取用户档案 `globalRank`；必须 >0。
 - `badgeCount` 0–20，缺省 0；BWS 计算：`round2(rank × 100 / (100 + 15 × badgeCount))`，数值越低越强。
 - 校验 `minRank ≤ rank ≤ maxRank`、`minBws ≤ bws ≤ maxBws`（配置了才校验），不满足返回 400 `RANK_OUT_OF_RANGE` / `BWS_OUT_OF_RANGE`。
@@ -201,7 +204,7 @@
 
 - 审核仅允许赛事处于 `REGISTRATION` 或 `QUALIFIERS`。
 - `APPROVED` 时创建/激活 `entrant`（kind=`PLAYER`）；其他结果使已激活 entrant 变为 `WITHDRAWN`。
-- `RegistrationView`: `{id, tournamentId, osuUserId, username, rank, badgeCount, bwsScore, status, playerNote, reviewNote, reviewedAt, entrantId, createdAt, updatedAt}`。
+- `RegistrationView`: `{id, tournamentId, osuUserId, username, rank, badgeCount, bwsScore, status, captainVolunteer, playerNote, reviewNote, reviewedAt, entrantId, createdAt, updatedAt}`。
 
 `GET /api/tournaments/{id}/roster` 响应：
 
@@ -248,6 +251,23 @@
 - `TeamView`：`{id, tournamentId, name, tag, description, captainOsuUserId, captainUsername, status, reviewNote, members:[{id, osuUserId, username, rank, bwsScore, memberRole, status, captain}], joinRequests: [...]|null, myRole, myJoinRequestStatus, entrantId, createdAt, updatedAt}`。
 - 公开视图不包含 INVITED 成员、joinRequests 与审核备注（`reviewNote` 仅 Staff 与本队成员可见）；`TeamSummary` 为 `{id, tournamentId, name, tag, description, captainName, status, memberCount, createdAt}`。
 - `MyTeams`: `{team: TeamView|null, invitations:[{memberId, teamId, tournamentId, teamName, teamTag, inviterName, invitedAt}], joinRequests:[{requestId, teamId, teamName, status, message, createdAt}]}`。
+
+## 5.5 蛇形选秀战队赛（TEAM_DRAFT）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/draft` | 公开（非草稿） | 返回 `BoardView`（匿名隐藏 `playerNote`） |
+| PUT | `/api/tournaments/{id}/draft/config` | HOST/ADMIN/超管 | `{rosterSize}`（仅 `SETUP`） |
+| POST | `/api/tournaments/{id}/draft/captains` | HOST/ADMIN/超管 | `{registrationId, teamName?, teamTag?, teamDescription?}`（仅 `SETUP`），自动创建草稿战队 |
+| PATCH | `/api/tournaments/{id}/draft/captains/{captainId}` | 对应队长 / HOST / ADMIN | `{teamName, teamTag?, teamDescription?}`（`FINALIZED` 前可用） |
+| DELETE | `/api/tournaments/{id}/draft/captains/{captainId}` | HOST/ADMIN/超管 | 移除队长及其草稿队并重排顺位（仅 `SETUP`） |
+| PUT | `/api/tournaments/{id}/draft/order` | HOST/ADMIN/超管 | `{captainIds?}` 或 `{sortBy?}`（仅 `SETUP`） |
+| POST | `/api/tournaments/{id}/draft/start` | HOST/ADMIN/超管 | `SETUP → LIVE`（校验 ≥2 队长且候选池人数充足） |
+| POST | `/api/tournaments/{id}/draft/picks` | 当轮队长 / HOST / ADMIN | `{registrationId}`；管理员非本轮操作标记 `staffOverride=true` |
+| POST | `/api/tournaments/{id}/draft/picks/undo` | HOST/ADMIN/超管 | 撤销上一手（`LIVE`/`COMPLETED`），状态回到 `LIVE` |
+| POST | `/api/tournaments/{id}/draft/complete` | HOST/ADMIN/超管 | 提前结束（`LIVE → COMPLETED`，校验每队已满足最低人数） |
+| POST | `/api/tournaments/{id}/draft/reset` | HOST/ADMIN/超管 | 清空选人并回到 `SETUP`（保留队长名单与队名） |
+| POST | `/api/tournaments/{id}/draft/finalize` | HOST/ADMIN/超管 | `COMPLETED → FINALIZED`；锁定成队并创建 `TEAM` entrant（`AFTER_QUALIFIERS` 自动计算战队种子并退休 `PLAYER` entrant） |
 
 ## 6. 赛段、图池与 osu! 谱面元数据
 

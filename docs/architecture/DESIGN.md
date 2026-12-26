@@ -69,7 +69,7 @@
 | `bracket_matches` | 对阵与晋级连线 | `(tournament, section, round, match)` 唯一；自引用外键 `next_match_id` / `loser_next_match_id` |
 | `match_games` / `match_banpicks` | 单局成绩与 Ban/Pick | `(match, game_index)` 唯一；B/P `(match, slot)` 与 `(match, order)` 唯一 |
 
-`entrants` 是关键抽象：个人赛与战队赛在报名阶段走不同流程，但资格赛、Seeding、对阵、OBS 只面向 entrant，因此赛制差异被隔离在报名层（这也为未来的 `TEAM_DRAFT` 预留了接入点）。
+`entrants` 是关键抽象：个人赛、自由组队战队赛与蛇形选秀赛（`TEAM_DRAFT`）在报名/成队阶段走不同流程，但资格赛、Seeding、对阵、OBS 只面向 entrant，因此赛制差异被隔离在报名与选秀层。
 
 ## 3. 认证：Sa-Token + 手写 osu! OAuth
 
@@ -214,7 +214,7 @@ DRAFT ─► REGISTRATION ─► QUALIFIERS ─► BRACKET ─► COMPLETED
 
 **不照搬**
 - 技术栈（Next.js / Drizzle / PostgreSQL / Tailwind）——本项目保持 Spring Boot + MyBatis + Sa-Token + Vue 3 + Element Plus。
-- 选秀（Draft）流程不作为必经流程：仅保留 `TEAM_DRAFT` 枚举与 entrant 抽象作为扩展点，创建时拒绝。
+- 选秀（Draft）流程作为可选赛制 `TEAM_DRAFT` 实现（Snake Draft，支持资格赛前/后两种时机）。
 - OCLR 品牌、季节主题、吉祥物与 LGPL/Apache 许可的依赖代码；视觉系统为原创的 "INK & FLOODLIGHT"。
 - 其更重的乐观锁/幂等收据/审计事件体系：当前版本未实现（见 §11）。
 
@@ -223,7 +223,7 @@ DRAFT ─► REGISTRATION ─► QUALIFIERS ─► BRACKET ─► COMPLETED
 - **并发**：未实现乐观锁/版本号；默认一场比赛由一名裁判操作。多人同时编辑同一对象时以最后写入为准。
 - **审计日志**：审核与裁定记录了操作者与时间，但没有独立的审计事件表。
 - **赛程改期申请、选手空闲时间表、小组循环赛**：未实现。
-- **TEAM_DRAFT**：仅预留枚举，未实现选秀流程。
+- **TEAM_DRAFT**：已实现蛇形选秀（Snake Draft），支持 `BEFORE_QUALIFIERS` / `AFTER_QUALIFIERS` 两种时机与队长自选/主办代选/撤销/重置/锁定；线性与拍卖选秀模式尚未实现。
 - **OBS 实时性**：前端 5s 轮询，未做 SSE/WebSocket 推送。
 - **会话与 OAuth state 存储**：默认单节点内存；多节点需切换 Redis（Sa-Token 会话）并把 state 存储迁移到共享存储。
 - **真实 osu! OAuth / API v2**：代码路径已用桩完整测试，但未使用真实凭据联调（需配置 `OSU_CLIENT_ID/SECRET` 与回调地址）。

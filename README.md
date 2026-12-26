@@ -1,6 +1,6 @@
 # Tourney Manager
 
-通用 osu! 赛事管理系统：支持 **1v1 个人赛** 与 **自由组队战队赛**，覆盖报名审核与名单公示、赛段图池、资格赛与 Seeding、单败/双败淘汰赛、裁判复核与 OBS 直播视图。
+通用 osu! 赛事管理系统：支持 **1v1 个人赛**、**自由组队战队赛** 与 **蛇形选秀战队赛（`TEAM_DRAFT`）**，覆盖报名审核与名单公示、赛段图池、资格赛与 Seeding、单败/双败淘汰赛、裁判复核与 OBS 直播视图。
 
 - 后端：Java 17 · Spring Boot 3.5 · MyBatis · Sa-Token · Flyway · MySQL 8
 - 前端：Vue 3 · Element Plus · Vite · vue-router · Pinia（独立构建）
@@ -12,7 +12,8 @@
 | --- | --- |
 | 认证与权限 | osu! OAuth 登录（一次性 state 防 CSRF）、Sa-Token HttpOnly 会话、赛事级角色 HOST / ADMIN / MAPPOOLER / REFEREE / STREAMER / COMMENTATOR、派生 PLAYER、系统超管 |
 | 赛事生命周期 | DRAFT → REGISTRATION → QUALIFIERS → BRACKET → COMPLETED / ARCHIVED（归档只读） |
-| 报名 | 个人赛 Rank / BWS 区间校验、通过 / 候补 / 拒绝 / 退赛；战队赛队长建队、邀请、入队申请、人数上下限、整队审核 |
+| 报名 | 个人赛 Rank / BWS 区间校验、通过 / 候补 / 拒绝 / 退赛；战队赛队长建队、邀请、入队申请、人数上下限、整队审核；选秀赛个人报名（支持勾选志愿队长）、审核进入选秀池 |
+| 选秀 | 蛇形选秀（Snake Draft），支持资格赛前/后两种时机、队长任命与顺位排序（手动/Rank/BWS/资格赛种子）、队长回合自助选人 + 主办代选/撤销/重置、公开选秀看板（5 秒轮询）与锁定成队（资格赛后模式自动按平均个人种子计算战队种子并冻结个人资格赛成绩） |
 | 图池 | 按赛段（Qualifiers … GF）配置 NM/HD/HR/DT/FM/TB 槽位，谱面 ID 拉取元数据或手工录入，未发布图池仅 HOST/ADMIN/MAPPOOLER 可见 |
 | 资格赛 | 场次管理、手工录入、mp link 导入（战队成员分数累加）、Z-Score / 平均排名 / 总分三种 Seeding |
 | 淘汰赛 | 单败 / 双败生成、轮空自动晋级、败者组落位、总决赛重置赛、Ban/Pick、mp 导入与异常局复核（暖场 / 重开 / 掉线） |
@@ -98,6 +99,7 @@ java -jar .\target\tourney-manager-1.0.0.jar --spring.profiles.active=dev
 | --- | --- | --- |
 | Winter Star Cup 2026 | BRACKET | 8 人个人赛、已发布资格赛图池与成绩、Z-Score 种子、双败对阵；1 场已结束，1 场进行中且含待复核掉线局 |
 | Spring Team Clash | REGISTRATION | 2–3 人战队赛：1 支已通过、1 支待审核（含入队申请）、1 支草稿（含待接受邀请） |
+| Summer Snake Draft 2026 | QUALIFIERS | 2–3 人资格赛后蛇形选秀演示：8 名选手已完成个人资格赛与种子生成，2 位队长已任命并进入 LIVE（第 1 顺位已选，轮到 Haru / 2002） |
 | Autumn Taiko Sprint 2025 | ARCHIVED | 历史归档只读示例 |
 
 | osu! ID | 账号 | 角色（前两个赛事） |
@@ -216,7 +218,7 @@ docs/architecture/                 设计与接口文档
 
 ## 8. 已知限制
 
-详见 [DESIGN.md §11](docs/architecture/DESIGN.md)：未实现乐观锁与审计事件表、改期申请与小组循环赛、选秀赛制（仅预留 `TEAM_DRAFT`）；OBS 为 5 秒轮询；真实 osu! OAuth / API 需配置凭据后联调。
+详见 [DESIGN.md §11](docs/architecture/DESIGN.md)：未实现乐观锁与审计事件表、改期申请与小组循环赛、拍卖/线性选秀模式；OBS 与选秀看板为 5 秒轮询；真实 osu! OAuth / API 需配置凭据后联调。
 
 ## 旧项目备份
 

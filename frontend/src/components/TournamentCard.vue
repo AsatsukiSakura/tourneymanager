@@ -15,8 +15,17 @@ const props = defineProps({
 const { t: tr } = useI18n()
 const t = computed(() => props.tournament)
 const isTeam = computed(() => t.value.format === 'TEAM_PREMADE' || t.value.format === 'TEAM_DRAFT')
-const countLabel = computed(() => (isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')))
+const isDraftFormat = computed(() => t.value.format === 'TEAM_DRAFT')
+const countLabel = computed(() => {
+  if (isDraftFormat.value && !(t.value.approvedTeamCount > 0)) {
+    return t.value.entrantCount > 0 ? tr('common.playersCount') : tr('common.entriesCount')
+  }
+  return isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')
+})
 const count = computed(() => {
+  if (isDraftFormat.value && !(t.value.approvedTeamCount > 0)) {
+    return t.value.entrantCount > 0 ? t.value.entrantCount : t.value.registrationCount ?? 0
+  }
   if (isTeam.value) return t.value.approvedTeamCount ?? t.value.entrantCount ?? 0
   return t.value.entrantCount ?? 0
 })

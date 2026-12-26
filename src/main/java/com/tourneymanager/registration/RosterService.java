@@ -42,9 +42,12 @@ public class RosterService {
     public RosterResponse roster(long tournamentId) {
         Tournament tournament = tournamentService.requireVisible(tournamentId);
         List<Entrant> active = entrantMapper.findActiveByTournament(tournamentId);
+        boolean teamMode = tournament.getFormat() == TournamentFormat.TEAM_PREMADE
+                || (tournament.getFormat() == TournamentFormat.TEAM_DRAFT
+                && active.stream().anyMatch(e -> "TEAM".equals(e.getKind())));
         List<RosterEntry> entries = new ArrayList<>();
         for (Entrant entrant : active) {
-            if (tournament.getFormat() == TournamentFormat.SOLO_1V1) {
+            if (!teamMode) {
                 if (!"PLAYER".equals(entrant.getKind())) {
                     continue;
                 }

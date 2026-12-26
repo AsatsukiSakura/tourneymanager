@@ -44,14 +44,35 @@ watch(
 const myPermissions = computed(() => (Array.isArray(detail.value?.myPermissions) ? detail.value.myPermissions : []))
 const myRoles = computed(() => (Array.isArray(detail.value?.myRoles) ? detail.value.myRoles : []))
 const canConsole = computed(() => myPermissions.value.length > 0 || (detail.value ? auth.canAccessConsole(detail.value.id) : false))
-const isTeam = computed(() => detail.value?.format === 'TEAM_PREMADE' || detail.value?.format === 'TEAM_DRAFT')
+const isPremade = computed(() => detail.value?.format === 'TEAM_PREMADE')
+const isDraftFormat = computed(() => detail.value?.format === 'TEAM_DRAFT')
+const isTeam = computed(() => isPremade.value || isDraftFormat.value)
 
-provideTournamentContext({ detail, loading: req.loading, error: req.error, reload, canConsole, myRoles, myPermissions, isTeam })
+provideTournamentContext({
+  detail,
+  loading: req.loading,
+  error: req.error,
+  reload,
+  canConsole,
+  myRoles,
+  myPermissions,
+  isTeam,
+  isPremade,
+  isDraftFormat,
+})
 
 const tabs = computed(() => {
   const list = [{ name: 'tournament-overview', label: tr('tournament.layout.tabOverview'), en: 'OVERVIEW' }]
-  if (isTeam.value) list.push({ name: 'tournament-teams', label: tr('tournament.layout.tabTeams'), en: 'TEAMS' })
-  else list.push({ name: 'tournament-registration', label: tr('tournament.layout.tabEntry'), en: 'ENTRY' })
+  if (isPremade.value) {
+    list.push({ name: 'tournament-teams', label: tr('tournament.layout.tabTeams'), en: 'TEAMS' })
+  } else if (isDraftFormat.value) {
+    list.push(
+      { name: 'tournament-registration', label: tr('tournament.layout.tabEntry'), en: 'ENTRY' },
+      { name: 'tournament-draft', label: tr('tournament.layout.tabDraft'), en: 'DRAFT' },
+    )
+  } else {
+    list.push({ name: 'tournament-registration', label: tr('tournament.layout.tabEntry'), en: 'ENTRY' })
+  }
   list.push(
     { name: 'tournament-roster', label: tr('tournament.layout.tabRoster'), en: 'ROSTER' },
     { name: 'tournament-mappools', label: tr('tournament.layout.tabMappools'), en: 'MAPPOOLS' },
@@ -68,25 +89,39 @@ const cta = computed(() => {
   if (t.status === 'REGISTRATION') {
     const w = registrationWindowState(t)
     if (w === 'open') {
-      return isTeam.value
-        ? { label: tr('tournament.layout.ctaTeamReg'), to: { name: 'tournament-teams', params: p } }
-        : { label: tr('tournament.layout.ctaSoloReg'), to: { name: 'tournament-registration', params: p } }
+      if (isPremade.value) return { label: tr('tournament.layout.ctaTeamReg'), to: { name: 'tournament-teams', params: p } }
+      if (isDraftFormat.value) return { label: tr('tournament.layout.ctaDraftReg'), to: { name: 'tournament-registration', params: p } }
+      return { label: tr('tournament.layout.ctaSoloReg'), to: { name: 'tournament-registration', params: p } }
     }
     return {
       label: w === 'upcoming' ? tr('tournament.layout.ctaUpcoming') : tr('tournament.layout.ctaViewReg'),
-      to: { name: isTeam.value ? 'tournament-teams' : 'tournament-registration', params: p },
+      to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
     }
   }
-  if (t.status === 'QUALIFIERS') return { label: tr('tournament.layout.ctaStandings'), to: { name: 'tournament-standings', params: p } }
+  if (t.status === 'QUALIFIERS') {
+    if (isDraftFormat.value && !(t.approvedTeamCount > 0)) {
+      return { label: tr('tournament.layout.ctaDraftBoard'), to: { name: 'tournament-draft', params: p } }
+    }
+    return { label: tr('tournament.layout.ctaStandings'), to: { name: 'tournament-standings', params: p } }
+  }
   if (t.status === 'BRACKET') return { label: tr('tournament.layout.ctaBracket'), to: { name: 'tournament-bracket', params: p } }
   if (t.status === 'COMPLETED' || t.status === 'ARCHIVED') return { label: tr('tournament.layout.ctaFinalBracket'), to: { name: 'tournament-bracket', params: p } }
   return null
 })
 
-const entrantLabel = computed(() => (isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')))
+const entrantLabel = computed(() => {
+  const t = detail.value
+  if (isDraftFormat.value && !(t?.approvedTeamCount > 0)) {
+    return (t?.entrantCount ?? 0) > 0 ? tr('common.playersCount') : tr('common.entriesCount')
+  }
+  return isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')
+})
 const entrantCount = computed(() => {
   const t = detail.value
   if (!t) return 0
+  if (isDraftFormat.value && !(t.approvedTeamCount > 0)) {
+    return t.entrantCount > 0 ? t.entrantCount : t.registrationCount ?? 0
+  }
   return isTeam.value ? t.approvedTeamCount ?? t.entrantCount ?? 0 : t.entrantCount ?? 0
 })
 const roleChips = computed(() => myRoles.value.map((r) => roleLabel(r, tr)))
@@ -150,7 +185,7 @@ watch(
                 <dt><TmIcon :name="isTeam ? 'users' : 'user'" :size="14" /><span class="sr-only">{{ tr('tournament.layout.entrants') }}</span></dt>
                 <dd><span class="tm-num">{{ formatNumber(entrantCount, '0') }}</span> {{ entrantLabel }}</dd>
               </div>
-              <div v-if="!isTeam">
+              <div v-if="!isPremade">
                 <dt><TmIcon name="ticket" :size="14" /><span class="sr-only">{{ tr('tournament.layout.registrations') }}</span></dt>
                 <dd><span class="tm-num">{{ formatNumber(detail.registrationCount, '0') }}</span> {{ tr('common.entriesCount') }}</dd>
               </div>

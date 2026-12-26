@@ -42,7 +42,9 @@ const permissions = computed(() => (Array.isArray(tournament.value?.myPermission
 const roles = computed(() => (Array.isArray(tournament.value?.myRoles) ? tournament.value.myRoles : []))
 const can = (perm) => permissions.value.includes(perm)
 const canGrantHost = computed(() => roles.value.includes('HOST') || roles.value.includes('SUPER_ADMIN') || auth.superAdmin)
-const isTeam = computed(() => ['TEAM_PREMADE', 'TEAM_DRAFT'].includes(tournament.value?.format))
+const isPremade = computed(() => tournament.value?.format === 'TEAM_PREMADE')
+const isDraftFormat = computed(() => tournament.value?.format === 'TEAM_DRAFT')
+const isTeam = computed(() => isPremade.value || isDraftFormat.value)
 const isArchived = computed(() => tournament.value?.status === 'ARCHIVED')
 
 provideConsoleContext({
@@ -56,6 +58,8 @@ provideConsoleContext({
   can,
   canGrantHost,
   isTeam,
+  isPremade,
+  isDraftFormat,
   isArchived,
 })
 
@@ -66,8 +70,9 @@ const staffRoleChips = computed(() =>
 
 const ITEMS = computed(() => [
   { name: 'console-overview', label: t('console.layout.navOverview'), en: 'OVERVIEW', icon: 'grid', perm: 'view' },
-  { name: 'console-registrations', label: t('console.layout.navRegistrations'), en: 'ENTRIES', icon: 'user', perm: 'review', solo: true },
-  { name: 'console-teams', label: t('console.layout.navTeams'), en: 'TEAMS', icon: 'users', perm: 'review', team: true },
+  { name: 'console-registrations', label: t('console.layout.navRegistrations'), en: 'ENTRIES', icon: 'user', perm: 'review', individual: true },
+  { name: 'console-draft', label: t('console.layout.navDraft'), en: 'DRAFT', icon: 'users', perm: ['manage', 'view'], draft: true },
+  { name: 'console-teams', label: t('console.layout.navTeams'), en: 'TEAMS', icon: 'users', perm: 'review', premade: true },
   { name: 'console-stages', label: t('console.layout.navStages'), en: 'STAGES', icon: 'music', perm: 'mappool' },
   { name: 'console-qualifiers', label: t('console.layout.navQualifiers'), en: 'QUALIFIERS', icon: 'target', perm: 'qualifier' },
   { name: 'console-bracket', label: t('console.layout.navBracket'), en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'] },
@@ -79,8 +84,9 @@ const navItems = computed(() =>
   ITEMS.value.filter((item) => {
     const perms = Array.isArray(item.perm) ? item.perm : [item.perm]
     if (!perms.some((p) => can(p))) return false
-    if (item.solo && isTeam.value) return false
-    if (item.team && !isTeam.value) return false
+    if (item.individual && isPremade.value) return false
+    if (item.premade && !isPremade.value) return false
+    if (item.draft && !isDraftFormat.value) return false
     return true
   }).map((item, i) => ({ ...item, n: String(i + 1).padStart(2, '0') })),
 )

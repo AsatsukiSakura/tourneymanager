@@ -9,6 +9,7 @@ import {
   RULESET_LABELS,
   STAFF_ROLES,
   bracketTypeLabel,
+  draftTimingLabel,
   formatLabel,
   seedingMethodLabel,
   staffRoleLabel,
@@ -27,6 +28,8 @@ const { t: tr } = useI18n()
 const ctx = useTournamentContext()
 const t = computed(() => ctx?.detail.value || null)
 const isTeam = computed(() => !!ctx?.isTeam.value)
+const isPremade = computed(() => !!ctx?.isPremade.value)
+const isDraftFormat = computed(() => !!ctx?.isDraftFormat.value)
 
 const staff = useAsync((id, signal) => tournamentsApi.staff(id, { signal }))
 function loadStaff() {
@@ -57,10 +60,18 @@ const facts = computed(() => {
   const list = [
     { k: tr('tournament.overview.factRuleset'), v: RULESET_LABELS[d.ruleset] || d.ruleset || '—' },
     { k: tr('tournament.overview.factFormat'), v: formatLabel(d.format, tr) },
+  ]
+  if (isDraftFormat.value) {
+    list.push(
+      { k: tr('tournament.overview.factDraftMode'), v: tr('tournament.overview.factDraftModeValue') },
+      { k: tr('tournament.overview.factDraftTiming'), v: draftTimingLabel(d.draftTiming || 'BEFORE_QUALIFIERS', tr) },
+    )
+  }
+  list.push(
     { k: tr('tournament.overview.factStartDate'), v: d.startDate ? formatDate(d.startDate) : tr('common.tbd'), mono: true },
     { k: tr('tournament.overview.factSeeding'), v: seedingMethodLabel(d.seedingMethod, tr) },
     { k: tr('tournament.overview.factBracket'), v: bracketTypeLabel(d.bracketType, tr) },
-  ]
+  )
   return list
 })
 
@@ -95,6 +106,13 @@ const windowState = computed(() => registrationWindowState(t.value))
 const stats = computed(() => {
   const d = t.value
   if (!d) return []
+  if (isDraftFormat.value) {
+    return [
+      { k: tr('tournament.overview.statDraftTeams'), v: d.approvedTeamCount ?? 0 },
+      { k: tr('tournament.overview.statTotalRegs'), v: d.registrationCount ?? 0 },
+      { k: tr('tournament.overview.statStaff'), v: Array.isArray(staff.data.value) ? staff.data.value.length : '—' },
+    ]
+  }
   return [
     { k: isTeam.value ? tr('tournament.overview.statApprovedTeams') : tr('tournament.overview.statPlayers'), v: isTeam.value ? d.approvedTeamCount ?? 0 : d.entrantCount ?? 0 },
     { k: isTeam.value ? tr('tournament.overview.statActiveEntrants') : tr('tournament.overview.statTotalRegs'), v: isTeam.value ? d.entrantCount ?? 0 : d.registrationCount ?? 0 },
@@ -115,7 +133,7 @@ const next = computed(() => {
           title: tr('tournament.overview.nextUpcomingTitle'),
           text: tr('tournament.overview.nextUpcomingText'),
           countdown: d.registrationOpensAt,
-          to: { name: isTeam.value ? 'tournament-teams' : 'tournament-registration', params: p },
+          to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
           label: tr('tournament.overview.nextUpcomingLabel'),
         }
       }
@@ -123,19 +141,30 @@ const next = computed(() => {
         return {
           title: tr('tournament.overview.nextClosedTitle'),
           text: tr('tournament.overview.nextClosedText'),
-          to: { name: 'tournament-roster', params: p },
-          label: tr('tournament.overview.nextClosedLabel'),
+          to: { name: isDraftFormat.value ? 'tournament-draft' : 'tournament-roster', params: p },
+          label: isDraftFormat.value ? tr('tournament.layout.ctaDraftBoard') : tr('tournament.overview.nextClosedLabel'),
         }
       }
       return {
         title: tr('tournament.overview.nextOpenTitle'),
-        text: isTeam.value ? tr('tournament.overview.nextOpenTeamText') : tr('tournament.overview.nextOpenSoloText'),
+        text: isPremade.value
+          ? tr('tournament.overview.nextOpenTeamText')
+          : isDraftFormat.value
+            ? tr('tournament.overview.nextOpenDraftText')
+            : tr('tournament.overview.nextOpenSoloText'),
         countdown: d.registrationClosesAt,
         countdownLabel: tr('tournament.overview.countdownClose'),
-        to: { name: isTeam.value ? 'tournament-teams' : 'tournament-registration', params: p },
-        label: isTeam.value ? tr('tournament.overview.nextOpenTeamLabel') : tr('tournament.overview.nextOpenSoloLabel'),
+        to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
+        label: isPremade.value
+          ? tr('tournament.overview.nextOpenTeamLabel')
+          : isDraftFormat.value
+            ? tr('tournament.overview.nextOpenDraftLabel')
+            : tr('tournament.overview.nextOpenSoloLabel'),
       }
     case 'QUALIFIERS':
+      if (isDraftFormat.value && !(d.approvedTeamCount > 0)) {
+        return { title: tr('draft.title'), text: tr('tournament.overview.nextDraftQualText'), to: { name: 'tournament-draft', params: p }, label: tr('tournament.layout.ctaDraftBoard') }
+      }
       return { title: tr('tournament.overview.nextQualTitle'), text: tr('tournament.overview.nextQualText'), to: { name: 'tournament-standings', params: p }, label: tr('tournament.overview.nextQualLabel') }
     case 'BRACKET':
       return { title: tr('tournament.overview.nextBracketTitle'), text: tr('tournament.overview.nextBracketText'), to: { name: 'tournament-bracket', params: p }, label: tr('tournament.overview.nextBracketLabel') }

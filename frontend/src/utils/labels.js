@@ -25,6 +25,43 @@ export const FORMAT_SHORT_KEYS = {
   TEAM_DRAFT: 'labels.formatShort.TEAM_DRAFT',
 }
 
+export const DRAFT_TIMINGS = ['BEFORE_QUALIFIERS', 'AFTER_QUALIFIERS']
+export const DRAFT_TIMING_LABEL_KEYS = {
+  BEFORE_QUALIFIERS: 'labels.draftTiming.BEFORE_QUALIFIERS',
+  AFTER_QUALIFIERS: 'labels.draftTiming.AFTER_QUALIFIERS',
+}
+
+export const DRAFT_STATUSES = ['SETUP', 'LIVE', 'COMPLETED', 'FINALIZED']
+export const DRAFT_STATUS_LABEL_KEYS = {
+  SETUP: 'labels.draftStatus.SETUP',
+  LIVE: 'labels.draftStatus.LIVE',
+  COMPLETED: 'labels.draftStatus.COMPLETED',
+  FINALIZED: 'labels.draftStatus.FINALIZED',
+}
+export const DRAFT_STATUS_KIND = {
+  SETUP: 'neutral',
+  LIVE: 'live',
+  COMPLETED: 'warning',
+  FINALIZED: 'success',
+}
+
+export const DRAFT_ORDER_SORTS = [
+  'RANK_ASC',
+  'RANK_DESC',
+  'BWS_ASC',
+  'BWS_DESC',
+  'QUALIFIER_SEED_ASC',
+  'QUALIFIER_SEED_DESC',
+]
+export const DRAFT_ORDER_SORT_LABEL_KEYS = {
+  RANK_ASC: 'labels.draftOrderSort.RANK_ASC',
+  RANK_DESC: 'labels.draftOrderSort.RANK_DESC',
+  BWS_ASC: 'labels.draftOrderSort.BWS_ASC',
+  BWS_DESC: 'labels.draftOrderSort.BWS_DESC',
+  QUALIFIER_SEED_ASC: 'labels.draftOrderSort.QUALIFIER_SEED_ASC',
+  QUALIFIER_SEED_DESC: 'labels.draftOrderSort.QUALIFIER_SEED_DESC',
+}
+
 export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'QUALIFIERS', 'BRACKET', 'COMPLETED', 'ARCHIVED']
 export const TOURNAMENT_STATUS_LABEL_KEYS = {
   DRAFT: 'labels.tournamentStatus.DRAFT',
@@ -214,6 +251,9 @@ export function labelOf(map, key, fallback = '—', tFn = t) {
 
 export const formatLabel = (key, tFn = t) => labelOf(FORMAT_LABEL_KEYS, key, '—', tFn)
 export const formatShortLabel = (key, tFn = t) => labelOf(FORMAT_SHORT_KEYS, key, '', tFn)
+export const draftTimingLabel = (key, tFn = t) => labelOf(DRAFT_TIMING_LABEL_KEYS, key, '—', tFn)
+export const draftStatusLabel = (key, tFn = t) => labelOf(DRAFT_STATUS_LABEL_KEYS, key, '—', tFn)
+export const draftOrderSortLabel = (key, tFn = t) => labelOf(DRAFT_ORDER_SORT_LABEL_KEYS, key, '—', tFn)
 export const tournamentStatusLabel = (key, tFn = t) => labelOf(TOURNAMENT_STATUS_LABEL_KEYS, key, '—', tFn)
 export const seedingMethodLabel = (key, tFn = t) => labelOf(SEEDING_METHOD_LABEL_KEYS, key, '—', tFn)
 export const bracketTypeLabel = (key, tFn = t) => labelOf(BRACKET_TYPE_LABEL_KEYS, key, '—', tFn)

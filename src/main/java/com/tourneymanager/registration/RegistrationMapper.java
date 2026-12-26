@@ -50,9 +50,9 @@ public interface RegistrationMapper {
 
     @Insert("""
             INSERT INTO registrations (tournament_id, user_id, osu_user_id, username, rank_value, badge_count,
-                                       bws_score, status, player_note)
+                                       bws_score, status, captain_volunteer, player_note)
             VALUES (#{tournamentId}, #{userId}, #{osuUserId}, #{username}, #{rankValue}, #{badgeCount},
-                    #{bwsScore}, #{status}, #{playerNote})
+                    #{bwsScore}, #{status}, COALESCE(#{captainVolunteer}, FALSE), #{playerNote})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(Registration registration);
@@ -60,8 +60,9 @@ public interface RegistrationMapper {
     @Update("""
             UPDATE registrations
             SET rank_value = #{rankValue}, badge_count = #{badgeCount}, bws_score = #{bwsScore},
-                username = #{username}, player_note = #{playerNote}, status = 'PENDING',
-                review_note = '', reviewed_by_user_id = NULL, reviewed_at = NULL, updated_at = CURRENT_TIMESTAMP
+                username = #{username}, captain_volunteer = COALESCE(#{captainVolunteer}, FALSE), player_note = #{playerNote},
+                status = 'PENDING', review_note = '', reviewed_by_user_id = NULL, reviewed_at = NULL,
+                updated_at = CURRENT_TIMESTAMP
             WHERE id = #{id}
             """)
     int reapply(Registration registration);

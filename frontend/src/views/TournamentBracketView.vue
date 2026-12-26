@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { MatchSummary } from '@/api/types'
+import type { ApiError } from '@/api/client'
+import type { BracketResponse } from '@/api/types'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -25,13 +28,14 @@ const t = computed(() => ctx?.detail.value || null)
 const BRACKET_PHASES = ['BRACKET', 'COMPLETED', 'ARCHIVED']
 const eligible = computed(() => t.value && BRACKET_PHASES.includes(t.value.status))
 
-const data = ref(null)
+const data = ref<BracketResponse | null>(null)
 const loading = ref(false)
 const loaded = ref(false)
-const error = ref(null)
+const error = ref<ApiError | null>(null)
 const notGenerated = ref(false)
 
 async function load() {
+  if (!t.value) return
   if (!eligible.value) return
   if (!loaded.value) loading.value = true
   try {
@@ -74,7 +78,8 @@ const progress = computed(() => {
 })
 const liveCount = computed(() => rounds.value.reduce((n, r) => n + (r.matches || []).filter((m) => m.status === 'LIVE').length, 0))
 
-function openMatch(m) {
+function openMatch(m: MatchSummary) {
+  if (!t.value) return
   router.push({ name: 'match-detail', params: { id: String(t.value.id), matchId: String(m.id) } })
 }
 </script>
@@ -132,7 +137,7 @@ function openMatch(m) {
 
       <BracketCanvas
         :rounds="rounds"
-        :bracket-type="data.bracketType"
+        :bracket-type="data?.bracketType"
         :highlight-entrant-id="mine"
         @select="openMatch"
       />

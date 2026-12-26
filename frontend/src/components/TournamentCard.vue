@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { TournamentSummary } from '@/api/types'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import CoverPattern from './CoverPattern.vue'
@@ -8,7 +10,7 @@ import TmIcon from './TmIcon.vue'
 import { formatDate, formatNumber, hasCjk } from '@/utils/format'
 
 const props = defineProps({
-  tournament: { type: Object, required: true },
+  tournament: { type: Object as PropType<TournamentSummary>, required: true },
   featured: { type: Boolean, default: false },
 })
 

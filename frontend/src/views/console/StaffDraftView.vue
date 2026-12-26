@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { DraftCaptain, DraftOrderSort, DraftPlayer } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -32,7 +34,7 @@ const tid = computed(() => c.id.value)
 const isDraftFormat = computed(() => c.isDraftFormat.value)
 const canManage = computed(() => c.can('manage') && !c.isArchived.value)
 
-const req = useAsync((id, signal) => draftApi.board(id, { signal }))
+const req = useAsync((id: ApiId, signal: AbortSignal) => draftApi.board(id, { signal }))
 const board = computed(() => req.data.value)
 
 function load() {
@@ -90,7 +92,7 @@ const checks = computed(() => [
 const allReady = computed(() => checks.value.every((x) => x.ok))
 
 /* ------------------------------------------------------- appoint captain */
-const appointDlg = reactive({ open: false, saving: false, error: '', fieldErrors: {} })
+const appointDlg = reactive({ open: false, saving: false, error: '', fieldErrors: {} as Record<string, string> })
 const appointForm = reactive({ registrationId: null, teamName: '', teamTag: '', teamDescription: '' })
 const appointFilter = ref('all')
 
@@ -107,7 +109,7 @@ const appointFilterOptions = computed(() => [
 function openAppoint() {
   appointFilter.value = available.value.some((p) => p.captainVolunteer) ? 'volunteer' : 'all'
   Object.assign(appointForm, { registrationId: null, teamName: '', teamTag: '', teamDescription: '' })
-  Object.assign(appointDlg, { open: true, saving: false, error: '', fieldErrors: {} })
+  Object.assign(appointDlg, { open: true, saving: false, error: '', fieldErrors: {} as Record<string, string> })
 }
 
 async function submitAppoint() {
@@ -137,7 +139,7 @@ async function submitAppoint() {
   }
 }
 
-async function removeCaptain(cap) {
+async function removeCaptain(cap: DraftCaptain) {
   const ok = await confirmAction(
     tr('draft.console.removeCaptainConfirm', { name: cap.username }),
     tr('draft.console.removeCaptainTitle'),
@@ -154,10 +156,10 @@ async function removeCaptain(cap) {
 }
 
 /* ----------------------------------------------------------- edit team */
-const editDlg = reactive({ open: false, captain: null, saving: false, error: '', fieldErrors: {} })
+const editDlg = reactive({ open: false, captain: null as DraftCaptain | null, saving: false, error: '', fieldErrors: {} as Record<string, string> })
 const editForm = reactive({ teamName: '', teamTag: '', teamDescription: '' })
 
-function openEditTeam(cap) {
+function openEditTeam(cap: DraftCaptain) {
   editDlg.captain = cap
   editDlg.error = ''
   editDlg.fieldErrors = {}
@@ -195,7 +197,7 @@ async function saveTeam() {
 }
 
 /* --------------------------------------------------------------- reorder */
-const sortOption = ref('RANK_ASC')
+const sortOption = ref<DraftOrderSort | ''>('RANK_ASC')
 const reordering = ref(false)
 const availableSorts = computed(() =>
   isAfterQualifiers.value
@@ -208,7 +210,7 @@ watch(isAfterQualifiers, (after) => {
   else sortOption.value = 'RANK_DESC'
 }, { immediate: true })
 
-async function moveCaptain(index, delta) {
+async function moveCaptain(index: number, delta: number) {
   const target = index + delta
   if (target < 0 || target >= captains.value.length) return
   const ids = captains.value.map((x) => x.id)
@@ -227,9 +229,11 @@ async function moveCaptain(index, delta) {
 }
 
 async function applyAutoSort() {
+  const sortBy = sortOption.value
+  if (!sortBy) return
   reordering.value = true
   try {
-    req.data.value = await draftApi.reorder(tid.value, { sortBy: sortOption.value })
+    req.data.value = await draftApi.reorder(tid.value, { sortBy })
     ElMessage.success(tr('draft.console.orderUpdated'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -342,7 +346,7 @@ const filteredPool = computed(() => {
   )
 })
 
-async function overridePick(player) {
+async function overridePick(player: DraftPlayer) {
   if (!isLive.value || !currentTurn.value || busy.value) return
   const isOverride = board.value?.myCaptainId !== currentTurn.value.captainId
   const msg = isOverride
@@ -582,7 +586,7 @@ async function overridePick(player) {
                   <td>
                     <span v-if="cap.teamTag" class="dv__tag tm-num">{{ cap.teamTag }}</span>
                     <strong>{{ cap.teamName }}</strong>
-                    <StatusStamp v-if="cap.teamSeed != null" kind="signal" :label="tr('draft.seedPrefix', { seed: formatSeed(cap.teamSeed).replace(/^S/, '') })" size="sm" style="margin-left: 6px" />
+                    <StatusStamp v-if="cap.teamSeed != null" kind="signal" :label="tr('draft.seedPrefix', { seed: formatSeed(cap.teamSeed)?.replace(/^S/, '') ?? '' })" size="sm" style="margin-left: 6px" />
                   </td>
                   <td>
                     <span>{{ cap.username }}</span>

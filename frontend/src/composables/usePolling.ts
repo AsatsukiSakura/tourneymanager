@@ -4,8 +4,8 @@ import { onBeforeUnmount, onMounted } from 'vue'
  * Runs `fn` every `interval` ms while mounted. Pauses when the tab is hidden and
  * fires immediately on becoming visible again. `fn` must handle its own errors.
  */
-export function usePolling(fn, interval = 10000, { immediate = true } = {}) {
-  let timer = null
+export function usePolling(fn: () => unknown, interval = 10000, { immediate = true } = {}) {
+  let timer: ReturnType<typeof setInterval> | null = null
   let running = false
   let stopped = false
 

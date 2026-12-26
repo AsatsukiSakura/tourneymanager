@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+import type { StaffRole, TournamentDetail } from '@/api/types'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -21,9 +22,9 @@ import TournamentFormDialog from '@/components/TournamentFormDialog.vue'
 const { t } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
-const user = computed(() => auth.user || {})
+const user = computed(() => auth.user)
 
-const mine = useAsync((signal) => tournamentsApi.list({ mine: 'true', size: 50, sort: 'createdAt,desc' }, { signal }))
+const mine = useAsync((signal: AbortSignal) => tournamentsApi.list({ mine: 'true', size: 50, sort: 'createdAt,desc' }, { signal }))
 function load() {
   mine.run()
 }
@@ -36,11 +37,12 @@ const list = computed(() => mine.data.value?.items || [])
 const byId = computed(() => new Map(list.value.map((t) => [Number(t.id), t])))
 
 const assignments = computed(() => {
-  const map = new Map()
+  const map = new Map<number, StaffRole[]>()
   for (const r of auth.staffRoles) {
     const id = Number(r.tournamentId)
-    if (!map.has(id)) map.set(id, [])
-    map.get(id).push(r.role)
+    const roles = map.get(id)
+    if (roles) roles.push(r.role)
+    else map.set(id, [r.role])
   }
   return [...map.entries()]
     .map(([id, roles]) => ({
@@ -54,14 +56,14 @@ const assignments = computed(() => {
 const otherTournaments = computed(() => list.value.filter((t) => !assignments.value.some((a) => a.id === Number(t.id))))
 
 const profile = computed(() => [
-  { k: 'osu! ID', v: user.value.osuUserId ?? '—' },
-  { k: t('player.globalRank'), v: user.value.globalRank != null ? `#${formatNumber(user.value.globalRank)}` : '—' },
-  { k: 'PP', v: user.value.pp != null ? formatDecimal(user.value.pp, 0) : '—' },
-  { k: t('player.region'), v: user.value.countryCode || '—' },
+  { k: 'osu! ID', v: user.value?.osuUserId ?? '—' },
+  { k: t('player.globalRank'), v: user.value?.globalRank != null ? `#${formatNumber(user.value?.globalRank)}` : '—' },
+  { k: 'PP', v: user.value?.pp != null ? formatDecimal(user.value?.pp, 0) : '—' },
+  { k: t('player.region'), v: user.value?.countryCode || '—' },
 ])
 
 const showCreate = ref(false)
-function onCreated(t) {
+function onCreated(t: TournamentDetail) {
   auth.refresh()
   if (t?.id) router.push({ name: 'console-overview', params: { id: String(t.id) } })
 }
@@ -71,10 +73,10 @@ function onCreated(t) {
   <div class="hub container container--wide page-section">
     <section class="hub__profile">
       <div class="hub__card ticket-lg">
-        <UserAvatar :url="user.avatarUrl || ''" :name="user.username" :size="72" />
+        <UserAvatar :url="user?.avatarUrl || ''" :name="user?.username" :size="72" />
         <div class="hub__who">
           <p class="tm-eyebrow hub__eyebrow">{{ t('player.eyebrow') }}</p>
-          <h1 class="hub__name" :class="{ 'has-cjk': hasCjk(user.username) }">{{ user.username || '—' }}</h1>
+          <h1 class="hub__name" :class="{ 'has-cjk': hasCjk(user?.username) }">{{ user?.username || '—' }}</h1>
           <div class="cluster">
             <StatusStamp v-if="auth.superAdmin" kind="signal" :label="roleLabel('SUPER_ADMIN', t)" />
             <StatusStamp v-if="assignments.length" kind="accent" :label="t('player.assignmentsCount', { count: assignments.length })" />

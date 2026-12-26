@@ -1,19 +1,21 @@
-<script setup>
+<script setup lang="ts" generic="T extends string | number">
 import { useI18n } from 'vue-i18n'
 
 /**
  * Segmented filter chips (radio-group semantics). v-model holds the selected value ('' = all).
  * options: [{ value, label, count? }]
  */
-defineProps({
-  modelValue: { type: [String, Number], default: '' },
-  options: { type: Array, default: () => [] },
-  label: { type: String, default: '' },
-})
-const { t } = useI18n()
-const emit = defineEmits(['update:modelValue', 'change'])
+type FilterOption = { value: T; label: string; count?: number }
 
-function pick(value) {
+const props = withDefaults(defineProps<{
+  modelValue?: T
+  options?: FilterOption[]
+  label?: string
+}>(), { options: () => [], label: '' })
+const { t } = useI18n()
+const emit = defineEmits<{ 'update:modelValue': [value: T]; change: [value: T] }>()
+
+function pick(value: T) {
   emit('update:modelValue', value)
   emit('change', value)
 }
@@ -27,8 +29,8 @@ function pick(value) {
       type="button"
       role="radio"
       class="fc__chip"
-      :class="{ 'is-active': modelValue === o.value }"
-      :aria-checked="modelValue === o.value"
+      :class="{ 'is-active': (props.modelValue ?? '') === o.value }"
+      :aria-checked="(props.modelValue ?? '') === o.value"
       @click="pick(o.value)"
     >
       <span>{{ o.label }}</span>

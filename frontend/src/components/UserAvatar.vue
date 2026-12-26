@@ -1,9 +1,10 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
 import { computed, ref, watch } from 'vue'
 import { monogram } from '@/utils/format'
 
 const props = defineProps({
-  url: { type: String, default: '' },
+  url: { type: String as PropType<string | null>, default: '' },
   name: { type: String, default: '' },
   size: { type: Number, default: 32 },
 })
@@ -20,7 +21,7 @@ const showImg = computed(() => !!props.url && !failed.value && /^https:\/\//.tes
 
 <template>
   <span class="avatar" :style="{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.max(12, size * 0.38)}px` }">
-    <img v-if="showImg" :src="url" :alt="''" loading="lazy" referrerpolicy="no-referrer" @error="failed = true" />
+    <img v-if="showImg" :src="url ?? undefined" :alt="''" loading="lazy" referrerpolicy="no-referrer" @error="failed = true" />
     <span v-else aria-hidden="true">{{ monogram(name) }}</span>
   </span>
 </template>

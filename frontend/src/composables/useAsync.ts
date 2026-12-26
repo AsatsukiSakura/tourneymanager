@@ -1,5 +1,6 @@
 import { onScopeDispose, ref, shallowRef } from 'vue'
 import { isAbortError, toApiError } from '@/api/client'
+import type { ApiError } from '@/api/client'
 
 /**
  * Small async request helper with abort-on-supersede, stale-response protection
@@ -8,15 +9,27 @@ import { isAbortError, toApiError } from '@/api/client'
  *   const { data, error, loading, loaded, run } = useAsync((id, signal) => api.get(id, { signal }))
  *   await run(route.params.id)
  */
-export function useAsync(fn, { immediate = false, initialData = null } = {}) {
-  const data = shallowRef(initialData)
-  const error = ref(null)
+type RunResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; stale: true }
+  | { ok: false; aborted: true }
+  | { ok: false; error: ApiError }
+
+export function useAsync<Args extends unknown[], T>(
+  fn: (...args: [...Args, AbortSignal]) => Promise<T>,
+  { immediate = false, initialData = null }: {
+    immediate?: Args extends [] ? boolean : false
+    initialData?: T | null
+  } = {},
+) {
+  const data = shallowRef<T | null>(initialData)
+  const error = ref<ApiError | null>(null)
   const loading = ref(false)
   const loaded = ref(false)
   let seq = 0
-  let controller = null
+  let controller: AbortController | null = null
 
-  async function run(...args) {
+  async function run(...args: Args): Promise<RunResult<T>> {
     if (controller) controller.abort()
     controller = new AbortController()
     const mySeq = ++seq
@@ -53,7 +66,7 @@ export function useAsync(fn, { immediate = false, initialData = null } = {}) {
 
   onScopeDispose(abort)
 
-  if (immediate) run()
+  if (immediate) run(...([] as unknown as Args))
 
   return { data, error, loading, loaded, run, abort, reset }
 }

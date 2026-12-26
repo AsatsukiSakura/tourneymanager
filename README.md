@@ -137,6 +137,8 @@ npm run dev
 npm run build
 ```
 
+生产构建会先用 Vue TypeScript 编译器检查源码和模板。可单独运行 `npm run typecheck`。
+
 产物位于 `frontend/dist`，不打包进后端 JAR。
 
 ## 5. 测试

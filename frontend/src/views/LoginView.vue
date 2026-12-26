@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+import type { DevAccountView } from '@/api/types'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -26,10 +27,10 @@ const queryError = computed(() => {
   return typeof m === 'string' && m.length < 300 ? m : ''
 })
 
-const accounts = ref([])
+const accounts = ref<DevAccountView[]>([])
 const accountsLoading = ref(false)
 const accountsError = ref('')
-const pendingId = ref(null)
+const pendingId = ref<number | null>(null)
 const custom = ref({ osuUserId: null, username: '' })
 const customLoading = ref(false)
 
@@ -52,7 +53,7 @@ function startOsuLogin() {
   window.location.assign(authApi.osuLoginUrl())
 }
 
-async function quickLogin(account) {
+async function quickLogin(account: DevAccountView) {
   pendingId.value = account.osuUserId
   try {
     await auth.devLogin(account.osuUserId, account.username)

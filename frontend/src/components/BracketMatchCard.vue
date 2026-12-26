@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { MatchSummary } from '@/api/types'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StatusStamp from './StatusStamp.vue'
@@ -8,19 +10,19 @@ import { matchStatusLabel } from '@/utils/labels'
 
 /** Chamfer-ticket match card used by BracketCanvas and stacked round lists. */
 const props = defineProps({
-  match: { type: Object, required: true },
+  match: { type: Object as PropType<MatchSummary>, required: true },
   active: { type: Boolean, default: false },
   highlightEntrantId: { type: [Number, String, null], default: null },
   interactive: { type: Boolean, default: true },
   roundLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits<{ select: [match: MatchSummary] }>()
 
 const { t } = useI18n()
 const m = computed(() => props.match)
 const decided = computed(() => m.value.status === 'COMPLETED' || m.value.status === 'FORFEIT')
 
-function row(side) {
+function row(side: 1 | 2) {
   const e = side === 1 ? m.value.entrant1 : m.value.entrant2
   const bye = side === 1 ? m.value.slot1Bye : m.value.slot2Bye
   const score = side === 1 ? m.value.entrant1Score : m.value.entrant2Score

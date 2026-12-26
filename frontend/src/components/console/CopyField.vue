@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -14,7 +14,7 @@ const props = defineProps({
 })
 
 const copied = ref(false)
-let timer = null
+let timer: ReturnType<typeof setTimeout> | undefined
 
 async function copy() {
   const ok = await copyText(props.value)

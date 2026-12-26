@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { BracketRound } from '@/api/types'
+import type { BracketSection, MatchSummary } from '@/api/types'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BracketMatchCard from './BracketMatchCard.vue'
@@ -15,13 +18,13 @@ import { bracketSectionLabel } from '@/utils/labels'
  * Props follow BracketResponse.rounds: [{ section, roundNumber, roundName, stageId, matches: MatchSummary[] }]
  */
 const props = defineProps({
-  rounds: { type: Array, default: () => [] },
+  rounds: { type: Array as PropType<BracketRound[]>, default: () => [] },
   bracketType: { type: String, default: 'SINGLE_ELIMINATION' },
   focusMatchId: { type: [Number, String, null], default: null },
   highlightEntrantId: { type: [Number, String, null], default: null },
   mode: { type: String, default: 'public' },
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits<{ select: [match: MatchSummary] }>()
 
 const COL_W = 236
 const GAP = 56
@@ -32,12 +35,12 @@ const HEAD = 34
 const { t } = useI18n()
 const isMobile = useIsMobile()
 const zoom = ref(1)
-const viewport = ref(null)
+const viewport = ref<HTMLElement | null>(null)
 
-const SECTION_ORDER = ['WINNERS', 'LOSERS', 'GRAND_FINAL']
-const sectionKey = (s) => (s === 'GRAND_FINAL_RESET' ? 'GRAND_FINAL' : s || 'WINNERS')
+const SECTION_ORDER = ['WINNERS', 'LOSERS', 'GRAND_FINAL'] as const
+const sectionKey = (s: BracketSection) => (s === 'GRAND_FINAL_RESET' ? 'GRAND_FINAL' : s || 'WINNERS')
 
-function roundTitle(r) {
+function roundTitle(r: BracketRound) {
   if (r.roundName) return r.roundName
   if (r.section === 'GRAND_FINAL') return t('tournament.bracket.grandFinal')
   if (r.section === 'GRAND_FINAL_RESET') return t('tournament.bracket.grandFinalReset')
@@ -45,12 +48,13 @@ function roundTitle(r) {
 }
 
 const sections = computed(() => {
-  const bySection = new Map()
+  const bySection = new Map<ReturnType<typeof sectionKey>, BracketRound[]>()
   for (const r of props.rounds || []) {
     if (!r) continue
     const key = sectionKey(r.section)
-    if (!bySection.has(key)) bySection.set(key, [])
-    bySection.get(key).push(r)
+    const list = bySection.get(key)
+    if (list) list.push(r)
+    else bySection.set(key, [r])
   }
   const out = []
   for (const key of SECTION_ORDER) {
@@ -73,8 +77,8 @@ const sections = computed(() => {
   return out
 })
 
-function layoutSection(columns) {
-  const pos = new Map()
+function layoutSection(columns: { matches: MatchSummary[] }[]) {
+  const pos = new Map<number, { x: number; y: number; col: number }>()
   columns.forEach((col, ci) => {
     const x = ci * (COL_W + GAP)
     const prev = ci > 0 ? columns[ci - 1].matches : []
@@ -83,7 +87,7 @@ function layoutSection(columns) {
       if (ci === 0) y = i * PITCH
       else {
         const feeders = prev.filter((f) => f.nextMatchId === m.id && pos.has(f.id))
-        if (feeders.length) y = feeders.reduce((sum, f) => sum + pos.get(f.id).y, 0) / feeders.length
+        if (feeders.length) y = feeders.reduce((sum, f) => sum + (pos.get(f.id)?.y ?? 0), 0) / feeders.length
       }
       return { m, y }
     })
@@ -113,7 +117,7 @@ function layoutSection(columns) {
       if (!m.nextMatchId || !pos.has(m.nextMatchId)) continue
       const a = pos.get(m.id)
       const b = pos.get(m.nextMatchId)
-      if (b.col <= a.col) continue
+      if (!a || !b || b.col <= a.col) continue
       const x1 = a.x + COL_W
       const y1 = HEAD + a.y + CARD_H / 2
       const x2 = b.x
@@ -140,7 +144,7 @@ function layoutSection(columns) {
 
 const contentWidth = computed(() => Math.max(0, ...sections.value.map((s) => s.layout.width)))
 
-function setZoom(z) {
+function setZoom(z: number) {
   zoom.value = Math.min(1.4, Math.max(0.5, Math.round(z * 100) / 100))
 }
 function fit() {
@@ -176,7 +180,7 @@ watch(
 )
 const mobileColumn = computed(() => flatColumns.value.find((c) => c.id === activeColumn.value) || null)
 
-function select(m) {
+function select(m: MatchSummary) {
   emit('select', m)
 }
 
@@ -259,8 +263,8 @@ onMounted(() => {
                   :key="m.id"
                   class="bc__node"
                   :style="{
-                    left: `${s.layout.pos.get(m.id).x}px`,
-                    top: `${HEAD + s.layout.pos.get(m.id).y}px`,
+                    left: `${s.layout.pos.get(m.id)?.x ?? 0}px`,
+                    top: `${HEAD + (s.layout.pos.get(m.id)?.y ?? 0)}px`,
                     width: `${COL_W}px`,
                   }"
                 >

@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { ApiError } from '@/api/client'
+import type { MatchDetail, TournamentDetail } from '@/api/types'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -23,11 +25,11 @@ const auth = useAuthStore()
 const tid = computed(() => String(route.params.id))
 const mid = computed(() => String(route.params.matchId))
 
-const match = ref(null)
-const tournament = ref(null)
+const match = ref<MatchDetail | null>(null)
+const tournament = ref<TournamentDetail | null>(null)
 const loading = ref(true)
-const error = ref(null)
-const lastUpdated = ref(null)
+const error = ref<Pick<ApiError, 'status' | 'code' | 'message'> | null>(null)
+const lastUpdated = ref<Date | null>(null)
 
 async function load({ silent = false } = {}) {
   if (!silent) loading.value = true

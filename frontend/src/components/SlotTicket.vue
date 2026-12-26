@@ -1,10 +1,11 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
 import { computed } from 'vue'
 import { SLOT_NAMES, categoryFromLabel } from '@/utils/labels'
 
 /** Solid two-letter mappool slot ticket (NM/HD/HR/DT/FM/TB), identical in every surface. */
 const props = defineProps({
-  category: { type: String, default: '' },
+  category: { type: String as PropType<string | null>, default: '' },
   label: { type: String, default: '' },
   orderIndex: { type: [Number, String], default: null },
   size: { type: String, default: 'md' },

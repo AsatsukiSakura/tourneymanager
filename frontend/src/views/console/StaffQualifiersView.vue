@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { QualifierSession, QualifierSessionStatus, SeedingMethod, SeedingRow } from '@/api/types'
+import type { SessionUpdateInput } from '@/api/inputs'
+import type { ApiId } from '@/api'
+import type { Query } from '@/api/client'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -35,20 +39,20 @@ const canQualifier = computed(() => c.can('qualifier') && !c.isArchived.value)
 const canCreateStage = computed(() => c.can('mappool') && !c.isArchived.value)
 
 /* ---------------------------------------------------------------- stages */
-const stagesReq = useAsync((id, signal) => stagesApi.list(id, { signal }))
+const stagesReq = useAsync((id: ApiId, signal: AbortSignal) => stagesApi.list(id, { signal }))
 const qualifierStages = computed(() => (Array.isArray(stagesReq.data.value) ? stagesReq.data.value.filter((s) => s.type === 'QUALIFIERS') : []))
 const qStage = computed(() => qualifierStages.value[0] || null)
 
 /* -------------------------------------------------------------- sessions */
-const sessionsReq = useAsync((id, signal) => qualifiersApi.listSessions(id, { signal }))
+const sessionsReq = useAsync((id: ApiId, signal: AbortSignal) => qualifiersApi.listSessions(id, { signal }))
 const sessions = computed(() => {
   const list = Array.isArray(sessionsReq.data.value) ? [...sessionsReq.data.value] : []
   return list.sort((a, b) => String(a.playedAt || a.createdAt || '').localeCompare(String(b.playedAt || b.createdAt || '')) || a.id - b.id)
 })
 
 /* --------------------------------------------------------------- seeding */
-const method = ref('')
-const seedingReq = useAsync((id, params, signal) => seedingApi.standings(id, params, { signal }))
+const method = ref<SeedingMethod | ''>('')
+const seedingReq = useAsync((id: ApiId, params: Query, signal: AbortSignal) => seedingApi.standings(id, params, { signal }))
 const seedingData = computed(() => seedingReq.data.value)
 const standings = computed(() => (Array.isArray(seedingData.value?.standings) ? seedingData.value.standings : []))
 const seedSlots = computed(() => (Array.isArray(seedingData.value?.slots) ? seedingData.value.slots : []))
@@ -94,8 +98,8 @@ async function createQualifierStage() {
 }
 
 /* -------------------------------------------------------- session dialog */
-const dlg = reactive({ open: false, mode: 'create', session: null, saving: false, error: '', fieldErrors: {} })
-const form = reactive({ stageId: null, name: '', mpLink: '', playedAt: null })
+const dlg = reactive({ open: false, mode: 'create', session: null as QualifierSession | null, saving: false, error: '', fieldErrors: {} as Record<string, string> })
+const form = reactive({ stageId: null as number | null, name: '', mpLink: '', playedAt: null as string | null })
 
 function openCreate() {
   Object.assign(form, {
@@ -104,15 +108,15 @@ function openCreate() {
     mpLink: '',
     playedAt: null,
   })
-  Object.assign(dlg, { open: true, mode: 'create', session: null, error: '', fieldErrors: {} })
+  Object.assign(dlg, { open: true, mode: 'create', session: null, error: '', fieldErrors: {} as Record<string, string> })
 }
 
-function openEdit(s) {
+function openEdit(s: QualifierSession) {
   Object.assign(form, { stageId: s.stageId, name: s.name || '', mpLink: s.mpLink || '', playedAt: s.playedAt || null })
-  Object.assign(dlg, { open: true, mode: 'edit', session: s, error: '', fieldErrors: {} })
+  Object.assign(dlg, { open: true, mode: 'edit', session: s, error: '', fieldErrors: {} as Record<string, string> })
 }
 
-function normalizeDateTime(v) {
+function normalizeDateTime(v: string | null) {
   if (!v) return null
   const s = String(v)
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) ? `${s}:00` : s
@@ -137,7 +141,7 @@ async function saveSession() {
   }
   dlg.saving = true
   try {
-    if (dlg.mode === 'create') {
+    if (dlg.mode === 'create' && form.stageId) {
       await qualifiersApi.createSession(tid.value, {
         stageId: form.stageId,
         name,
@@ -145,8 +149,8 @@ async function saveSession() {
         playedAt: normalizeDateTime(form.playedAt),
       })
       ElMessage.success(tr('console.qualifiers.createdToast'))
-    } else {
-      const body = { name }
+    } else if (dlg.session) {
+      const body: SessionUpdateInput = { name }
       if (mpLink) body.mpLink = mpLink
       if (form.playedAt) body.playedAt = normalizeDateTime(form.playedAt)
       await qualifiersApi.updateSession(dlg.session.id, body)
@@ -171,11 +175,11 @@ const STATUS_ACTIONS = computed(() => ({
 }))
 const busy = ref('')
 
-function sessionActions(s) {
+function sessionActions(s: QualifierSession) {
   return (SESSION_EDGES[s.status] || []).map((st) => ({ status: st, ...STATUS_ACTIONS.value[st] }))
 }
 
-async function setStatus(s, status) {
+async function setStatus(s: QualifierSession, status: QualifierSessionStatus) {
   if (status === 'VOID') {
     const ok = await confirmAction(tr('console.qualifiers.voidConfirm', { name: s.name }), tr('console.qualifiers.voidTitle'), {
       confirmText: tr('console.qualifiers.voidOk'),
@@ -227,7 +231,7 @@ async function generate() {
   }
 }
 
-function metric(row) {
+function metric(row: SeedingRow) {
   const m = seedingData.value?.method || method.value
   if (m === 'Z_SCORE') return formatSigned(row.averageZ, 3)
   if (m === 'AVG_RANK') return formatDecimal(row.averageRank, 2)
@@ -322,7 +326,7 @@ function refresh() {
               <div class="qv__s-meta">
                 <span><TmIcon name="clock" :size="13" /> <span class="tm-num">{{ s.playedAt ? formatDateTime(s.playedAt) + ' UTC+8' : tr('common.countdownUndefined') }}</span></span>
                 <span><TmIcon name="list" :size="13" /> {{ tr('console.qualifiers.scoresCount', { count: s.scoreCount ?? 0 }) }}</span>
-                <a v-if="OSU_MATCH_URL(s.mpLink)" :href="OSU_MATCH_URL(s.mpLink)" target="_blank" rel="noopener noreferrer">
+                <a v-if="OSU_MATCH_URL(s.mpLink)" :href="OSU_MATCH_URL(s.mpLink) ?? undefined" target="_blank" rel="noopener noreferrer">
                   <TmIcon name="external" :size="13" /> mp <span class="tm-num">{{ s.mpMatchId || '' }}</span>
                 </a>
                 <span v-if="s.createdByUsername" class="tm-muted">{{ tr('common.createdBy', { name: s.createdByUsername }) }}</span>
@@ -408,7 +412,7 @@ function refresh() {
                     <td class="align-right tm-num">{{ row.mapsPlayed ?? 0 }}/{{ seedSlots.length }}</td>
                     <template v-if="!isMobile">
                       <td v-for="sl in seedSlots" :key="sl.id" class="align-right tm-num tm-xs">
-                        {{ row.scores && row.scores[String(sl.id)] != null ? formatScore(row.scores[String(sl.id)]) : '—' }}
+                        {{ row.scores && row.scores[sl.id] != null ? formatScore(row.scores[sl.id]) : '—' }}
                       </td>
                     </template>
                   </tr>

@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { SlotView } from '@/api/types'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SlotTicket from './SlotTicket.vue'
@@ -8,7 +10,7 @@ import { OSU_BEATMAP_URL } from '@/utils/labels'
 
 /** Beatmap card for a SlotView. density: regular | compact */
 const props = defineProps({
-  beatmap: { type: Object, required: true },
+  beatmap: { type: Object as PropType<SlotView>, required: true },
   density: { type: String, default: 'regular' },
   highlighted: { type: Boolean, default: false },
 })

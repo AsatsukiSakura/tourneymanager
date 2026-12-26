@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { TournamentDetail, TeamView } from '@/api/types'
+import type { JoinDecision } from '@/api/inputs'
+import type { TeamMember, JoinRequestView } from '@/api/types'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -16,8 +20,8 @@ import CopyField from '@/components/console/CopyField.vue'
 
 /** "My team" panel: status, roster, captain tools, join-request inbox, member leave. */
 const props = defineProps({
-  team: { type: Object, required: true },
-  tournament: { type: Object, required: true },
+  team: { type: Object as PropType<TeamView>, required: true },
+  tournament: { type: Object as PropType<TournamentDetail>, required: true },
 })
 const emit = defineEmits(['changed'])
 
@@ -42,7 +46,7 @@ const active = computed(() => members.value.filter((m) => m.status === 'ACTIVE')
 const invited = computed(() => members.value.filter((m) => m.status === 'INVITED'))
 const sortedMembers = computed(() =>
   [...members.value].sort((a, b) => {
-    const w = (m) => (m.captain || m.memberRole === 'CAPTAIN' ? 0 : m.status === 'ACTIVE' ? 1 : 2)
+    const w = (m: TeamMember) => (m.captain || m.memberRole === 'CAPTAIN' ? 0 : m.status === 'ACTIVE' ? 1 : 2)
     return w(a) - w(b)
   }),
 )
@@ -77,7 +81,7 @@ const STATUS_COPY = computed(() => ({
 
 const busy = ref('')
 
-async function run(key, fn, success, fallback) {
+async function run(key: string, fn: () => Promise<unknown>, success: string, fallback: string) {
   busy.value = key
   try {
     await fn()
@@ -113,7 +117,7 @@ async function leave() {
   if (ok) run('leave', () => teamsApi.leave(team.value.id), tr('team.panel.leftToast'), tr('team.panel.leaveFailed'))
 }
 
-async function removeMember(m) {
+async function removeMember(m: TeamMember) {
   const invitedOnly = m.status === 'INVITED'
   const ok = await confirmAction(
     invitedOnly
@@ -132,7 +136,7 @@ async function removeMember(m) {
   }
 }
 
-function decide(r, decision) {
+function decide(r: JoinRequestView, decision: JoinDecision) {
   run(
     `jr-${r.id}`,
     () => teamsApi.reviewJoinRequest(team.value.id, r.id, { decision }),
@@ -142,7 +146,7 @@ function decide(r, decision) {
 }
 
 /* -------------------------------------------------------------- invite */
-const invite = reactive({ osuUserId: null, username: '', error: '', fieldErrors: {} })
+const invite = reactive({ osuUserId: null as number | null, username: '', error: '', fieldErrors: {} as Record<string, string> })
 async function sendInvite() {
   invite.error = ''
   invite.fieldErrors = {}
@@ -168,7 +172,7 @@ async function sendInvite() {
 }
 
 /* ---------------------------------------------------------------- edit */
-const edit = reactive({ open: false, name: '', tag: '', description: '', error: '', fieldErrors: {}, saving: false })
+const edit = reactive({ open: false, name: '', tag: '', description: '', error: '', fieldErrors: {} as Record<string, string>, saving: false })
 function openEdit() {
   Object.assign(edit, {
     open: true,
@@ -176,7 +180,7 @@ function openEdit() {
     tag: team.value.tag || '',
     description: team.value.description || '',
     error: '',
-    fieldErrors: {},
+    fieldErrors: {} as Record<string, string>,
   })
 }
 async function saveEdit() {
@@ -236,7 +240,7 @@ async function saveEdit() {
       <li v-for="m in sortedMembers" :key="m.id" class="mt__member" :class="{ 'is-invited': m.status === 'INVITED' }">
         <span class="mt__mono tm-num" aria-hidden="true">{{ String(m.username || '?').slice(0, 2).toUpperCase() }}</span>
         <span class="mt__mname">
-          <a v-if="OSU_USER_URL(m.osuUserId)" :href="OSU_USER_URL(m.osuUserId)" target="_blank" rel="noopener noreferrer" class="break-anywhere">{{ m.username }}</a>
+          <a v-if="OSU_USER_URL(m.osuUserId)" :href="OSU_USER_URL(m.osuUserId) ?? undefined" target="_blank" rel="noopener noreferrer" class="break-anywhere">{{ m.username }}</a>
           <span class="tm-xs tm-muted">
             {{ m.captain || m.memberRole === 'CAPTAIN' ? tr('common.captain') : m.status === 'INVITED' ? tr('team.panel.invitedPending') : tr('common.member') }}
           </span>

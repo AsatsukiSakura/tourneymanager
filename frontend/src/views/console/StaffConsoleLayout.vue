@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+import type { ApiId } from '@/api'
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -20,7 +21,7 @@ const router = useRouter()
 const auth = useAuthStore()
 
 const id = computed(() => String(route.params.id || ''))
-const req = useAsync((tid, signal) => tournamentsApi.get(tid, { signal }))
+const req = useAsync((tid: ApiId, signal: AbortSignal) => tournamentsApi.get(tid, { signal }))
 const tournament = computed(() => req.data.value)
 
 function reload() {
@@ -40,7 +41,7 @@ watch(
 
 const permissions = computed(() => (Array.isArray(tournament.value?.myPermissions) ? tournament.value.myPermissions : []))
 const roles = computed(() => (Array.isArray(tournament.value?.myRoles) ? tournament.value.myRoles : []))
-const can = (perm) => permissions.value.includes(perm)
+const can = (perm: string) => permissions.value.includes(perm)
 const canGrantHost = computed(() => roles.value.includes('HOST') || roles.value.includes('SUPER_ADMIN') || auth.superAdmin)
 const isPremade = computed(() => tournament.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => tournament.value?.format === 'TEAM_DRAFT')

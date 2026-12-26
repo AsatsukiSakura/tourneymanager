@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { InvitationView, MyJoinRequestView } from '@/api/types'
+import type { ApiId } from '@/api'
+import type { Query } from '@/api/client'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -38,7 +41,7 @@ const regOpen = computed(() => t.value?.status === 'REGISTRATION')
 const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
 
 /* ------------------------------------------------------------- my team */
-const mine = useAsync((id, signal) => teamsApi.mine(id, { signal }))
+const mine = useAsync((id: ApiId, signal: AbortSignal) => teamsApi.mine(id, { signal }))
 const myTeam = computed(() => mine.data.value?.team || null)
 const invitations = computed(() => (Array.isArray(mine.data.value?.invitations) ? mine.data.value.invitations : []))
 const myRequests = computed(() => (Array.isArray(mine.data.value?.joinRequests) ? mine.data.value.joinRequests : []))
@@ -53,7 +56,7 @@ const page = ref(1)
 /** 'recruiting' = public DRAFT teams looking for members; 'approved' = the published roster of teams. */
 const browseView = ref('approved')
 const recruitingView = computed(() => browseView.value === 'recruiting')
-const browse = useAsync((id, params, signal) => teamsApi.list(id, params, { signal }))
+const browse = useAsync((id: ApiId, params: Query, signal: AbortSignal) => teamsApi.list(id, params, { signal }))
 const teamList = computed(() => (Array.isArray(browse.data.value?.items) ? browse.data.value.items : []))
 const total = computed(() => browse.data.value?.total ?? 0)
 const search = ref('')
@@ -67,12 +70,12 @@ const filteredTeams = computed(() => {
 
 function loadBrowse() {
   if (!t.value || !isPremade.value) return
-  const params = { page: page.value, size: PAGE_SIZE }
+  const params: Query = { page: page.value, size: PAGE_SIZE }
   if (recruitingView.value) params.recruiting = true
   browse.run(t.value.id, params)
 }
 
-function setBrowseView(view) {
+function setBrowseView(view: string) {
   if (browseView.value === view) return
   browseView.value = view
   search.value = ''
@@ -103,10 +106,10 @@ function onChanged() {
 
 /* ------------------------------------------------------------- drawer */
 const drawerOpen = ref(false)
-const drawerTeamId = ref(null)
-const lookupId = ref(null)
+const drawerTeamId = ref<number | null>(null)
+const lookupId = ref<number | null>(null)
 
-function openTeam(id) {
+function openTeam(id: number) {
   if (!id) return
   drawerTeamId.value = Number(id)
   drawerOpen.value = true
@@ -127,7 +130,7 @@ watch(
   () => [route.query.team, isPremade.value],
   ([team, premade]) => {
     if (premade && typeof team === 'string' && /^\d+$/.test(team) && !(drawerOpen.value && String(drawerTeamId.value) === team)) {
-      openTeam(team)
+      openTeam(Number(team))
     }
   },
   { immediate: true },
@@ -145,7 +148,7 @@ function lookup() {
 /* -------------------------------------------------------- invitations */
 const busy = ref('')
 
-async function acceptInvite(inv) {
+async function acceptInvite(inv: InvitationView) {
   const ok = await confirmAction(tr('team.hub.acceptConfirm', { name: inv.teamName }), tr('team.hub.acceptTitle'), {
     confirmText: tr('team.hub.acceptOk'),
     type: 'info',
@@ -163,7 +166,7 @@ async function acceptInvite(inv) {
   }
 }
 
-async function declineInvite(inv) {
+async function declineInvite(inv: InvitationView) {
   busy.value = `dec-${inv.memberId}`
   try {
     await teamsApi.declineInvitation(inv.teamId, inv.memberId)
@@ -180,7 +183,7 @@ function onCreated() {
   onChanged()
 }
 
-async function cancelRequest(r) {
+async function cancelRequest(r: MyJoinRequestView) {
   const ok = await confirmAction(tr('team.hub.withdrawReqConfirm', { name: r.teamName }), tr('team.hub.withdrawReqTitle'), {
     confirmText: tr('team.hub.withdrawReqOk'),
     type: 'warning',

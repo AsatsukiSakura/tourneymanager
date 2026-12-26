@@ -21,15 +21,15 @@ function systemPrefersDark() {
   }
 }
 
-function resolveInitial() {
+function resolveInitial(): 'light' | 'dark' {
   return readStored() || (systemPrefersDark() ? 'dark' : 'light')
 }
 
 export const useThemeStore = defineStore('theme', () => {
-  const theme = ref(resolveInitial())
+  const theme = ref<'light' | 'dark'>(resolveInitial())
   const isDark = computed(() => theme.value === 'dark')
-  let mediaQuery = null
-  let mediaHandler = null
+  let mediaQuery: MediaQueryList | null = null
+  let mediaHandler: ((event: MediaQueryListEvent) => void) | null = null
 
   function apply() {
     const root = document.documentElement
@@ -48,7 +48,7 @@ export const useThemeStore = defineStore('theme', () => {
     }
   }
 
-  function setTheme(next, { save = true } = {}) {
+  function setTheme(next: string, { save = true } = {}) {
     const value = next === 'dark' ? 'dark' : 'light'
     theme.value = value
     apply()
@@ -62,7 +62,7 @@ export const useThemeStore = defineStore('theme', () => {
     setTheme(theme.value === 'dark' ? 'light' : 'dark', { save: true })
   }
 
-  function onSystemChange(event) {
+  function onSystemChange(event: MediaQueryListEvent) {
     theme.value = event.matches ? 'dark' : 'light'
     apply()
   }
@@ -86,7 +86,7 @@ export const useThemeStore = defineStore('theme', () => {
     }
   }
 
-  function onStorage(event) {
+  function onStorage(event: StorageEvent) {
     if (event.key !== STORAGE_KEY) return
     if (event.newValue === 'light' || event.newValue === 'dark') {
       theme.value = event.newValue

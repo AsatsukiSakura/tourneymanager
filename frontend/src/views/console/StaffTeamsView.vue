@@ -1,4 +1,10 @@
-<script setup>
+<script setup lang="ts">
+import type { TeamView } from '@/api/types'
+import type { ApiError } from '@/api/client'
+import type { TeamSummary } from '@/api/types'
+import type { ReviewTarget, ReviewDecision } from '@/components/console/consoleContext'
+import type { ApiId } from '@/api'
+import type { Query } from '@/api/client'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -36,7 +42,7 @@ const tid = computed(() => c.id.value)
 
 const STATUSES = ['PENDING', 'WAITLISTED', 'APPROVED', 'DRAFT', 'REJECTED', 'WITHDRAWN']
 const PAGE_SIZE = 20
-const status = ref(route.query.status === 'all' ? '' : STATUSES.includes(route.query.status) ? route.query.status : 'PENDING')
+const status = ref(route.query.status === 'all' ? '' : (STATUSES.find((value) => value === route.query.status) ?? 'PENDING'))
 const page = ref(Math.max(1, Number(route.query.page) || 1))
 
 const filterOptions = computed(() => [
@@ -51,11 +57,11 @@ const windowOpen = computed(() => reviewWindowOpen(t.value))
 const minSize = computed(() => t.value?.teamMinSize ?? 2)
 const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
 
-const list = useAsync((id, params, signal) => teamsApi.list(id, params, { signal }))
+const list = useAsync((id: ApiId, params: Query, signal: AbortSignal) => teamsApi.list(id, params, { signal }))
 const rows = computed(() => (Array.isArray(list.data.value?.items) ? list.data.value.items : []))
 const total = computed(() => list.data.value?.total ?? 0)
-const expanded = ref([])
-const details = reactive({}) // teamId → { loading, error, data }
+const expanded = ref<number[]>([])
+const details = reactive<Record<string, { loading: boolean; error: ApiError | null; data?: TeamView | null }>>({}) // teamId → { loading, error, data }
 
 function load() {
   if (!allowed.value || !isPremade.value || !tid.value) return
@@ -77,7 +83,7 @@ function onFilter() {
   page.value = 1
 }
 
-function sizeState(count) {
+function sizeState(count: number) {
   if (count < minSize.value) return 'under'
   if (count > maxSize.value) return 'over'
   return 'ok'
@@ -85,7 +91,7 @@ function sizeState(count) {
 
 /* --------------------------------------------------------------- details */
 
-async function loadDetail(teamId) {
+async function loadDetail(teamId: number) {
   details[teamId] = { ...(details[teamId] || {}), loading: true, error: null }
   try {
     const data = await teamsApi.get(teamId)
@@ -95,7 +101,7 @@ async function loadDetail(teamId) {
   }
 }
 
-function toggle(team) {
+function toggle(team: TeamSummary) {
   const i = expanded.value.indexOf(team.id)
   if (i >= 0) expanded.value.splice(i, 1)
   else {
@@ -104,22 +110,22 @@ function toggle(team) {
   }
 }
 
-const activeMembers = (teamId) => {
+const activeMembers = (teamId: number) => {
   const d = details[teamId]?.data
   return d && Array.isArray(d.members) ? d.members.filter((m) => m.status !== 'REMOVED') : []
 }
 
 /* ---------------------------------------------------------------- review */
-const dialog = ref({ open: false, row: null, target: '' })
+const dialog = ref<{ open: boolean; row: TeamSummary | null; target: ReviewTarget | '' }>({ open: false, row: null, target: '' })
 const reviewing = ref(false)
 const reviewError = ref('')
 
-function actionsFor(row) {
+function actionsFor(row: TeamSummary) {
   const edges = REVIEW_EDGES[row.status] || []
   return REVIEW_ACTIONS.filter((a) => edges.includes(a.status))
 }
 
-function openReview(row, target) {
+function openReview(row: TeamSummary, target: ReviewTarget) {
   reviewError.value = ''
   dialog.value = { open: true, row, target }
 }
@@ -133,7 +139,7 @@ const dialogWarning = computed(() => {
   return ''
 })
 
-async function confirmReview({ status: target, note }) {
+async function confirmReview({ status: target, note }: ReviewDecision) {
   const row = dialog.value.row
   if (!row) return
   reviewing.value = true
@@ -273,8 +279,8 @@ async function confirmReview({ status: target, note }) {
                 </li>
               </ul>
               <p v-if="!activeMembers(row.id).length" class="tm-sm tm-muted">{{ tr('console.teams.noMembers') }}</p>
-              <p v-if="details[row.id].data.reviewNote" class="tv__review-note">
-                <span class="tm-eyebrow">{{ tr('common.reviewNote') }}</span>{{ details[row.id].data.reviewNote }}
+              <p v-if="details[row.id].data?.reviewNote" class="tv__review-note">
+                <span class="tm-eyebrow">{{ tr('common.reviewNote') }}</span>{{ details[row.id].data?.reviewNote }}
               </p>
             </template>
           </div>

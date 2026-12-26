@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { TournamentDetail } from '@/api/types'
+import type { TeamView } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -10,14 +13,14 @@ import TmButton from '@/components/TmButton.vue'
 
 /** Create-team form (captain). Emits `created` with the new TeamView. */
 const props = defineProps({
-  tournament: { type: Object, required: true },
+  tournament: { type: Object as PropType<TournamentDetail>, required: true },
 })
-const emit = defineEmits(['created'])
+const emit = defineEmits<{ created: [team: TeamView | null] }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const form = reactive({ name: '', tag: '', description: '', rank: null, badgeCount: 0 })
-const fieldErrors = ref({})
+const form = reactive({ name: '', tag: '', description: '', rank: null as number | null, badgeCount: 0 })
+const fieldErrors = ref<Record<string, string>>({})
 const error = ref('')
 const saving = ref(false)
 
@@ -56,7 +59,7 @@ async function submit() {
     name,
     tag: form.tag.trim() || null,
     description: form.description.trim() || null,
-    rank: Number.isInteger(form.rank) && form.rank > 0 ? form.rank : null,
+    rank: form.rank !== null && Number.isInteger(form.rank) && form.rank > 0 ? form.rank : null,
     badgeCount: Number.isInteger(form.badgeCount) ? form.badgeCount : 0,
   }
   saving.value = true

@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { StageView, StageType } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -37,7 +39,7 @@ const STAGE_EN = {
   GF: 'Grand Finals',
 }
 
-const req = useAsync((id, signal) => stagesApi.list(id, { signal }))
+const req = useAsync((id: ApiId, signal: AbortSignal) => stagesApi.list(id, { signal }))
 const stageList = computed(() => {
   const list = Array.isArray(req.data.value) ? [...req.data.value] : []
   return list.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id)
@@ -50,8 +52,8 @@ function load() {
 watch(tid, load, { immediate: true })
 
 /* ---------------------------------------------------------- stage dialog */
-const dialog = reactive({ open: false, mode: 'create', stage: null, saving: false, error: '', fieldErrors: {} })
-const form = reactive({ type: 'QUALIFIERS', name: '', sortOrder: 0 })
+const dialog = reactive({ open: false, mode: 'create', stage: null as StageView | null, saving: false, error: '', fieldErrors: {} as Record<string, string> })
+const form = reactive({ type: 'QUALIFIERS' as StageType, name: '', sortOrder: 0 })
 let nameTouched = false
 function markNameTouched() {
   nameTouched = true
@@ -65,13 +67,13 @@ function openCreate() {
   const firstFree = STAGE_TYPES.find((tp) => !usedTypes.value.has(tp)) || 'QUALIFIERS'
   Object.assign(form, { type: firstFree, name: STAGE_EN[firstFree] || firstFree, sortOrder: Math.max(0, nextSortOrder()) })
   nameTouched = false
-  Object.assign(dialog, { open: true, mode: 'create', stage: null, error: '', fieldErrors: {} })
+  Object.assign(dialog, { open: true, mode: 'create', stage: null, error: '', fieldErrors: {} as Record<string, string> })
 }
 
-function openEdit(stage) {
+function openEdit(stage: StageView) {
   Object.assign(form, { type: stage.type, name: stage.name, sortOrder: stage.sortOrder ?? 0 })
   nameTouched = true
-  Object.assign(dialog, { open: true, mode: 'edit', stage, error: '', fieldErrors: {} })
+  Object.assign(dialog, { open: true, mode: 'edit', stage, error: '', fieldErrors: {} as Record<string, string> })
 }
 
 watch(
@@ -99,7 +101,7 @@ async function saveStage() {
     if (dialog.mode === 'create') {
       await stagesApi.create(tid.value, { name, type: form.type, sortOrder })
       ElMessage.success(t('console.stages.createdToast'))
-    } else {
+    } else if (dialog.stage) {
       await stagesApi.update(dialog.stage.id, { name, sortOrder })
       ElMessage.success(t('console.stages.updatedToast'))
     }
@@ -117,7 +119,7 @@ async function saveStage() {
 /* -------------------------------------------------------- stage actions */
 const busy = ref('')
 
-async function removeStage(stage) {
+async function removeStage(stage: StageView) {
   const ok = await confirmAction(
     t('console.stages.deleteConfirm', { name: stage.name }),
     t('console.stages.deleteStage'),
@@ -136,7 +138,7 @@ async function removeStage(stage) {
   }
 }
 
-async function move(stage, dir) {
+async function move(stage: StageView, dir: number) {
   const list = stageList.value
   const i = list.findIndex((s) => s.id === stage.id)
   const j = i + dir
@@ -157,7 +159,7 @@ async function move(stage, dir) {
   }
 }
 
-async function togglePublish(stage) {
+async function togglePublish(stage: StageView) {
   const pool = stage.mappool
   if (!pool) return
   const publishing = !pool.published
@@ -182,7 +184,7 @@ async function togglePublish(stage) {
   }
 }
 
-function editorTo(stage) {
+function editorTo(stage: StageView) {
   return stage.mappool ? { name: 'console-mappool-editor', params: { id: tid.value, mappoolId: String(stage.mappool.id) } } : null
 }
 </script>

@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -6,6 +6,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import zhTw from 'element-plus/es/locale/lang/zh-tw'
 import en from 'element-plus/es/locale/lang/en'
 import ja from 'element-plus/es/locale/lang/ja'
+import { isLocale } from '@/i18n'
 import AppHeader from '@/layouts/AppHeader.vue'
 import AppFooter from '@/layouts/AppFooter.vue'
 
@@ -19,7 +20,7 @@ const EP_LOCALES = {
 const route = useRoute()
 const { t, locale } = useI18n()
 const bare = computed(() => route.meta.layout === 'bare')
-const epLocale = computed(() => EP_LOCALES[locale.value] || zhCn)
+const epLocale = computed(() => isLocale(locale.value) ? EP_LOCALES[locale.value] : zhCn)
 const announcement = ref('')
 
 watch(

@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import TmIcon from './TmIcon.vue'
@@ -11,8 +13,8 @@ import TmIcon from './TmIcon.vue'
 const props = defineProps({
   variant: { type: String, default: 'secondary' },
   size: { type: String, default: 'md' },
-  to: { type: [String, Object], default: null },
-  href: { type: String, default: '' },
+  to: { type: [String, Object] as PropType<RouteLocationRaw | null>, default: null },
+  href: { type: String as PropType<string | null>, default: '' },
   target: { type: String, default: '' },
   type: { type: String, default: 'button' },
   loading: { type: Boolean, default: false },
@@ -23,7 +25,7 @@ const props = defineProps({
   ariaLabel: { type: String, default: undefined },
 })
 
-const emit = defineEmits(['click'])
+const emit = defineEmits<{ click: [event: MouseEvent] }>()
 
 const tag = computed(() => (props.to ? RouterLink : props.href ? 'a' : 'button'))
 const isDisabled = computed(() => props.disabled || props.loading)
@@ -44,7 +46,7 @@ const attrs = computed(() => {
   return { type: props.type, disabled: isDisabled.value }
 })
 
-function onClick(event) {
+function onClick(event: MouseEvent) {
   if (isDisabled.value) {
     event.preventDefault()
     event.stopPropagation()

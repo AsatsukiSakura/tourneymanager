@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { LocationQueryRaw } from 'vue-router'
+import type { SeedingRow } from '@/api/types'
+import type { ApiId } from '@/api'
+import type { Query } from '@/api/client'
 import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -24,8 +28,8 @@ const route = useRoute()
 const router = useRouter()
 const t = computed(() => ctx?.detail.value || null)
 
-const stageList = useAsync((id, signal) => stagesApi.list(id, { signal }))
-const standings = useAsync((id, params, signal) => seedingApi.standings(id, params, { signal }))
+const stageList = useAsync((id: ApiId, signal: AbortSignal) => stagesApi.list(id, { signal }))
+const standings = useAsync((id: ApiId, params: Query, signal: AbortSignal) => seedingApi.standings(id, params, { signal }))
 
 function loadStages() {
   if (t.value) stageList.run(t.value.id)
@@ -41,7 +45,7 @@ const stageId = computed(() => {
   return qualifierStages.value[0]?.id ?? null
 })
 const configured = computed(() => t.value?.seedingMethod || 'Z_SCORE')
-const method = computed(() => (SEEDING_METHODS.includes(route.query.method) ? route.query.method : configured.value))
+const method = computed(() => SEEDING_METHODS.find((value) => value === route.query.method) ?? configured.value)
 
 function loadStandings() {
   if (!t.value || !stageId.value) return
@@ -50,7 +54,7 @@ function loadStandings() {
 
 watch(() => `${stageId.value}|${method.value}`, loadStandings)
 
-function setQuery(patch) {
+function setQuery(patch: LocationQueryRaw) {
   const next = { ...route.query, ...patch }
   if (next.method === configured.value) delete next.method
   router.replace({ query: next }).catch(() => {})
@@ -62,7 +66,7 @@ const rows = computed(() => (Array.isArray(data.value?.standings) ? data.value.s
 const myId = computed(() => auth.user?.osuUserId ?? null)
 const highlight = computed(() => (route.query.entrant ? String(route.query.entrant) : null))
 
-function metric(r) {
+function metric(r: SeedingRow) {
   if (method.value === 'Z_SCORE') return formatSigned(r.averageZ, 3)
   if (method.value === 'AVG_RANK') return formatDecimal(r.averageRank, 2)
   return formatScore(r.totalScore)
@@ -73,13 +77,13 @@ const metricLabel = computed(() => ({
   TOTAL_SCORE: tr('tournament.standings.metricTotal'),
 })[method.value])
 
-function scoreFor(r, slotId) {
-  const s = r.scores ? r.scores[String(slotId)] ?? r.scores[slotId] : null
+function scoreFor(r: SeedingRow, slotId: number) {
+  const s = r.scores ? r.scores[slotId] : null
   return s == null ? null : s
 }
 
 const best = computed(() => {
-  const out = {}
+  const out: Record<number, number> = {}
   for (const s of slots.value) {
     let max = 0
     for (const r of rows.value) max = Math.max(max, Number(scoreFor(r, s.id) || 0))
@@ -140,7 +144,7 @@ const best = computed(() => {
 
         <template v-else>
           <div class="st__bar">
-            <StatusStamp v-if="data.generated" kind="success" :label="tr('tournament.standings.generated')" />
+            <StatusStamp v-if="data?.generated" kind="success" :label="tr('tournament.standings.generated')" />
             <StatusStamp v-else kind="warning" :label="tr('tournament.standings.provisional')" />
             <span class="tm-sm tm-muted">{{ tr('tournament.standings.summary', { entrants: rows.length, slots: slots.length }) }}</span>
           </div>

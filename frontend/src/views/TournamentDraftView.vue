@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { DraftPlayer, DraftCaptain } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -32,7 +34,7 @@ const t = computed(() => ctx?.detail.value || null)
 const tid = computed(() => (t.value ? String(t.value.id) : String(route.params.id || '')))
 const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
 
-const req = useAsync((id, signal) => draftApi.board(id, { signal }))
+const req = useAsync((id: ApiId, signal: AbortSignal) => draftApi.board(id, { signal }))
 const board = computed(() => req.data.value)
 
 function load(silent = false) {
@@ -113,9 +115,11 @@ const isOverridePick = computed(() => {
 })
 
 /* ----------------------------------------------------------------- pick */
-const pickingId = ref(null)
+const pickingId = ref<number | null>(null)
 
-async function pickPlayer(player) {
+async function pickPlayer(player: DraftPlayer) {
+  const tournament = t.value
+  if (!tournament) return
   if (!canPickNow.value || !currentTurn.value || pickingId.value != null) return
   const msg = isOverridePick.value
     ? tr('draft.pickConfirmOverride', {
@@ -131,7 +135,7 @@ async function pickPlayer(player) {
   if (!ok) return
   pickingId.value = player.registrationId
   try {
-    const res = await draftApi.pick(t.value.id, player.registrationId)
+    const res = await draftApi.pick(tournament.id, player.registrationId)
     req.data.value = res
     ElMessage.success(tr('draft.pickedToast', { name: player.username }))
     if (res?.status === 'COMPLETED' || res?.status === 'FINALIZED') ctx?.reload()
@@ -144,16 +148,16 @@ async function pickPlayer(player) {
 }
 
 /* -------------------------------------------------------- edit own team */
-const editDlg = reactive({ open: false, captain: null, saving: false, error: '', fieldErrors: {} })
+const editDlg = reactive({ open: false, captain: null as DraftCaptain | null, saving: false, error: '', fieldErrors: {} as Record<string, string> })
 const editForm = reactive({ teamName: '', teamTag: '', teamDescription: '' })
 
-function canEditCaptain(cap) {
+function canEditCaptain(cap: DraftCaptain) {
   if (!board.value || board.value.status === 'FINALIZED') return false
   if (board.value.canManage) return true
   return board.value.myCaptainId === cap.id
 }
 
-function openEditTeam(cap) {
+function openEditTeam(cap: DraftCaptain) {
   editDlg.captain = cap
   editDlg.error = ''
   editDlg.fieldErrors = {}
@@ -164,6 +168,7 @@ function openEditTeam(cap) {
 }
 
 async function saveTeam() {
+  if (!t.value) return
   if (!editDlg.captain) return
   editDlg.error = ''
   editDlg.fieldErrors = {}
@@ -190,7 +195,7 @@ async function saveTeam() {
   }
 }
 
-function openSlotsCount(cap) {
+function openSlotsCount(cap: DraftCaptain) {
   const target = board.value?.rosterSize ?? 2
   const current = Array.isArray(cap.members) ? cap.members.length : 1
   return Math.max(0, target - current)
@@ -361,7 +366,7 @@ function openSlotsCount(cap) {
                   <h3 class="dr__team-name break-anywhere">{{ cap.teamName }}</h3>
                 </div>
                 <div class="cluster">
-                  <StatusStamp v-if="cap.teamSeed != null" kind="signal" :label="tr('draft.seedPrefix', { seed: formatSeed(cap.teamSeed).replace(/^S/, '') })" size="sm" />
+                  <StatusStamp v-if="cap.teamSeed != null" kind="signal" :label="tr('draft.seedPrefix', { seed: formatSeed(cap.teamSeed)?.replace(/^S/, '') ?? '' })" size="sm" />
                   <StatusStamp v-if="isLive && currentTurn?.captainId === cap.id" kind="live" :label="tr('draft.slotCurrent')" size="sm" />
                   <TmButton v-if="canEditCaptain(cap)" variant="ghost" size="sm" icon-left="pencil" @click="openEditTeam(cap)">
                     {{ tr('draft.editTeam') }}
@@ -434,7 +439,7 @@ function openSlotsCount(cap) {
                   </td>
                   <td>
                     <div class="dr__player-cell">
-                      <a v-if="OSU_USER_URL(p.osuUserId)" :href="OSU_USER_URL(p.osuUserId)" target="_blank" rel="noopener noreferrer" class="dr__pname">{{ p.username }}</a>
+                      <a v-if="OSU_USER_URL(p.osuUserId)" :href="OSU_USER_URL(p.osuUserId) ?? undefined" target="_blank" rel="noopener noreferrer" class="dr__pname">{{ p.username }}</a>
                       <span v-else class="dr__pname">{{ p.username }}</span>
                       <StatusStamp v-if="p.captainVolunteer" kind="signal" :label="tr('tournament.registration.captainVolunteerBadge')" size="sm" />
                       <span class="tm-xs tm-muted tm-num">#{{ p.osuUserId }}</span>

@@ -6,13 +6,15 @@ import {
   LOCALE_STORAGE_KEY,
   SUPPORTED_LOCALES,
   getI18nLocale,
+  isLocale,
   normalizeLocale,
   setI18nLocale,
 } from '@/i18n'
+import type { Locale } from '@/i18n'
 
 export const useLocaleStore = defineStore('locale', () => {
   const locale = ref(getI18nLocale())
-  const override = ref(null)
+  const override = ref<Locale | null>(null)
 
   const effectiveLocale = computed(() => override.value || locale.value)
   const currentOption = computed(
@@ -23,7 +25,7 @@ export const useLocaleStore = defineStore('locale', () => {
     setI18nLocale(effectiveLocale.value)
   }
 
-  function persist(value) {
+  function persist(value: Locale) {
     try {
       localStorage.setItem(LOCALE_STORAGE_KEY, value)
     } catch {
@@ -31,7 +33,7 @@ export const useLocaleStore = defineStore('locale', () => {
     }
   }
 
-  function setLocale(next, { save = true } = {}) {
+  function setLocale(next: unknown, { save = true } = {}) {
     const value = normalizeLocale(next) || DEFAULT_LOCALE
     locale.value = value
     if (save) persist(value)
@@ -39,7 +41,7 @@ export const useLocaleStore = defineStore('locale', () => {
   }
 
   /** Temporary page-scoped override (e.g. OBS ?lang=ja) without touching localStorage. */
-  function setOverride(raw) {
+  function setOverride(raw: unknown) {
     const value = normalizeLocale(raw)
     if (!value) {
       clearOverride()
@@ -55,9 +57,9 @@ export const useLocaleStore = defineStore('locale', () => {
     apply()
   }
 
-  function onStorage(event) {
+  function onStorage(event: StorageEvent) {
     if (event.key !== LOCALE_STORAGE_KEY) return
-    if (event.newValue && SUPPORTED_LOCALES.includes(event.newValue)) {
+    if (isLocale(event.newValue)) {
       locale.value = event.newValue
       apply()
     }

@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { MatchDetail } from '@/api/types'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StatusStamp from './StatusStamp.vue'
@@ -8,14 +10,14 @@ import { OSU_MATCH_URL, bracketSectionLabel } from '@/utils/labels'
 
 /** Side A (Volt) vs Side B (Cobalt) plates + centre series score. Reusable by public & referee pages. */
 const props = defineProps({
-  match: { type: Object, required: true },
+  match: { type: Object as PropType<MatchDetail>, required: true },
 })
 
 const { t } = useI18n()
 const m = computed(() => props.match)
 const decided = computed(() => m.value.status === 'COMPLETED' || m.value.status === 'FORFEIT')
 
-function side(n) {
+function side(n: 1 | 2) {
   const e = n === 1 ? m.value.entrant1 : m.value.entrant2
   const bye = n === 1 ? m.value.slot1Bye : m.value.slot2Bye
   const id = e ? e.entrantId : null

@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -15,10 +15,10 @@ const route = useRoute()
 const router = useRouter()
 
 const state = ref('working') // working | error
-const error = ref(null)
-let stashed = null
+const error = ref<{ code: string; message: string } | null>(null)
+let stashed: string | null = null
 
-const ERROR_TEXT = computed(() => ({
+const ERROR_TEXT = computed<Record<string, string>>(() => ({
   OAUTH_DENIED: t('auth.oauthDenied'),
   INVALID_OAUTH_STATE: t('auth.invalidOauthState'),
   OSU_API_NOT_CONFIGURED: t('auth.osuNotConfigured'),

@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { LocationQueryRaw } from 'vue-router'
+import type { TournamentDetail } from '@/api/types'
+import type { Query } from '@/api/client'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -37,7 +40,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const isMobile = useIsMobile()
 
-const str = (v) => (typeof v === 'string' ? v : '')
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const filters = computed(() => ({
   q: str(route.query.q),
   status: str(route.query.status),
@@ -49,9 +52,9 @@ const filters = computed(() => ({
 }))
 
 const search = ref(filters.value.q)
-let debounce = null
+let debounce: ReturnType<typeof setTimeout> | undefined
 
-const list = useAsync((params, signal) => tournamentsApi.list(params, { signal }))
+const list = useAsync((params: Query, signal: AbortSignal) => tournamentsApi.list(params, { signal }))
 
 function load() {
   const f = filters.value
@@ -67,11 +70,11 @@ function load() {
   })
 }
 
-function update(patch) {
-  const next = { ...route.query, ...patch }
+function update(patch: LocationQueryRaw) {
+  const next: LocationQueryRaw = { ...route.query, ...patch }
   if (!('page' in patch)) delete next.page
   for (const k of Object.keys(next)) {
-    if (next[k] === '' || next[k] === undefined || next[k] === null || next[k] === false) delete next[k]
+    if (next[k] === '' || next[k] === undefined || next[k] === null) delete next[k]
   }
   if (next.sort === 'createdAt,desc') delete next.sort
   if (next.page === '1' || next.page === 1) delete next.page
@@ -109,7 +112,7 @@ function clearFilters() {
   router.replace({ query: {} }).catch(() => {})
 }
 
-function changePage(p) {
+function changePage(p: number) {
   update({ page: String(p) })
   scrollToLobby()
 }
@@ -123,7 +126,7 @@ function openCreate() {
   showCreate.value = true
 }
 
-function onCreated(t) {
+function onCreated(t: TournamentDetail) {
   if (t && t.id) router.push({ name: 'tournament-overview', params: { id: String(t.id) } })
   else load()
 }

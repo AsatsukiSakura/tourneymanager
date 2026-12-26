@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 /**
  * Editorial numbered section heading: mono eyebrow '01 / 总览 OVERVIEW' + hairline + tick ruler.
  */

@@ -4,11 +4,16 @@ import zhTW from './locales/zh-TW.json'
 import en from './locales/en.json'
 import ja from './locales/ja.json'
 
-export const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja']
+export const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'] as const
+export type Locale = typeof SUPPORTED_LOCALES[number]
+
+export function isLocale(value: unknown): value is Locale {
+  return SUPPORTED_LOCALES.some((locale) => locale === value)
+}
 export const DEFAULT_LOCALE = 'zh-CN'
 export const LOCALE_STORAGE_KEY = 'tm-locale'
 
-export const LOCALE_OPTIONS = [
+export const LOCALE_OPTIONS: { code: Locale; label: string; short: string }[] = [
   { code: 'zh-CN', label: '简体中文', short: '简' },
   { code: 'zh-TW', label: '繁體中文', short: '繁' },
   { code: 'en', label: 'English', short: 'EN' },
@@ -19,7 +24,7 @@ export const LOCALE_OPTIONS = [
  * Normalize a BCP 47 tag or colloquial code (e.g. 'jp', 'zh_HK', 'zh-Hant-TW')
  * into one of SUPPORTED_LOCALES, or null if unrecognized.
  */
-export function normalizeLocale(raw) {
+export function normalizeLocale(raw: unknown): Locale | null {
   if (!raw || typeof raw !== 'string') return null
   const tag = raw.trim().toLowerCase().replace(/_/g, '-')
   if (!tag) return null
@@ -41,7 +46,7 @@ export function normalizeLocale(raw) {
 function readStoredLocale() {
   try {
     const value = localStorage.getItem(LOCALE_STORAGE_KEY)
-    return value && SUPPORTED_LOCALES.includes(value) ? value : null
+    return isLocale(value) ? value : null
   } catch {
     return null
   }
@@ -82,16 +87,16 @@ export const i18n = createI18n({
 })
 
 /** Non-component translation helper. */
-export function t(key, ...args) {
-  return i18n.global.t(key, ...args)
+export function t(key: string, values?: Record<string, string | number>) {
+  return values ? i18n.global.t(key, values) : i18n.global.t(key)
 }
 
 /** Non-component translation existence helper. */
-export function te(key, locale) {
+export function te(key: string, locale?: Locale) {
   return i18n.global.te(key, locale)
 }
 
-export function getI18nLocale() {
+export function getI18nLocale(): Locale {
   return i18n.global.locale.value
 }
 
@@ -102,7 +107,7 @@ let displayCjkRequested = false
  * unicode-range lists, so it is split into its own CSS chunk and fetched only once a page is zh-CN.
  * The woff2 chunks themselves load on demand per glyph range.
  */
-function ensureDisplayFont(locale) {
+function ensureDisplayFont(locale: Locale) {
   if (locale !== 'zh-CN' || displayCjkRequested) return
   displayCjkRequested = true
   import('@/styles/fonts-display-cjk.css').catch(() => {
@@ -110,7 +115,7 @@ function ensureDisplayFont(locale) {
   })
 }
 
-export function setI18nLocale(next) {
+export function setI18nLocale(next: unknown) {
   const resolved = normalizeLocale(next) || DEFAULT_LOCALE
   i18n.global.locale.value = resolved
   if (typeof document !== 'undefined') {

@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+import type { ApiId } from '@/api'
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { tournaments as tournamentsApi } from '@/api'
@@ -31,7 +32,7 @@ const isTeam = computed(() => !!ctx?.isTeam.value)
 const isPremade = computed(() => !!ctx?.isPremade.value)
 const isDraftFormat = computed(() => !!ctx?.isDraftFormat.value)
 
-const staff = useAsync((id, signal) => tournamentsApi.staff(id, { signal }))
+const staff = useAsync((id: ApiId, signal: AbortSignal) => tournamentsApi.staff(id, { signal }))
 function loadStaff() {
   if (t.value) staff.run(t.value.id)
 }
@@ -46,18 +47,17 @@ const staffGroups = computed(() => {
   })).filter((g) => g.people.length)
 })
 
-function range(min, max, fmt = (v) => formatNumber(v)) {
-  const hasMin = min !== null && min !== undefined
-  const hasMax = max !== null && max !== undefined
-  if (!hasMin && !hasMax) return tr('common.unlimited')
-  if (hasMin && hasMax) return `${fmt(min)} – ${fmt(max)}`
-  return hasMin ? `≥ ${fmt(min)}` : `≤ ${fmt(max)}`
+function range(min: number | null, max: number | null, fmt: (value: number) => string = formatNumber) {
+  if (min != null && max != null) return `${fmt(min)} – ${fmt(max)}`
+  if (min != null) return `≥ ${fmt(min)}`
+  if (max != null) return `≤ ${fmt(max)}`
+  return tr('common.unlimited')
 }
 
 const facts = computed(() => {
   const d = t.value
   if (!d) return []
-  const list = [
+  const list: { k: string; v: string; mono?: boolean }[] = [
     { k: tr('tournament.overview.factRuleset'), v: RULESET_LABELS[d.ruleset] || d.ruleset || '—' },
     { k: tr('tournament.overview.factFormat'), v: formatLabel(d.format, tr) },
   ]

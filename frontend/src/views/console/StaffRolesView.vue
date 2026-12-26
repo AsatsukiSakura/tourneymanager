@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { StaffRole, StaffView } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -33,20 +35,29 @@ const ROLE_HINTS = computed(() => ({
   COMMENTATOR: t('console.roles.hintCOMMENTATOR'),
 }))
 
-const req = useAsync((id, signal) => tournamentsApi.staff(id, { signal }))
+const req = useAsync((id: ApiId, signal: AbortSignal) => tournamentsApi.staff(id, { signal }))
 const records = computed(() => (Array.isArray(req.data.value) ? req.data.value : []))
 const hostCount = computed(() => records.value.filter((r) => r.role === 'HOST').length)
 
+interface StaffPerson {
+  osuUserId: number | null
+  username: string
+  roles: StaffView[]
+  since: string
+}
+
 const people = computed(() => {
-  const map = new Map()
+  const map = new Map<number | string, StaffPerson>()
   for (const r of records.value) {
     const key = r.osuUserId ?? `u-${r.username}`
     if (!map.has(key)) map.set(key, { osuUserId: r.osuUserId, username: r.username, roles: [], since: r.createdAt })
-    const p = map.get(key)
-    p.roles.push(r)
-    if (r.createdAt && (!p.since || r.createdAt < p.since)) p.since = r.createdAt
+    const person = map.get(key)
+    if (person) {
+      person.roles.push(r)
+      if (r.createdAt && (!person.since || r.createdAt < person.since)) person.since = r.createdAt
+    }
   }
-  const order = (role) => STAFF_ROLES.indexOf(role)
+  const order = (role?: StaffRole) => role ? STAFF_ROLES.indexOf(role) : -1
   return [...map.values()]
     .map((p) => ({ ...p, roles: p.roles.sort((a, b) => order(a.role) - order(b.role)) }))
     .sort((a, b) => order(a.roles[0]?.role) - order(b.roles[0]?.role) || String(a.username).localeCompare(String(b.username)))
@@ -58,10 +69,10 @@ function load() {
 watch(tid, load, { immediate: true })
 
 /* ---------------------------------------------------------------- add */
-const form = reactive({ osuUserId: null, username: '', role: 'REFEREE' })
+const form = reactive({ osuUserId: null as number | null, username: '', role: 'REFEREE' as StaffRole })
 const adding = ref(false)
 const addError = ref('')
-const fieldErrors = ref({})
+const fieldErrors = ref<Record<string, string>>({})
 
 async function add() {
   addError.value = ''
@@ -101,16 +112,16 @@ async function add() {
 }
 
 /* -------------------------------------------------------------- remove */
-const removing = ref(null)
+const removing = ref<number | null>(null)
 
-function removeBlock(r) {
+function removeBlock(r: StaffView) {
   if (!canManage.value) return t('console.roles.noManagePerm')
   if (r.role === 'HOST' && !canHost.value) return t('console.roles.hostOnlyRemove')
   if (r.role === 'HOST' && hostCount.value <= 1) return t('console.roles.lastHostBlock')
   return ''
 }
 
-async function remove(person, r) {
+async function remove(person: StaffPerson, r: StaffView) {
   if (removeBlock(r)) return
   const self = auth.user && Number(auth.user.osuUserId) === Number(person.osuUserId)
   const roleName = staffRoleLabel(r.role, t)
@@ -154,7 +165,7 @@ async function remove(person, r) {
             <div class="sr__who">
               <span class="sr__mono tm-num" aria-hidden="true">{{ String(p.username || '?').slice(0, 2).toUpperCase() }}</span>
               <div class="sr__id">
-                <a v-if="OSU_USER_URL(p.osuUserId)" :href="OSU_USER_URL(p.osuUserId)" target="_blank" rel="noopener noreferrer" class="sr__name break-anywhere">
+                <a v-if="OSU_USER_URL(p.osuUserId)" :href="OSU_USER_URL(p.osuUserId) ?? undefined" target="_blank" rel="noopener noreferrer" class="sr__name break-anywhere">
                   {{ p.username || '—' }}
                 </a>
                 <span v-else class="sr__name">{{ p.username || '—' }}</span>

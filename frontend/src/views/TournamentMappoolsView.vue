@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { StageView } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,8 +25,8 @@ const router = useRouter()
 const t = computed(() => ctx?.detail.value || null)
 const canSeeDrafts = computed(() => (ctx?.myPermissions.value || []).includes('mappool'))
 
-const stageList = useAsync((id, signal) => stagesApi.list(id, { signal }))
-const pool = useAsync((stageId, signal) => stagesApi.mappool(stageId, { signal }))
+const stageList = useAsync((id: ApiId, signal: AbortSignal) => stagesApi.list(id, { signal }))
+const pool = useAsync((stageId: ApiId, signal: AbortSignal) => stagesApi.mappool(stageId, { signal }))
 
 function loadStages() {
   if (t.value) stageList.run(t.value.id)
@@ -33,7 +35,7 @@ onMounted(loadStages)
 
 const stages = computed(() => {
   const list = Array.isArray(stageList.data.value) ? stageList.data.value : []
-  const order = (s) => STAGE_TYPES.indexOf(s.type)
+  const order = (s: StageView) => STAGE_TYPES.indexOf(s.type)
   return [...list].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || order(a) - order(b) || a.id - b.id)
 })
 
@@ -63,7 +65,7 @@ watch(
   { immediate: true },
 )
 
-function selectStage(id) {
+function selectStage(id: ApiId) {
   router.replace({ query: { ...route.query, stage: String(id) } }).catch(() => {})
 }
 

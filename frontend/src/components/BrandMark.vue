@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 defineProps({
   size: { type: Number, default: 32 },
   wordmark: { type: Boolean, default: true },

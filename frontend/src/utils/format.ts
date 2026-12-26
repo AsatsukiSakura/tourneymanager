@@ -3,11 +3,15 @@
  * without a timezone suffix: 'YYYY-MM-DDTHH:mm:ss'.
  */
 
+import type { TournamentDetail } from '@/api/types'
+
+type DisplayValue = string | number | null | undefined
+
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
-const pad = (n) => String(n).padStart(2, '0')
+const pad = (n: number) => String(n).padStart(2, '0')
 
 /** Parse 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:mm[:ss]' as Asia/Shanghai wall time → Date (absolute instant). */
-export function parseShanghai(value) {
+export function parseShanghai(value: DisplayValue | Date) {
   if (!value) return null
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(value).trim())
@@ -21,7 +25,7 @@ export function parseShanghai(value) {
 }
 
 /** 'YYYY-MM-DD' → 'YYYY-MM-DD' (date-only, no timezone conversion). */
-export function formatDate(value) {
+export function formatDate(value: string | null | undefined) {
   if (!value) return '—'
   const s = String(value)
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(s)
@@ -29,39 +33,39 @@ export function formatDate(value) {
 }
 
 /** 'YYYY-MM-DDTHH:mm:ss' → 'YYYY-MM-DD HH:mm' (as stored, UTC+8 wall time). */
-export function formatDateTime(value, fallback = '—') {
+export function formatDateTime(value: string | Date | null | undefined, fallback = '—') {
   if (!value) return fallback
   const s = String(value).replace('T', ' ')
   return s.length >= 16 ? s.slice(0, 16) : s
 }
 
 /** 'YYYY-MM-DDTHH:mm:ss' → 'HH:mm' */
-export function formatClock(value, fallback = '—') {
+export function formatClock(value: string | null | undefined, fallback = '—') {
   if (!value) return fallback
   const m = /[T ](\d{2}:\d{2})/.exec(String(value))
   return m ? m[1] : fallback
 }
 
-export function formatNumber(value, fallback = '—') {
+export function formatNumber(value: DisplayValue, fallback = '—') {
   if (value === null || value === undefined || value === '' || Number.isNaN(Number(value))) return fallback
   return Number(value).toLocaleString('en-US')
 }
 
-export function formatScore(value) {
+export function formatScore(value: DisplayValue) {
   if (value === null || value === undefined || value === '') return '—'
   const n = Number(value)
   if (Number.isNaN(n)) return '—'
   return n.toLocaleString('en-US')
 }
 
-export function formatDecimal(value, digits = 2, fallback = '—') {
+export function formatDecimal(value: DisplayValue, digits = 2, fallback = '—') {
   if (value === null || value === undefined || value === '') return fallback
   const n = Number(value)
   if (Number.isNaN(n)) return fallback
   return n.toFixed(digits)
 }
 
-export function formatSigned(value, digits = 3, fallback = '—') {
+export function formatSigned(value: DisplayValue, digits = 3, fallback = '—') {
   if (value === null || value === undefined || value === '') return fallback
   const n = Number(value)
   if (Number.isNaN(n)) return fallback
@@ -69,7 +73,7 @@ export function formatSigned(value, digits = 3, fallback = '—') {
 }
 
 /** Seconds → 'mm:ss' (or 'h:mm:ss' when long). */
-export function formatDuration(seconds) {
+export function formatDuration(seconds: DisplayValue) {
   if (seconds === null || seconds === undefined || seconds === '') return '—'
   const total = Math.max(0, Math.floor(Number(seconds)))
   if (Number.isNaN(total)) return '—'
@@ -81,7 +85,7 @@ export function formatDuration(seconds) {
 }
 
 /** Seed displayed as 'S03'. */
-export function formatSeed(seed) {
+export function formatSeed(seed: DisplayValue) {
   if (seed === null || seed === undefined || seed === '') return null
   const n = Number(seed)
   if (Number.isNaN(n)) return String(seed)
@@ -89,7 +93,7 @@ export function formatSeed(seed) {
 }
 
 /** Preview BWS: round2(rank × 100 / (100 + 15 × badgeCount)). Server remains authoritative. */
-export function previewBws(rank, badgeCount = 0) {
+export function previewBws(rank: DisplayValue, badgeCount: DisplayValue = 0) {
   const r = Number(rank)
   const b = Number(badgeCount) || 0
   if (!Number.isFinite(r) || r <= 0) return null
@@ -110,14 +114,14 @@ export function shanghaiClock(date = new Date()) {
 }
 
 /** Two-grapheme monogram fallback for avatars. */
-export function monogram(name) {
+export function monogram(name: string | null | undefined) {
   if (!name) return '—'
   const chars = Array.from(String(name).trim())
   if (!chars.length) return '—'
   return chars.slice(0, 2).join('').toUpperCase()
 }
 
-export function hasCjk(text) {
+export function hasCjk(text: string | null | undefined) {
   return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60\uff66-\uff9f]/u.test(text || '')
 }
 
@@ -126,7 +130,7 @@ export function hasCjk(text) {
  * them would render half in the display face and half in the system font, so such names opt out
  * and keep the plain sans stack.
  */
-export function needsPlainCjk(text) {
+export function needsPlainCjk(text: string | null | undefined) {
   return /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text || '')
 }
 
@@ -134,7 +138,7 @@ export function needsPlainCjk(text) {
  * Effective registration window state for a SOLO tournament.
  * Returns 'open' | 'upcoming' | 'closed' | 'not-registration' | 'unknown'
  */
-export function registrationWindowState(tournament, now = new Date()) {
+export function registrationWindowState(tournament: Pick<TournamentDetail, 'status' | 'registrationOpensAt' | 'registrationClosesAt'> | null | undefined, now = new Date()) {
   if (!tournament) return 'unknown'
   if (tournament.status !== 'REGISTRATION') return 'not-registration'
   const opens = parseShanghai(tournament.registrationOpensAt)
@@ -147,7 +151,7 @@ export function registrationWindowState(tournament, now = new Date()) {
 /**
  * Only allow same-origin relative paths as post-login redirect targets.
  */
-export function safeRedirect(raw, fallback = '/me') {
+export function safeRedirect(raw: unknown, fallback = '/me') {
   if (typeof raw !== 'string') return fallback
   const value = raw.trim()
   if (!value || value.length > 512) return fallback

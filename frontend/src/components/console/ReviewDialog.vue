@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { ReviewTarget, ReviewDecision } from '@/components/console/consoleContext'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIsMobile } from '@/composables/useMediaQuery'
@@ -14,12 +16,12 @@ const props = defineProps({
   type: { type: String, default: 'registration' }, // StatusStamp type: registration | team
   subject: { type: String, default: '' },
   currentStatus: { type: String, default: '' },
-  targetStatus: { type: String, default: '' },
+  targetStatus: { type: String as PropType<ReviewTarget | ''>, default: '' },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   warning: { type: String, default: '' },
 })
-const emit = defineEmits(['update:modelValue', 'confirm'])
+const emit = defineEmits<{ 'update:modelValue': [open: boolean]; confirm: [decision: ReviewDecision] }>()
 
 const { t } = useI18n()
 const isMobile = useIsMobile()
@@ -64,7 +66,7 @@ const COPY = computed(() => ({
 }))
 const copy = computed(
   () =>
-    COPY.value[props.targetStatus] || {
+    (props.targetStatus && COPY.value[props.targetStatus]) || {
       title: t('console.reviewDialog.defaultTitle'),
       verb: t('common.confirm'),
       hint: '',
@@ -88,7 +90,7 @@ function submit() {
     localError.value = t('console.reviewDialog.noteMaxError')
     return
   }
-  emit('confirm', { status: props.targetStatus, note: value || null })
+  if (props.targetStatus) emit('confirm', { status: props.targetStatus, note: value || null })
 }
 </script>
 

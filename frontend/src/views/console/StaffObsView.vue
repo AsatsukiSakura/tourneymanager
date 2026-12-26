@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { MatchStatus } from '@/api/types'
+import type { ApiId } from '@/api'
+import type { Query } from '@/api/client'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { bracket as bracketApi, obs as obsApi } from '@/api'
@@ -25,13 +28,13 @@ const opaqueBg = ref(false)
 const debug = ref(false)
 const backdrop = ref('checker')
 
-const matchesReq = useAsync((id, signal) => bracketApi.matches(id, {}, { signal }))
+const matchesReq = useAsync((id: ApiId, signal: AbortSignal) => bracketApi.matches(id, {}, { signal }))
 const matchList = computed(() => (Array.isArray(matchesReq.data.value) ? matchesReq.data.value : []))
 const matchOptions = computed(() =>
   [...matchList.value]
     .filter((m) => !(m.slot1Bye || m.slot2Bye))
     .sort((a, b) => {
-      const rank = (s) => ({ LIVE: 0, SCHEDULED: 1, COMPLETED: 2, FORFEIT: 3 })[s] ?? 4
+      const rank = (s: MatchStatus) => ({ LIVE: 0, SCHEDULED: 1, COMPLETED: 2, FORFEIT: 3 })[s] ?? 4
       return rank(a.status) - rank(b.status) || (a.matchNumber ?? a.id) - (b.matchNumber ?? b.id)
     })
     .map((m) => ({
@@ -41,7 +44,7 @@ const matchOptions = computed(() =>
     })),
 )
 
-const snapReq = useAsync((id, params, signal) => obsApi.snapshot(id, params, { signal }))
+const snapReq = useAsync((id: ApiId, params: Query, signal: AbortSignal) => obsApi.snapshot(id, params, { signal }))
 const snapMatch = computed(() => snapReq.data.value?.match || null)
 
 function loadSnapshot() {
@@ -61,7 +64,7 @@ watch(matchId, loadSnapshot)
 const origin = typeof window !== 'undefined' ? window.location.origin : ''
 const path = computed(() => `/obs/${tid.value}`)
 
-function buildQuery(extra = {}) {
+function buildQuery(extra: { bg?: string } = {}) {
   const q = new URLSearchParams()
   if (matchId.value) q.set('match', matchId.value)
   if (obsLang.value) q.set('lang', obsLang.value)
@@ -75,10 +78,10 @@ const obsUrl = computed(() => `${origin}${path.value}${buildQuery()}`)
 const previewSrc = computed(() => `${path.value}${buildQuery()}`)
 
 /* -------------------------------------------------------------- preview */
-const frameBox = ref(null)
+const frameBox = ref<HTMLElement | null>(null)
 const scale = ref(0.4)
 const frameKey = ref(0)
-let ro = null
+let ro: ResizeObserver | null = null
 
 function measure() {
   const el = frameBox.value

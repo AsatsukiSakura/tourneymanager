@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { BanPick, MatchEntrant } from '@/api/types'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SlotTicket from './SlotTicket.vue'
@@ -6,9 +8,9 @@ import EmptyState from './EmptyState.vue'
 
 /** Ordered BAN / PICK timeline (read-only). */
 const props = defineProps({
-  banPicks: { type: Array, default: () => [] },
-  entrant1: { type: Object, default: null },
-  entrant2: { type: Object, default: null },
+  banPicks: { type: Array as PropType<BanPick[]>, default: () => [] },
+  entrant1: { type: Object as PropType<MatchEntrant | null>, default: null },
+  entrant2: { type: Object as PropType<MatchEntrant | null>, default: null },
 })
 
 const { t } = useI18n()

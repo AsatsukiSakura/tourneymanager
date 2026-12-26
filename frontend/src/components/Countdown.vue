@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDateTime, parseShanghai } from '@/utils/format'
@@ -13,11 +13,11 @@ const props = defineProps({
   showAbsolute: { type: Boolean, default: true },
   compact: { type: Boolean, default: false },
 })
-const emit = defineEmits(['done'])
+const emit = defineEmits<{ done: [] }>()
 
 const { t } = useI18n()
 const now = ref(Date.now())
-let timer = null
+let timer: ReturnType<typeof setTimeout> | undefined
 let fired = false
 
 const targetDate = computed(() => parseShanghai(props.target))
@@ -35,7 +35,7 @@ const parts = computed(() => {
   }
 })
 
-const pad = (n) => String(n).padStart(2, '0')
+const pad = (n: number) => String(n).padStart(2, '0')
 const text = computed(() => {
   const p = parts.value
   if (!p) return '—'

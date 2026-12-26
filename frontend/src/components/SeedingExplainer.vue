@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { seedingMethodLabel } from '@/utils/labels'
@@ -11,7 +11,7 @@ const props = defineProps({
 
 const { t } = useI18n()
 
-const METHOD_KEYS = {
+const METHOD_KEYS: Record<string, { formula: string; text: string; tie: string }> = {
   Z_SCORE: {
     formula: 'tournament.seeding.zFormula',
     text: 'tournament.seeding.zText',

@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+import type { ApiId } from '@/api'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -22,7 +23,7 @@ const route = useRoute()
 const auth = useAuthStore()
 const id = computed(() => String(route.params.id || ''))
 
-const req = useAsync((tid, signal) => tournamentsApi.get(tid, { signal }))
+const req = useAsync((tid: ApiId, signal: AbortSignal) => tournamentsApi.get(tid, { signal }))
 const detail = computed(() => req.data.value)
 
 function reload() {
@@ -111,7 +112,7 @@ const cta = computed(() => {
 
 const entrantLabel = computed(() => {
   const t = detail.value
-  if (isDraftFormat.value && !(t?.approvedTeamCount > 0)) {
+  if (isDraftFormat.value && !((t?.approvedTeamCount ?? 0) > 0)) {
     return (t?.entrantCount ?? 0) > 0 ? tr('common.playersCount') : tr('common.entriesCount')
   }
   return isTeam.value ? tr('common.teamsCount') : tr('common.playersCount')
@@ -126,7 +127,7 @@ const entrantCount = computed(() => {
 })
 const roleChips = computed(() => myRoles.value.map((r) => roleLabel(r, tr)))
 
-const tabsEl = ref(null)
+const tabsEl = ref<HTMLElement | null>(null)
 watch(
   () => route.name,
   async () => {

@@ -1,4 +1,9 @@
-<script setup>
+<script setup lang="ts">
+import type { SlotCategory, SlotView } from '@/api/types'
+import type { SlotInput } from '@/api/inputs'
+import type { ApiError } from '@/api/client'
+import type { InputInstance } from 'element-plus'
+import type { MappoolView } from '@/api/types'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -42,23 +47,23 @@ const MODES = [
 ]
 
 /* ------------------------------------------------------------ helpers */
-function intOrNull(v) {
+function intOrNull(v: string | number | null | undefined) {
   if (v === null || v === undefined || v === '') return null
   const n = Number(String(v).trim())
   return Number.isFinite(n) && Number.isInteger(n) ? n : NaN
 }
-function decOrNull(v, digits = 2) {
+function decOrNull(v: string | number | null | undefined, digits = 2) {
   if (v === null || v === undefined || v === '') return null
   const n = Number(v)
   if (!Number.isFinite(n)) return NaN
   const f = 10 ** digits
   return Math.round(n * f) / f
 }
-function strOrNull(v) {
+function strOrNull(v: string | null | undefined) {
   const s = v === null || v === undefined ? '' : String(v).trim()
   return s ? s : null
 }
-function describeError(e, fallback = t('common.operationFailed')) {
+function describeError(e: unknown, fallback = t('common.operationFailed')) {
   const err = toApiError(e)
   if (err.code === 'ABORTED') return ''
   if (err.status === 401) return t('mappool.err401')
@@ -69,10 +74,10 @@ function describeError(e, fallback = t('common.operationFailed')) {
 }
 
 /* --------------------------------------------------------------- load */
-const pool = ref(null)
+const pool = ref<MappoolView | null>(null)
 const loading = ref(true)
-const error = ref(null)
-const myPermissions = ref(null)
+const error = ref<ApiError | null>(null)
+const myPermissions = ref<string[] | null>(null)
 
 const errorTitle = computed(() => {
   const s = error.value?.status
@@ -277,7 +282,7 @@ async function doUnpublish() {
 
 /* -------------------------------------------------------- slot dialog */
 const emptyForm = () => ({
-  category: 'NM',
+  category: 'NM' as SlotCategory,
   orderIndex: 1,
   beatmapId: '',
   beatmapsetId: '',
@@ -285,32 +290,32 @@ const emptyForm = () => ({
   title: '',
   version: '',
   mapper: '',
-  starRating: null,
+  starRating: null as number | null,
   mode: 'osu',
-  totalLength: null,
-  bpm: null,
+  totalLength: null as number | null,
+  bpm: null as number | null,
   customNote: '',
 })
 
 const slotDialog = reactive({
   open: false,
-  editing: null,
+  editing: null as SlotView | null,
   saving: false,
   form: emptyForm(),
-  errors: {},
-  banner: null,
+  errors: {} as Record<string, string>,
+  banner: null as { kind: string; title: string; text: string } | null,
   manualRequired: false,
 })
 const fetchState = reactive({ loading: false, kind: '', text: '' })
-const artistInput = ref(null)
+const artistInput = ref<InputInstance | null>(null)
 
-function nextIndex(cat) {
+function nextIndex(cat: SlotCategory) {
   if (cat === 'TB') return 1
   const used = slots.value.filter((s) => s.category === cat).map((s) => s.orderIndex)
   return used.length ? Math.min(99, Math.max(...used) + 1) : 1
 }
 
-function openAdd(cat = 'NM') {
+function openAdd(cat: SlotCategory = 'NM') {
   const category = cat === 'TB' && hasTb.value ? 'NM' : cat
   slotDialog.editing = null
   slotDialog.form = { ...emptyForm(), category, orderIndex: nextIndex(category) }
@@ -318,7 +323,7 @@ function openAdd(cat = 'NM') {
   slotDialog.open = true
 }
 
-function openEdit(slot) {
+function openEdit(slot: SlotView) {
   slotDialog.editing = slot
   slotDialog.form = {
     category: slot.category,
@@ -348,7 +353,7 @@ function resetDialogState() {
   fetchState.text = ''
 }
 
-function pickCategory(cat) {
+function pickCategory(cat: SlotCategory) {
   if (tbBlocked.value && cat === 'TB') return
   const prev = slotDialog.form.category
   slotDialog.form.category = cat
@@ -431,7 +436,7 @@ async function fetchFromOsu() {
 
 function validateSlot() {
   const f = slotDialog.form
-  const errors = {}
+  const errors: Record<string, string> = {}
   const order = intOrNull(f.orderIndex)
   if (f.category !== 'TB' && (order === null || Number.isNaN(order) || order < 1 || order > 99)) {
     errors.orderIndex = t('mappool.orderInvalid')
@@ -456,12 +461,14 @@ function validateSlot() {
   return Object.keys(errors).length === 0
 }
 
-function buildSlotBody() {
+function buildSlotBody(): SlotInput | null {
   const f = slotDialog.form
+  const beatmapId = intOrNull(f.beatmapId)
+  if (beatmapId === null) return null
   return {
     category: f.category,
     orderIndex: f.category === 'TB' ? intOrNull(f.orderIndex) || 1 : intOrNull(f.orderIndex),
-    beatmapId: intOrNull(f.beatmapId),
+    beatmapId,
     beatmapsetId: intOrNull(f.beatmapsetId),
     artist: strOrNull(f.artist),
     title: strOrNull(f.title),
@@ -478,8 +485,9 @@ function buildSlotBody() {
 async function submitSlot() {
   slotDialog.banner = null
   if (!validateSlot()) return
-  slotDialog.saving = true
   const body = buildSlotBody()
+  if (!body) return
+  slotDialog.saving = true
   try {
     if (slotDialog.editing) {
       await mappoolsApi.updateSlot(slotDialog.editing.id, body)
@@ -493,7 +501,7 @@ async function submitSlot() {
   } catch (e) {
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
-    const fe = {}
+    const fe: Record<string, string> = {}
     for (const [k, v] of Object.entries(err.fieldErrors || {})) fe[k] = v
     slotDialog.errors = fe
     if (err.status === 502 || err.status === 503) {
@@ -519,7 +527,7 @@ async function submitSlot() {
   }
 }
 
-function f409Title(err) {
+function f409Title(err: ApiError) {
   const code = err.code || ''
   if (code === 'TB_SLOT_EXISTS' || /TB/i.test(code)) return t('mappool.tbLimit')
   if (code === 'SLOT_EXISTS' || code === 'SLOT_LABEL_EXISTS' || /DUPLICATE|EXISTS/i.test(code)) {
@@ -528,7 +536,7 @@ function f409Title(err) {
   return t('mappool.conflictTitle')
 }
 
-async function removeSlot(slot) {
+async function removeSlot(slot: SlotView) {
   try {
     await ElMessageBox.confirm(
       t('mappool.deleteConfirm', { label: slot.label, artist: slot.artist || '—', title: slot.title || '—' }),
@@ -553,7 +561,7 @@ async function removeSlot(slot) {
   }
 }
 
-function scrollToGroup(cat) {
+function scrollToGroup(cat: SlotCategory) {
   const el = document.getElementById(`pool-group-${cat}`)
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
@@ -568,7 +576,7 @@ watch(
   { immediate: true },
 )
 
-function bpmText(v) {
+function bpmText(v: number | string | null | undefined) {
   if (v === null || v === undefined || v === '') return '—'
   const n = Number(v)
   return formatDecimal(n, n % 1 ? 1 : 0)
@@ -771,7 +779,7 @@ function bpmText(v) {
                   <div>
                     <dt>ID</dt>
                     <dd class="tm-num">
-                      <a v-if="OSU_BEATMAP_URL(s.beatmapId)" :href="OSU_BEATMAP_URL(s.beatmapId)" target="_blank" rel="noopener noreferrer">{{ s.beatmapId }}</a>
+                      <a v-if="OSU_BEATMAP_URL(s.beatmapId)" :href="OSU_BEATMAP_URL(s.beatmapId) ?? undefined" target="_blank" rel="noopener noreferrer">{{ s.beatmapId }}</a>
                       <template v-else>{{ s.beatmapId ?? '—' }}</template>
                     </dd>
                   </div>

@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -47,7 +47,7 @@ const loginTo = computed(() => {
   return { name: 'login', query: skip || here === '/' ? {} : { redirect: here } }
 })
 
-async function onCommand(cmd) {
+async function onCommand(cmd: unknown) {
   if (cmd === 'me') router.push({ name: 'me' })
   else if (cmd === 'console') router.push(consoleTarget.value)
   else if (cmd === 'logout') await logout()
@@ -87,7 +87,7 @@ async function logout() {
         <template v-if="!auth.loaded">
           <span class="hdr__pending" aria-hidden="true" />
         </template>
-        <template v-else-if="auth.isAuthenticated">
+        <template v-else-if="auth.isAuthenticated && auth.user">
           <el-dropdown trigger="click" placement="bottom-end" class="hdr__account" @command="onCommand">
             <button type="button" class="hdr__user" :aria-label="t('nav.accountMenu', { name: auth.user.username })">
               <UserAvatar :url="auth.user.avatarUrl || ''" :name="auth.user.username" :size="28" />
@@ -152,7 +152,7 @@ async function logout() {
           <LocaleSwitcher mode="grid" />
         </div>
         <div class="mnav__account">
-          <template v-if="auth.isAuthenticated">
+          <template v-if="auth.isAuthenticated && auth.user">
             <div class="mnav__who">
               <UserAvatar :url="auth.user.avatarUrl || ''" :name="auth.user.username" :size="36" />
               <div>

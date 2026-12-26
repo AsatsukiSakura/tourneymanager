@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { MatchGame } from '@/api/types'
+import type { ApiError } from '@/api/client'
+import type { ObsSnapshot } from '@/api/types'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -39,14 +42,14 @@ const opaque = computed(() => route.query.bg === '1')
 const debug = computed(() => route.query.debug === '1')
 const noMotion = computed(() => route.query.motion === '0')
 
-const snapshot = ref(null)
+const snapshot = ref<ObsSnapshot | null>(null)
 const ready = ref(false)
-const lastError = ref(null)
-const lastOk = ref(null)
+const lastError = ref<ApiError | null>(null)
+const lastOk = ref<Date | null>(null)
 const scale = ref(1)
 
-let timer = null
-let controller = null
+let timer: ReturnType<typeof setTimeout> | undefined
+let controller: AbortController | null = null
 let disposed = false
 
 async function poll() {
@@ -101,7 +104,7 @@ const pool = computed(() => {
   return p && p.published !== false ? p : null
 })
 
-function side(n) {
+function side(n: 1 | 2) {
   const match = m.value
   if (!match) return null
   const e = n === 1 ? match.entrant1 : match.entrant2
@@ -117,7 +120,7 @@ function side(n) {
 const a = computed(() => side(1))
 const b = computed(() => side(2))
 
-function nameSize(name) {
+function nameSize(name: string) {
   const units = Array.from(name || '').reduce((n, ch) => n + (hasCjk(ch) ? 2 : 1), 0)
   if (units <= 12) return 32
   if (units <= 16) return 26
@@ -140,7 +143,7 @@ const countedGames = computed(() =>
 )
 const gameNo = computed(() => countedGames.value.length + (m.value?.status === 'LIVE' ? 1 : 0))
 
-const winnerSide = (g) => (g.winnerEntrantId == null ? 0 : g.winnerEntrantId === a.value?.id ? 1 : g.winnerEntrantId === b.value?.id ? 2 : 0)
+const winnerSide = (g: MatchGame) => (g.winnerEntrantId == null ? 0 : g.winnerEntrantId === a.value?.id ? 1 : g.winnerEntrantId === b.value?.id ? 2 : 0)
 
 const banPicks = computed(() =>
   [...(m.value?.banPicks || [])].sort((x, y) => (x.actionOrder ?? 0) - (y.actionOrder ?? 0) || x.id - y.id),
@@ -194,7 +197,7 @@ const firstTo = computed(() => (m.value?.bestOf ? Math.floor(m.value.bestOf / 2)
           </div>
         </div>
 
-        <template v-if="m">
+        <template v-if="m && a && b">
           <!-- B/P sequence -->
           <div v-if="banPicks.length" class="plate bp">
             <span class="bp__title mono">{{ tr('obs.pickBan') }}</span>

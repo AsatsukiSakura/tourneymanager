@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useLocaleStore } from '@/stores/locale'
@@ -15,7 +15,7 @@ const localeStore = useLocaleStore()
 const current = computed(() => localeStore.currentOption)
 const effective = computed(() => localeStore.effectiveLocale)
 
-function select(code) {
+function select(code: unknown) {
   localeStore.setLocale(code)
 }
 </script>

@@ -1,16 +1,19 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TmIcon from './TmIcon.vue'
 import TmButton from './TmButton.vue'
 
+type ErrorStateDetails = { message?: string; status?: number; code?: string }
+
 const props = defineProps({
   title: { type: String, default: '' },
-  error: { type: [Object, String, null], default: null },
+  error: { type: [Object, String, null] as PropType<string | ErrorStateDetails | null>, default: null },
   retryable: { type: Boolean, default: true },
   compact: { type: Boolean, default: false },
 })
-defineEmits(['retry'])
+defineEmits<{ retry: [] }>()
 
 const { t } = useI18n()
 const resolvedTitle = computed(() => props.title || t('common.loadFailed'))

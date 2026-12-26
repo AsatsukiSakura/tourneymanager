@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { BanPick, BanPickPhase, GameStatus, MatchGame, MatchImportSummary, SlotView } from '@/api/types'
+import type { MatchInput } from '@/api/inputs'
+import type { ApiError } from '@/api/client'
+import type { MatchDetail, MappoolView } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -38,7 +42,7 @@ const backTo = computed(() => ({ name: 'console-bracket', params: { id: tid.valu
 const publicTo = computed(() => ({ name: 'match-detail', params: { id: tid.value, matchId: mid.value } }))
 
 const MAX_SCORE = 9999999999
-const GAME_STATUSES = ['ACTIVE', 'WARMUP', 'REPLAYED', 'DISCONNECT_REVIEW', 'VOID']
+const GAME_STATUSES: GameStatus[] = ['ACTIVE', 'WARMUP', 'REPLAYED', 'DISCONNECT_REVIEW', 'VOID']
 const GAME_STATUS_HELP = computed(() => ({
   ACTIVE: tr('referee.helpACTIVE'),
   WARMUP: tr('referee.helpWARMUP'),
@@ -49,7 +53,7 @@ const GAME_STATUS_HELP = computed(() => ({
 const BEST_OF_OPTIONS = [1, 3, 5, 7, 9, 11, 13, 15]
 const DEFAULT_MODS = { NM: 'NM', HD: 'HD', HR: 'HR', DT: 'DT', FM: '', TB: '' }
 
-function describeError(e, fallback = tr('common.operationFailed')) {
+function describeError(e: unknown, fallback = tr('common.operationFailed')) {
   const err = toApiError(e)
   if (err.code === 'ABORTED') return ''
   if (err.status === 401) return tr('referee.err401')
@@ -60,18 +64,18 @@ function describeError(e, fallback = tr('common.operationFailed')) {
   if (err.status === 502 || err.status === 503) return tr('referee.errOsuDown', { msg: err.message || tr('common.operationFailed') })
   return err.message || fallback
 }
-function firstFieldError(err) {
+function firstFieldError(err: ApiError) {
   return Object.values(err.fieldErrors || {})[0] || ''
 }
 
 /* --------------------------------------------------------------- load */
-const match = ref(null)
+const match = ref<MatchDetail | null>(null)
 const loading = ref(true)
-const error = ref(null)
-const lastUpdated = ref(null)
-const myPermissions = ref(null)
-const stagePool = ref(null)
-const stagePoolFor = ref(null)
+const error = ref<Pick<ApiError, 'status' | 'code' | 'message'> | null>(null)
+const lastUpdated = ref<Date | null>(null)
+const myPermissions = ref<string[] | null>(null)
+const stagePool = ref<MappoolView | null>(null)
+const stagePoolFor = ref<number | null>(null)
 
 const errorTitle = computed(() => {
   const s = error.value?.status
@@ -142,23 +146,23 @@ const pool = computed(() => m.value?.mappool || stagePool.value || null)
 const poolSlots = computed(() => sortSlots(pool.value?.slots || []))
 const poolGroups = computed(() => groupSlotsByCategory(poolSlots.value))
 const slotById = computed(() => {
-  const map = new Map()
+  const map = new Map<number, SlotView>()
   for (const s of poolSlots.value) map.set(s.id, s)
   return map
 })
 
-function sideOf(entrantId) {
+function sideOf(entrantId: number | null) {
   if (entrantId == null) return 0
   if (e1.value && entrantId === e1.value.entrantId) return 1
   if (e2.value && entrantId === e2.value.entrantId) return 2
   return 0
 }
-function nameOfSide(side) {
+function nameOfSide(side: number) {
   if (side === 1) return e1.value?.displayName || tr('common.sideA')
   if (side === 2) return e2.value?.displayName || tr('common.sideB')
   return '—'
 }
-function isPending(g) {
+function isPending(g: MatchGame) {
   return g.status === 'DISCONNECT_REVIEW' || (g.status === 'ACTIVE' && g.winnerEntrantId == null)
 }
 
@@ -203,7 +207,12 @@ const finalizeWarning = computed(() =>
 
 /* ------------------------------------------------------- common runner */
 const busy = ref('')
-async function run(key, fn, successText, { onError } = {}) {
+async function run<T>(
+  key: string,
+  fn: () => Promise<T>,
+  successText: string | ((result: T) => string),
+  { onError }: { onError?: (error: ApiError) => boolean } = {},
+): Promise<{ ok: true; data: T } | { ok: false; error?: ApiError }> {
   busy.value = key
   try {
     const res = await fn()
@@ -222,8 +231,9 @@ async function run(key, fn, successText, { onError } = {}) {
 }
 
 /* -------------------------------------------------------- edit match */
-const editDialog = reactive({ open: false, scheduledAt: null, bestOf: 5, mpLink: '', notes: '', error: '' })
+const editDialog = reactive({ open: false, scheduledAt: null as string | null, bestOf: 5, mpLink: '', notes: '', error: '' })
 function openEdit() {
+  if (!m.value) return
   editDialog.scheduledAt = m.value.scheduledAt || null
   editDialog.bestOf = m.value.bestOf || 5
   editDialog.mpLink = m.value.mpLink || ''
@@ -232,7 +242,8 @@ function openEdit() {
   editDialog.open = true
 }
 async function saveEdit() {
-  const body = {}
+  if (!m.value) return
+  const body: MatchInput = {}
   if (editDialog.scheduledAt && editDialog.scheduledAt !== m.value.scheduledAt) body.scheduledAt = editDialog.scheduledAt
   if (isScheduled.value && editDialog.bestOf !== m.value.bestOf) body.bestOf = editDialog.bestOf
   if (editDialog.mpLink.trim() !== (m.value.mpLink || '')) body.mpLink = editDialog.mpLink.trim()
@@ -273,7 +284,12 @@ async function startMatch() {
 }
 
 /* ------------------------------------------------------------ import */
-const importForm = reactive({ mpLink: '', touched: false, error: '', summary: null })
+type ImportSummary = MatchImportSummary & {
+  overwritten?: number
+  ignoredWarmup?: number
+  ignoredUnmatched?: number
+}
+const importForm = reactive({ mpLink: '', touched: false, error: '', summary: null as ImportSummary | null })
 async function runImport() {
   const link = importForm.mpLink.trim()
   importForm.error = ''
@@ -297,7 +313,7 @@ async function runImport() {
 const summaryItems = computed(() => {
   const s = importForm.summary
   if (!s) return []
-  const items = [
+  const items: [keyof ImportSummary, string][] = [
     ['gamesFetched', tr('referee.sumFetched')],
     ['imported', tr('referee.sumImported')],
     ['overwritten', tr('referee.sumOverwritten')],
@@ -315,15 +331,15 @@ const summaryItems = computed(() => {
 const gameDialog = reactive({
   open: false,
   mode: 'slot',
-  slotId: null,
+  slotId: null as number | null,
   beatmapId: '',
   beatmapTitle: '',
   mods: '',
   modsAuto: true,
-  entrant1Score: null,
-  entrant2Score: null,
+  entrant1Score: null as number | null,
+  entrant2Score: null as number | null,
   winner: 0,
-  status: 'ACTIVE',
+  status: 'ACTIVE' as GameStatus,
   reviewNote: '',
   error: '',
 })
@@ -336,8 +352,8 @@ function openAddGame() {
     beatmapTitle: '',
     mods: '',
     modsAuto: true,
-    entrant1Score: null,
-    entrant2Score: null,
+    entrant1Score: null as number | null,
+    entrant2Score: null as number | null,
     winner: 0,
     status: 'ACTIVE',
     reviewNote: '',
@@ -354,8 +370,8 @@ watch(
     }
   },
 )
-function scoresInvalid(a, b) {
-  const bad = (v) => v === null || v === undefined || !Number.isInteger(v) || v < 0 || v > MAX_SCORE
+function scoresInvalid(a: number | null | undefined, b: number | null | undefined) {
+  const bad = (v: number | null | undefined) => v === null || v === undefined || !Number.isInteger(v) || v < 0 || v > MAX_SCORE
   return bad(a) || bad(b)
 }
 async function submitGame() {
@@ -404,17 +420,19 @@ async function submitGame() {
 }
 
 /* ------------------------------------------------------------ review */
+type RefereeGame = typeof games.value[number]
+
 const reviewDialog = reactive({
   open: false,
-  game: null,
-  status: 'ACTIVE',
-  entrant1Score: null,
-  entrant2Score: null,
+  game: null as RefereeGame | null,
+  status: 'ACTIVE' as GameStatus,
+  entrant1Score: null as number | null,
+  entrant2Score: null as number | null,
   winner: 0,
   reviewNote: '',
   error: '',
 })
-function openReview(g) {
+function openReview(g: RefereeGame) {
   Object.assign(reviewDialog, {
     open: true,
     game: g,
@@ -439,6 +457,8 @@ const reviewOutcome = computed(() => {
 })
 async function submitReview() {
   const d = reviewDialog
+  const game = d.game
+  if (!game) return
   d.error = ''
   if (scoresInvalid(d.entrant1Score, d.entrant2Score)) {
     d.error = tr('referee.errScores')
@@ -459,7 +479,7 @@ async function submitReview() {
     winnerEntrantId: d.status === 'ACTIVE' && d.winner ? d.winner : null,
     reviewNote: d.reviewNote.trim() ? d.reviewNote.trim() : null,
   }
-  const res = await run('review', () => matchesApi.reviewGame(mid.value, d.game.id, body), tr('referee.reviewSaved', { idx: d.game.gameIndex }), {
+  const res = await run('review', () => matchesApi.reviewGame(mid.value, game.id, body), tr('referee.reviewSaved', { idx: game.gameIndex }), {
     onError: (err) => {
       d.error = firstFieldError(err) || describeError(err, tr('referee.reviewFailed'))
       return true
@@ -479,7 +499,7 @@ const banPicks = computed(() =>
 )
 const usedSlotIds = computed(() => new Set(banPicks.value.map((bp) => bp.slotId)))
 const nextOrder = computed(() => (banPicks.value.length ? Math.max(...banPicks.value.map((b) => b.actionOrder || 0)) + 1 : 1))
-const bpForm = reactive({ phase: 'BAN', entrantId: null, slotId: null, actionOrder: null, error: '' })
+const bpForm = reactive({ phase: 'BAN' as BanPickPhase, entrantId: null as number | null, slotId: null as number | null, actionOrder: null as number | null, error: '' })
 const bpOpen = computed(() => !isTerminal.value)
 function suggestNextActor() {
   const last = banPicks.value[banPicks.value.length - 1]
@@ -524,12 +544,12 @@ async function addBanPick() {
     },
   })
 }
-async function removeBanPick(bp) {
+async function removeBanPick(bp: BanPick) {
   try {
     await ElMessageBox.confirm(
       tr('referee.bpDeleteConfirm', {
         order: bp.actionOrder,
-        side: nameOfSide(bp.side),
+        side: nameOfSide(sideOf(bp.entrantId)),
         phase: banPickPhaseLabel(bp.phase, tr) || bp.phase,
         slot: bp.slot?.label || '',
       }),
@@ -573,9 +593,9 @@ async function finalizeMatch() {
 }
 
 /* ----------------------------------------------------------- forfeit */
-const forfeitDialog = reactive({ open: false, winner: null, reason: '', error: '' })
+const forfeitDialog = reactive({ open: false, winner: null as number | null, reason: '', error: '' })
 function openForfeit() {
-  Object.assign(forfeitDialog, { open: true, winner: null, reason: '', error: '' })
+  Object.assign(forfeitDialog, { open: true, winner: null as number | null, reason: '', error: '' })
 }
 async function submitForfeit() {
   forfeitDialog.error = ''
@@ -597,7 +617,7 @@ async function submitForfeit() {
   if (res.ok) forfeitDialog.open = false
 }
 
-function sideLetter(side) {
+function sideLetter(side?: number) {
   return side === 1 ? 'A' : side === 2 ? 'B' : '—'
 }
 
@@ -787,7 +807,7 @@ watch(
                         <span class="ref-games__title" :title="g.title || ''">{{ g.title || tr('referee.beatmapFallback', { id: g.beatmapId }) }}</span>
                       </div>
                       <div class="tm-xs tm-muted tm-num">
-                        <a v-if="OSU_BEATMAP_URL(g.beatmapId)" :href="OSU_BEATMAP_URL(g.beatmapId)" target="_blank" rel="noopener noreferrer">#{{ g.beatmapId }}</a>
+                        <a v-if="OSU_BEATMAP_URL(g.beatmapId)" :href="OSU_BEATMAP_URL(g.beatmapId) ?? undefined" target="_blank" rel="noopener noreferrer">#{{ g.beatmapId }}</a>
                         <template v-if="g.mpGameId"> · mp game {{ g.mpGameId }}</template>
                       </div>
                       <p v-if="g.reviewNote" class="ref-games__note">{{ g.reviewNote }}</p>
@@ -872,7 +892,7 @@ watch(
                   <span class="ref-bp__order tm-num">{{ String(bp.actionOrder).padStart(2, '0') }}</span>
                   <span class="ref-bp__phase" :class="`is-${(bp.phase || '').toLowerCase()}`">{{ bp.phase }}</span>
                   <span class="side-chip" :class="bp.side === 1 ? 'side-chip--a' : bp.side === 2 ? 'side-chip--b' : ''">{{ sideLetter(bp.side) }}</span>
-                  <span class="ref-bp__who break-anywhere">{{ nameOfSide(bp.side) }}</span>
+                  <span class="ref-bp__who break-anywhere">{{ nameOfSide(sideOf(bp.entrantId)) }}</span>
                   <SlotTicket v-if="bp.slot" :category="bp.slot.category" :label="bp.slot.label" size="sm" />
                   <span v-else class="tm-xs tm-muted tm-num">#{{ bp.slotId }}</span>
                   <button
@@ -973,10 +993,10 @@ watch(
               <span class="break-anywhere">{{ nameOfSide(side) }}</span>
               <span class="tm-xs tm-muted tm-num">
                 {{ formatSeed((side === 1 ? e1 : e2)?.seed) || '' }}
-                <template v-if="(side === 1 ? e1 : e2)?.osuUserId"> · #{{ (side === 1 ? e1 : e2).osuUserId }}</template>
+                <template v-if="(side === 1 ? e1 : e2)?.osuUserId"> · #{{ (side === 1 ? e1 : e2)?.osuUserId }}</template>
               </span>
             </div>
-            <a v-if="OSU_MATCH_URL(m.mpLink)" :href="OSU_MATCH_URL(m.mpLink)" target="_blank" rel="noopener noreferrer" class="tm-sm">
+            <a v-if="OSU_MATCH_URL(m.mpLink)" :href="OSU_MATCH_URL(m.mpLink) ?? undefined" target="_blank" rel="noopener noreferrer" class="tm-sm">
               {{ tr('common.openOsuMultiplayer') }} <TmIcon name="external" :size="13" />
             </a>
           </section>

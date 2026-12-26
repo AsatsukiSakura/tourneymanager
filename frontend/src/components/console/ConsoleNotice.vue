@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import TmIcon from '@/components/TmIcon.vue'
 
 /** Inline notice (info | warn | danger | success | lock) used inside console pages. */
@@ -8,7 +8,7 @@ defineProps({
   icon: { type: String, default: '' },
 })
 
-const ICONS = { info: 'info', warn: 'alert', danger: 'alert', success: 'check', lock: 'lock' }
+const ICONS: Record<string, string> = { info: 'info', warn: 'alert', danger: 'alert', success: 'check', lock: 'lock' }
 </script>
 
 <template>

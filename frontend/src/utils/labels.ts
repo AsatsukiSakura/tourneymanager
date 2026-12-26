@@ -1,11 +1,12 @@
+import type { SlotCategory } from '@/api/types'
 /**
  * Single source of truth for enum constants, i18n label keys, stamp kinds and helper lookups.
  * API/database enum values are never translated.
  */
 import { t } from '@/i18n'
 
-export const RULESETS = ['OSU', 'TAIKO', 'CATCH', 'MANIA']
-export const RULESET_LABELS = {
+export const RULESETS = ['OSU', 'TAIKO', 'CATCH', 'MANIA'] as const
+export const RULESET_LABELS: Record<string, string> = {
   OSU: 'osu!standard',
   TAIKO: 'osu!taiko',
   CATCH: 'osu!catch',
@@ -13,7 +14,7 @@ export const RULESET_LABELS = {
 }
 export const RULESET_SHORT = { OSU: 'osu!', TAIKO: 'taiko', CATCH: 'catch', MANIA: 'mania' }
 
-export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT']
+export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT'] as const
 export const FORMAT_LABEL_KEYS = {
   SOLO_1V1: 'labels.format.SOLO_1V1',
   TEAM_PREMADE: 'labels.format.TEAM_PREMADE',
@@ -25,13 +26,13 @@ export const FORMAT_SHORT_KEYS = {
   TEAM_DRAFT: 'labels.formatShort.TEAM_DRAFT',
 }
 
-export const DRAFT_TIMINGS = ['BEFORE_QUALIFIERS', 'AFTER_QUALIFIERS']
+export const DRAFT_TIMINGS = ['BEFORE_QUALIFIERS', 'AFTER_QUALIFIERS'] as const
 export const DRAFT_TIMING_LABEL_KEYS = {
   BEFORE_QUALIFIERS: 'labels.draftTiming.BEFORE_QUALIFIERS',
   AFTER_QUALIFIERS: 'labels.draftTiming.AFTER_QUALIFIERS',
 }
 
-export const DRAFT_STATUSES = ['SETUP', 'LIVE', 'COMPLETED', 'FINALIZED']
+export const DRAFT_STATUSES = ['SETUP', 'LIVE', 'COMPLETED', 'FINALIZED'] as const
 export const DRAFT_STATUS_LABEL_KEYS = {
   SETUP: 'labels.draftStatus.SETUP',
   LIVE: 'labels.draftStatus.LIVE',
@@ -43,7 +44,7 @@ export const DRAFT_STATUS_KIND = {
   LIVE: 'live',
   COMPLETED: 'warning',
   FINALIZED: 'success',
-}
+} as const
 
 export const DRAFT_ORDER_SORTS = [
   'RANK_ASC',
@@ -52,7 +53,7 @@ export const DRAFT_ORDER_SORTS = [
   'BWS_DESC',
   'QUALIFIER_SEED_ASC',
   'QUALIFIER_SEED_DESC',
-]
+] as const
 export const DRAFT_ORDER_SORT_LABEL_KEYS = {
   RANK_ASC: 'labels.draftOrderSort.RANK_ASC',
   RANK_DESC: 'labels.draftOrderSort.RANK_DESC',
@@ -62,7 +63,7 @@ export const DRAFT_ORDER_SORT_LABEL_KEYS = {
   QUALIFIER_SEED_DESC: 'labels.draftOrderSort.QUALIFIER_SEED_DESC',
 }
 
-export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'QUALIFIERS', 'BRACKET', 'COMPLETED', 'ARCHIVED']
+export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'QUALIFIERS', 'BRACKET', 'COMPLETED', 'ARCHIVED'] as const
 export const TOURNAMENT_STATUS_LABEL_KEYS = {
   DRAFT: 'labels.tournamentStatus.DRAFT',
   REGISTRATION: 'labels.tournamentStatus.REGISTRATION',
@@ -78,9 +79,9 @@ export const TOURNAMENT_STATUS_KIND = {
   BRACKET: 'accent',
   COMPLETED: 'success',
   ARCHIVED: 'muted',
-}
+} as const
 
-export const SEEDING_METHODS = ['Z_SCORE', 'AVG_RANK', 'TOTAL_SCORE']
+export const SEEDING_METHODS = ['Z_SCORE', 'AVG_RANK', 'TOTAL_SCORE'] as const
 export const SEEDING_METHOD_LABEL_KEYS = {
   Z_SCORE: 'labels.seedingMethod.Z_SCORE',
   AVG_RANK: 'labels.seedingMethod.AVG_RANK',
@@ -88,13 +89,13 @@ export const SEEDING_METHOD_LABEL_KEYS = {
 }
 export const SEEDING_METHOD_SHORT = { Z_SCORE: 'Z-SCORE', AVG_RANK: 'AVG RANK', TOTAL_SCORE: 'TOTAL' }
 
-export const BRACKET_TYPES = ['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION']
+export const BRACKET_TYPES = ['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION'] as const
 export const BRACKET_TYPE_LABEL_KEYS = {
   SINGLE_ELIMINATION: 'labels.bracketType.SINGLE_ELIMINATION',
   DOUBLE_ELIMINATION: 'labels.bracketType.DOUBLE_ELIMINATION',
 }
 
-export const STAFF_ROLES = ['HOST', 'ADMIN', 'MAPPOOLER', 'REFEREE', 'STREAMER', 'COMMENTATOR']
+export const STAFF_ROLES = ['HOST', 'ADMIN', 'MAPPOOLER', 'REFEREE', 'STREAMER', 'COMMENTATOR'] as const
 export const STAFF_ROLE_LABEL_KEYS = {
   HOST: 'labels.role.HOST',
   ADMIN: 'labels.role.ADMIN',
@@ -117,7 +118,7 @@ export const REGISTRATION_STATUS_KIND = {
   WAITLISTED: 'warning',
   REJECTED: 'danger',
   WITHDRAWN: 'muted',
-}
+} as const
 
 export const TEAM_STATUS_LABEL_KEYS = {
   DRAFT: 'labels.teamStatus.DRAFT',
@@ -134,7 +135,7 @@ export const TEAM_STATUS_KIND = {
   WAITLISTED: 'warning',
   REJECTED: 'danger',
   WITHDRAWN: 'muted',
-}
+} as const
 
 export const JOIN_REQUEST_STATUS_LABEL_KEYS = {
   PENDING: 'labels.joinRequestStatus.PENDING',
@@ -147,9 +148,9 @@ export const JOIN_REQUEST_STATUS_KIND = {
   APPROVED: 'success',
   REJECTED: 'danger',
   CANCELLED: 'muted',
-}
+} as const
 
-export const STAGE_TYPES = ['QUALIFIERS', 'RO256', 'RO128', 'RO64', 'RO32', 'RO16', 'QF', 'SF', 'FINALS', 'GF']
+export const STAGE_TYPES = ['QUALIFIERS', 'RO256', 'RO128', 'RO64', 'RO32', 'RO16', 'QF', 'SF', 'FINALS', 'GF'] as const
 export const STAGE_TYPE_LABEL_KEYS = {
   QUALIFIERS: 'labels.stageType.QUALIFIERS',
   RO256: 'labels.stageType.RO256',
@@ -163,8 +164,8 @@ export const STAGE_TYPE_LABEL_KEYS = {
   GF: 'labels.stageType.GF',
 }
 
-export const SLOT_CATEGORIES = ['NM', 'HD', 'HR', 'DT', 'FM', 'TB']
-export const SLOT_NAMES = {
+export const SLOT_CATEGORIES = ['NM', 'HD', 'HR', 'DT', 'FM', 'TB'] as const
+export const SLOT_NAMES: Record<string, string> = {
   NM: 'NoMod',
   HD: 'Hidden',
   HR: 'Hard Rock',
@@ -192,9 +193,9 @@ export const QUALIFIER_SESSION_STATUS_KIND = {
   LIVE: 'live',
   COMPLETED: 'success',
   VOID: 'muted',
-}
+} as const
 
-export const BRACKET_SECTIONS = ['WINNERS', 'LOSERS', 'GRAND_FINAL', 'GRAND_FINAL_RESET']
+export const BRACKET_SECTIONS = ['WINNERS', 'LOSERS', 'GRAND_FINAL', 'GRAND_FINAL_RESET'] as const
 export const BRACKET_SECTION_LABEL_KEYS = {
   WINNERS: 'labels.bracketSection.WINNERS',
   LOSERS: 'labels.bracketSection.LOSERS',
@@ -213,7 +214,7 @@ export const MATCH_STATUS_KIND = {
   LIVE: 'live',
   COMPLETED: 'success',
   FORFEIT: 'danger',
-}
+} as const
 
 export const GAME_STATUS_LABEL_KEYS = {
   ACTIVE: 'labels.gameStatus.ACTIVE',
@@ -228,7 +229,7 @@ export const GAME_STATUS_KIND = {
   REPLAYED: 'muted',
   DISCONNECT_REVIEW: 'warning',
   VOID: 'muted',
-}
+} as const
 
 export const BAN_PICK_PHASE_LABEL_KEYS = {
   BAN: 'labels.banPickPhase.BAN',
@@ -241,7 +242,11 @@ export const ROLE_LABEL_KEYS = {
   SUPER_ADMIN: 'labels.role.SUPER_ADMIN',
 }
 
-export function labelOf(map, key, fallback = '—', tFn = t) {
+type LabelKey = string | number | null | undefined
+type Translate = (key: string) => string
+type SlotOrder = { category: SlotCategory; orderIndex?: number | null }
+
+export function labelOf(map: Record<string, string> | null, key: LabelKey, fallback = '—', tFn: Translate = t) {
   if (key === null || key === undefined || key === '') return fallback
   const entry = map ? map[key] : undefined
   if (entry === undefined) return String(key)
@@ -249,44 +254,44 @@ export function labelOf(map, key, fallback = '—', tFn = t) {
   return entry
 }
 
-export const formatLabel = (key, tFn = t) => labelOf(FORMAT_LABEL_KEYS, key, '—', tFn)
-export const formatShortLabel = (key, tFn = t) => labelOf(FORMAT_SHORT_KEYS, key, '', tFn)
-export const draftTimingLabel = (key, tFn = t) => labelOf(DRAFT_TIMING_LABEL_KEYS, key, '—', tFn)
-export const draftStatusLabel = (key, tFn = t) => labelOf(DRAFT_STATUS_LABEL_KEYS, key, '—', tFn)
-export const draftOrderSortLabel = (key, tFn = t) => labelOf(DRAFT_ORDER_SORT_LABEL_KEYS, key, '—', tFn)
-export const tournamentStatusLabel = (key, tFn = t) => labelOf(TOURNAMENT_STATUS_LABEL_KEYS, key, '—', tFn)
-export const seedingMethodLabel = (key, tFn = t) => labelOf(SEEDING_METHOD_LABEL_KEYS, key, '—', tFn)
-export const bracketTypeLabel = (key, tFn = t) => labelOf(BRACKET_TYPE_LABEL_KEYS, key, '—', tFn)
-export const staffRoleLabel = (key, tFn = t) => labelOf(STAFF_ROLE_LABEL_KEYS, key, '—', tFn)
-export const roleLabel = (key, tFn = t) => labelOf(ROLE_LABEL_KEYS, key, '—', tFn)
-export const registrationStatusLabel = (key, tFn = t) => labelOf(REGISTRATION_STATUS_LABEL_KEYS, key, '—', tFn)
-export const teamStatusLabel = (key, tFn = t) => labelOf(TEAM_STATUS_LABEL_KEYS, key, '—', tFn)
-export const joinRequestStatusLabel = (key, tFn = t) => labelOf(JOIN_REQUEST_STATUS_LABEL_KEYS, key, '—', tFn)
-export const stageTypeLabel = (key, tFn = t) => labelOf(STAGE_TYPE_LABEL_KEYS, key, '—', tFn)
-export const slotNameLocal = (key, tFn = t) => labelOf(SLOT_NAME_LOCAL_KEYS, key, '', tFn)
-export const qualifierSessionStatusLabel = (key, tFn = t) => labelOf(QUALIFIER_SESSION_STATUS_LABEL_KEYS, key, '—', tFn)
-export const bracketSectionLabel = (key, tFn = t) => labelOf(BRACKET_SECTION_LABEL_KEYS, key, '—', tFn)
-export const matchStatusLabel = (key, tFn = t) => labelOf(MATCH_STATUS_LABEL_KEYS, key, '—', tFn)
-export const gameStatusLabel = (key, tFn = t) => labelOf(GAME_STATUS_LABEL_KEYS, key, '—', tFn)
-export const banPickPhaseLabel = (key, tFn = t) => labelOf(BAN_PICK_PHASE_LABEL_KEYS, key, '—', tFn)
+export const formatLabel = (key: LabelKey, tFn: Translate = t) => labelOf(FORMAT_LABEL_KEYS, key, '—', tFn)
+export const formatShortLabel = (key: LabelKey, tFn: Translate = t) => labelOf(FORMAT_SHORT_KEYS, key, '', tFn)
+export const draftTimingLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_TIMING_LABEL_KEYS, key, '—', tFn)
+export const draftStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_STATUS_LABEL_KEYS, key, '—', tFn)
+export const draftOrderSortLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_ORDER_SORT_LABEL_KEYS, key, '—', tFn)
+export const tournamentStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(TOURNAMENT_STATUS_LABEL_KEYS, key, '—', tFn)
+export const seedingMethodLabel = (key: LabelKey, tFn: Translate = t) => labelOf(SEEDING_METHOD_LABEL_KEYS, key, '—', tFn)
+export const bracketTypeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BRACKET_TYPE_LABEL_KEYS, key, '—', tFn)
+export const staffRoleLabel = (key: LabelKey, tFn: Translate = t) => labelOf(STAFF_ROLE_LABEL_KEYS, key, '—', tFn)
+export const roleLabel = (key: LabelKey, tFn: Translate = t) => labelOf(ROLE_LABEL_KEYS, key, '—', tFn)
+export const registrationStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(REGISTRATION_STATUS_LABEL_KEYS, key, '—', tFn)
+export const teamStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(TEAM_STATUS_LABEL_KEYS, key, '—', tFn)
+export const joinRequestStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(JOIN_REQUEST_STATUS_LABEL_KEYS, key, '—', tFn)
+export const stageTypeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(STAGE_TYPE_LABEL_KEYS, key, '—', tFn)
+export const slotNameLocal = (key: LabelKey, tFn: Translate = t) => labelOf(SLOT_NAME_LOCAL_KEYS, key, '', tFn)
+export const qualifierSessionStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(QUALIFIER_SESSION_STATUS_LABEL_KEYS, key, '—', tFn)
+export const bracketSectionLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BRACKET_SECTION_LABEL_KEYS, key, '—', tFn)
+export const matchStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(MATCH_STATUS_LABEL_KEYS, key, '—', tFn)
+export const gameStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(GAME_STATUS_LABEL_KEYS, key, '—', tFn)
+export const banPickPhaseLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BAN_PICK_PHASE_LABEL_KEYS, key, '—', tFn)
 
 /** Builds the canonical slot label: TB, or category + orderIndex (e.g. NM1). */
-export function slotLabel(category, orderIndex) {
+export function slotLabel(category: string | null | undefined, orderIndex?: number | null) {
   if (!category) return '—'
   if (category === 'TB') return 'TB'
   return orderIndex === null || orderIndex === undefined ? category : `${category}${orderIndex}`
 }
 
 /** Extract the slot category from a server generated label like 'HR2' or 'TB'. */
-export function categoryFromLabel(label) {
+export function categoryFromLabel(label: unknown): SlotCategory | null {
   if (!label || typeof label !== 'string') return null
   const m = /^(NM|HD|HR|DT|FM|TB)/.exec(label.toUpperCase())
-  return m ? m[1] : null
+  return m ? m[1] as SlotCategory : null
 }
 
 /** Sort slots: NM → HD → HR → DT → FM → TB then orderIndex. */
-export function sortSlots(slots = []) {
-  const order = (c) => {
+export function sortSlots<T extends SlotOrder>(slots: readonly T[] = []) {
+  const order = (c: SlotCategory) => {
     const i = SLOT_CATEGORIES.indexOf(c)
     return i === -1 ? 99 : i
   }
@@ -298,9 +303,9 @@ export function sortSlots(slots = []) {
 }
 
 /** Group slots into [{category, name, slots:[]}] in canonical category order. */
-export function groupSlotsByCategory(slots = []) {
+export function groupSlotsByCategory<T extends SlotOrder>(slots: readonly T[] = []) {
   const sorted = sortSlots(slots)
-  const groups = []
+  const groups: { category: SlotCategory; name: string; slots: T[] }[] = []
   for (const slot of sorted) {
     const cat = slot.category || 'NM'
     let group = groups.find((g) => g.category === cat)
@@ -314,13 +319,13 @@ export function groupSlotsByCategory(slots = []) {
 }
 
 /** Side identification for match entrants (never colour alone). */
-export function entrantSide(side) {
+export function entrantSide(side: number) {
   return side === 1
     ? { side: 1, letter: 'A', label: 'SIDE A', color: 'var(--side-a)', ink: 'var(--side-a-ink)' }
     : { side: 2, letter: 'B', label: 'SIDE B', color: 'var(--side-b)', ink: 'var(--side-b-ink)' }
 }
 
-export const OSU_MATCH_URL = (mpLink) => {
+export const OSU_MATCH_URL = (mpLink: LabelKey) => {
   if (!mpLink) return null
   const raw = String(mpLink).trim()
   if (/^\d+$/.test(raw)) return `https://osu.ppy.sh/community/matches/${raw}`
@@ -329,8 +334,8 @@ export const OSU_MATCH_URL = (mpLink) => {
   return null
 }
 
-export const OSU_BEATMAP_URL = (beatmapId) =>
-  beatmapId ? `https://osu.ppy.sh/beatmaps/${encodeURIComponent(beatmapId)}` : null
+export const OSU_BEATMAP_URL = (beatmapId: LabelKey) =>
+  beatmapId ? `https://osu.ppy.sh/beatmaps/${encodeURIComponent(String(beatmapId))}` : null
 
-export const OSU_USER_URL = (osuUserId) =>
-  osuUserId ? `https://osu.ppy.sh/users/${encodeURIComponent(osuUserId)}` : null
+export const OSU_USER_URL = (osuUserId: LabelKey) =>
+  osuUserId ? `https://osu.ppy.sh/users/${encodeURIComponent(String(osuUserId))}` : null

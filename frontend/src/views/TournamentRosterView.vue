@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { RosterEntry } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { registrations as registrationsApi } from '@/api'
@@ -19,7 +21,7 @@ const ctx = useTournamentContext()
 const auth = useAuthStore()
 const t = computed(() => ctx?.detail.value || null)
 
-const roster = useAsync((id, signal) => registrationsApi.roster(id, { signal }))
+const roster = useAsync((id: ApiId, signal: AbortSignal) => registrationsApi.roster(id, { signal }))
 function load() {
   if (t.value) roster.run(t.value.id)
 }
@@ -52,7 +54,7 @@ const rows = computed(() => {
   return sorted
 })
 
-function toggle(id) {
+function toggle(id: number) {
   const next = new Set(expanded.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
@@ -60,7 +62,7 @@ function toggle(id) {
 }
 
 const myId = computed(() => auth.user?.osuUserId ?? null)
-function isMine(e) {
+function isMine(e: RosterEntry) {
   if (myId.value == null) return false
   if (e.osuUserId === myId.value) return true
   return (e.team?.members || []).some((m) => m.osuUserId === myId.value)
@@ -119,7 +121,7 @@ function isMine(e) {
                   <UserAvatar :name="e.team?.tag || e.displayName" :size="30" />
                   <div class="ros__names">
                     <span class="ros__name" :title="e.displayName">
-                      <a v-if="!isTeam && e.osuUserId" :href="OSU_USER_URL(e.osuUserId)" target="_blank" rel="noopener noreferrer">{{ e.displayName || '—' }}</a>
+                      <a v-if="!isTeam && e.osuUserId" :href="OSU_USER_URL(e.osuUserId) ?? undefined" target="_blank" rel="noopener noreferrer">{{ e.displayName || '—' }}</a>
                       <template v-else>{{ e.displayName || '—' }}</template>
                     </span>
                     <span v-if="e.team?.tag" class="ros__tag tm-num">[{{ e.team.tag }}]</span>

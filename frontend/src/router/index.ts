@@ -1,11 +1,23 @@
 import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    titleKey?: string
+    tournamentTab?: boolean
+    requiresAuth?: boolean
+    console?: boolean
+    layout?: 'bare'
+    public?: boolean
+  }
+}
 import { useAuthStore } from '@/stores/auth'
 import { i18n, t } from '@/i18n'
 
 const HomeView = () => import('@/views/HomeView.vue')
 
-const tournamentChildren = [
+const tournamentChildren: RouteRecordRaw[] = [
   { path: '', name: 'tournament', redirect: (to) => ({ name: 'tournament-overview', params: to.params }) },
   {
     path: 'overview',
@@ -57,7 +69,7 @@ const tournamentChildren = [
   },
 ]
 
-const consoleChildren = [
+const consoleChildren: RouteRecordRaw[] = [
   { path: '', name: 'console', redirect: (to) => ({ name: 'console-overview', params: to.params }) },
   { path: 'overview', name: 'console-overview', component: () => import('@/views/console/StaffOverviewView.vue'), meta: { titleKey: 'meta.consoleOverview' } },
   { path: 'registrations', name: 'console-registrations', component: () => import('@/views/console/StaffRegistrationsView.vue'), meta: { titleKey: 'meta.consoleRegistrations' } },
@@ -70,7 +82,7 @@ const consoleChildren = [
   { path: 'obs', name: 'console-obs', component: () => import('@/views/console/StaffObsView.vue'), meta: { titleKey: 'meta.consoleObs' } },
 ]
 
-const routes = [
+const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: HomeView, meta: { titleKey: 'meta.home' } },
   { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { titleKey: 'meta.login' } },
   {
@@ -169,7 +181,7 @@ router.beforeEach(async (to) => {
 export function updateDocumentTitle(to = router.currentRoute.value) {
   if (typeof document === 'undefined' || !to) return
   const titled = [...to.matched].reverse().find((r) => typeof r.meta?.titleKey === 'string')
-  const title = titled ? t(titled.meta.titleKey) : ''
+  const title = titled?.meta.titleKey ? t(titled.meta.titleKey) : ''
   document.title = title ? `${title} · Tourney Manager` : 'Tourney Manager'
 }
 

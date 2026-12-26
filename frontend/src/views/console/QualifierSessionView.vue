@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { QualifierEntrant, QualifierImportSummary, QualifierScore, QualifierSessionStatus, SlotView } from '@/api/types'
+import type { SessionUpdateInput } from '@/api/inputs'
+import type { ApiError } from '@/api/client'
+import type { QualifierDetail } from '@/api/types'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -27,7 +31,7 @@ const standingsTo = computed(() => ({ name: 'tournament-standings', params: { id
 
 const MAX_SCORE = 9999999999
 
-function describeError(e, fallback = t('common.operationFailed')) {
+function describeError(e: unknown, fallback = t('common.operationFailed')) {
   const err = toApiError(e)
   if (err.code === 'ABORTED') return ''
   if (err.status === 401) return t('qualifier.err401')
@@ -40,11 +44,11 @@ function describeError(e, fallback = t('common.operationFailed')) {
 }
 
 /* --------------------------------------------------------------- load */
-const detail = ref(null)
+const detail = ref<QualifierDetail | null>(null)
 const loading = ref(true)
-const error = ref(null)
-const lastUpdated = ref(null)
-const myPermissions = ref(null)
+const error = ref<Pick<ApiError, 'status' | 'code' | 'message'> | null>(null)
+const lastUpdated = ref<Date | null>(null)
+const myPermissions = ref<string[] | null>(null)
 
 const errorTitle = computed(() => {
   const s = error.value?.status
@@ -92,11 +96,11 @@ const session = computed(() => detail.value?.session || null)
 const slots = computed(() => sortSlots(detail.value?.slots || []))
 const entrants = computed(() => detail.value?.entrants || [])
 const scoreMap = computed(() => {
-  const map = new Map()
+  const map = new Map<string, QualifierScore>()
   for (const s of detail.value?.scores || []) map.set(`${s.entrantId}:${s.slotId}`, s)
   return map
 })
-const cell = (entrantId, slotId) => scoreMap.value.get(`${entrantId}:${slotId}`) || null
+const cell = (entrantId: number, slotId: number) => scoreMap.value.get(`${entrantId}:${slotId}`) || null
 
 const rows = computed(() =>
   entrants.value.map((e) => {
@@ -144,7 +148,8 @@ const sourceMix = computed(() => {
 })
 
 /* ----------------------------------------------------- status changes */
-const NEXT = { SCHEDULED: ['LIVE', 'VOID'], LIVE: ['COMPLETED', 'VOID'], COMPLETED: ['VOID'], VOID: [] }
+type SessionTransition = Exclude<QualifierSessionStatus, 'SCHEDULED'>
+const NEXT: Record<QualifierSessionStatus, SessionTransition[]> = { SCHEDULED: ['LIVE', 'VOID'], LIVE: ['COMPLETED', 'VOID'], COMPLETED: ['VOID'], VOID: [] }
 const TRANSITION_TEXT = {
   LIVE: 'qualifier.startSession',
   COMPLETED: 'qualifier.completeSession',
@@ -153,7 +158,7 @@ const TRANSITION_TEXT = {
 const transitions = computed(() => (session.value ? NEXT[session.value.status] || [] : []))
 const statusBusy = ref('')
 
-async function changeStatus(status) {
+async function changeStatus(status: SessionTransition) {
   if (status === 'VOID') {
     try {
       await ElMessageBox.confirm(
@@ -185,7 +190,7 @@ async function changeStatus(status) {
 }
 
 /* ------------------------------------------------------ edit session */
-const sessionDialog = reactive({ open: false, saving: false, name: '', mpLink: '', playedAt: null, errors: {} })
+const sessionDialog = reactive({ open: false, saving: false, name: '', mpLink: '', playedAt: null as string | null, errors: {} as Record<string, string> })
 function openSessionEdit() {
   const s = session.value
   sessionDialog.name = s?.name || ''
@@ -196,14 +201,15 @@ function openSessionEdit() {
 }
 async function saveSession() {
   const s = session.value
-  const errors = {}
+  if (!s) return
+  const errors: Record<string, string> = {}
   const name = sessionDialog.name.trim()
   if (!name) errors.name = t('qualifier.sessionNameRequired')
   else if (name.length > 80) errors.name = t('qualifier.sessionNameMax')
   if (sessionDialog.mpLink.length > 255) errors.mpLink = t('qualifier.mpLinkTooLong')
   sessionDialog.errors = errors
   if (Object.keys(errors).length) return
-  const body = {}
+  const body: SessionUpdateInput = {}
   if (name !== (s.name || '')) body.name = name
   if (sessionDialog.mpLink.trim() !== (s.mpLink || '')) body.mpLink = sessionDialog.mpLink.trim()
   if (sessionDialog.playedAt && sessionDialog.playedAt !== s.playedAt) body.playedAt = sessionDialog.playedAt
@@ -228,7 +234,7 @@ async function saveSession() {
 }
 
 /* ------------------------------------------------------------ import */
-const importForm = reactive({ mpLink: '', touched: false, loading: false, error: '', summary: null })
+const importForm = reactive({ mpLink: '', touched: false, loading: false, error: '', summary: null as QualifierImportSummary | null })
 async function runImport() {
   const link = importForm.mpLink.trim()
   importForm.error = ''
@@ -252,9 +258,11 @@ async function runImport() {
 }
 
 /* ---------------------------------------------------- score editor */
-const editor = reactive({ open: false, entrant: null, focusSlotId: null, rows: [], savingAll: false })
+const editor = reactive({ open: false, entrant: null as QualifierEntrant | null, focusSlotId: null as number | null, rows: [] as ScoreFormRow[], savingAll: false })
 
-function toFormRow(slot, entrantId) {
+type ScoreFormRow = ReturnType<typeof toFormRow>
+
+function toFormRow(slot: SlotView, entrantId: number) {
   const c = cell(entrantId, slot.id)
   const values = {
     score: c ? Number(c.score) : null,
@@ -276,7 +284,7 @@ function toFormRow(slot, entrantId) {
   })
 }
 
-async function openEditor(entrant, focusSlotId = null) {
+async function openEditor(entrant: QualifierEntrant, focusSlotId: number | null = null) {
   editor.entrant = entrant
   editor.focusSlotId = focusSlotId
   editor.rows = slots.value.map((s) => toFormRow(s, entrant.entrantId))
@@ -294,7 +302,7 @@ async function openEditor(entrant, focusSlotId = null) {
   }
 }
 
-const isDirty = (r) =>
+const isDirty = (r: ScoreFormRow) =>
   r.score !== r.original.score ||
   r.accuracy !== r.original.accuracy ||
   r.maxCombo !== r.original.maxCombo ||
@@ -302,7 +310,7 @@ const isDirty = (r) =>
 const dirtyRows = computed(() => editor.rows.filter((r) => isDirty(r) && r.score !== null && r.score !== undefined))
 const anyDirty = computed(() => editor.rows.some(isDirty))
 
-function validateRow(r) {
+function validateRow(r: ScoreFormRow) {
   if (r.score === null || r.score === undefined) return t('qualifier.scoreRequired')
   if (!Number.isInteger(r.score) || r.score < 0 || r.score > MAX_SCORE) return t('qualifier.scoreInvalid')
   if (r.accuracy != null && (r.accuracy < 0 || r.accuracy > 100)) return t('qualifier.accInvalid')
@@ -311,10 +319,10 @@ function validateRow(r) {
   return ''
 }
 
-async function saveRow(r, { reload = true } = {}) {
+async function saveRow(r: ScoreFormRow, { reload = true } = {}) {
   r.error = validateRow(r)
   r.saved = false
-  if (r.error) return false
+  if (r.error || r.score == null || !editor.entrant) return false
   r.saving = true
   const body = {
     score: r.score,
@@ -355,11 +363,13 @@ async function saveAll() {
   else ElMessage.warning(t('qualifier.savedPartial', { ok, total: list.length }))
 }
 
-function resetRow(r) {
+function resetRow(r: ScoreFormRow) {
   Object.assign(r, { ...r.original, error: '', saved: false })
 }
 
-async function deleteRow(r) {
+async function deleteRow(r: ScoreFormRow) {
+  const entrant = editor.entrant
+  if (!entrant) return
   if (!r.exists) {
     resetRow(r)
     return
@@ -367,7 +377,7 @@ async function deleteRow(r) {
   try {
     await ElMessageBox.confirm(
       t('qualifier.deleteScoreConfirm', {
-        name: editor.entrant.displayName,
+        name: entrant.displayName,
         slot: r.slot.label,
         score: formatScore(r.original.score),
       }),
@@ -385,7 +395,7 @@ async function deleteRow(r) {
   r.deleting = true
   r.error = ''
   try {
-    await qualifiersApi.deleteScore(sid.value, editor.entrant.entrantId, r.slot.id)
+    await qualifiersApi.deleteScore(sid.value, entrant.entrantId, r.slot.id)
     const empty = { score: null, accuracy: null, maxCombo: null, mods: '' }
     Object.assign(r, empty, { original: { ...empty }, exists: false, source: null, saved: false })
     ElMessage.success(t('qualifier.deletedScoreToast', { slot: r.slot.label }))
@@ -397,7 +407,7 @@ async function deleteRow(r) {
   }
 }
 
-async function closeEditor(done) {
+async function closeEditor(done?: () => void) {
   if (anyDirty.value && !editor.savingAll) {
     try {
       await ElMessageBox.confirm(t('qualifier.closeDirtyConfirm'), t('common.discardChanges'), {
@@ -428,15 +438,15 @@ onBeforeRouteLeave(async () => {
 })
 
 /* ------------------------------------------------------------- misc */
-const expandedCards = ref(new Set())
-function toggleCard(id) {
+const expandedCards = ref(new Set<number>())
+function toggleCard(id: number) {
   const next = new Set(expandedCards.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expandedCards.value = next
 }
 
-function accText(v) {
+function accText(v: number | null | undefined) {
   return v === null || v === undefined ? '' : `${formatDecimal(v, 2)}%`
 }
 
@@ -481,7 +491,7 @@ watch(
             <span class="tm-sm tm-num">
               <TmIcon name="clock" :size="14" /> {{ session.playedAt ? `${formatDateTime(session.playedAt)} ${t('common.timezoneUtc8')}` : t('qualifier.timeTbd') }}
             </span>
-            <a v-if="OSU_MATCH_URL(session.mpLink)" class="tm-sm qs-hero__mp" :href="OSU_MATCH_URL(session.mpLink)" target="_blank" rel="noopener noreferrer">
+            <a v-if="OSU_MATCH_URL(session.mpLink)" class="tm-sm qs-hero__mp" :href="OSU_MATCH_URL(session.mpLink) ?? undefined" target="_blank" rel="noopener noreferrer">
               mp #{{ session.mpMatchId || session.mpLink }} <TmIcon name="external" :size="13" />
             </a>
             <span v-if="session.createdByUsername" class="tm-xs tm-muted">{{ t('common.createdBy', { name: session.createdByUsername }) }}</span>
@@ -559,7 +569,7 @@ watch(
           <div v-if="importForm.summary" class="qs-summary" role="status">
             <p class="qs-summary__head">
               <TmIcon name="check" :size="16" /> {{ t('qualifier.importDone') }}
-              <a v-if="OSU_MATCH_URL(importForm.summary.mpLink)" :href="OSU_MATCH_URL(importForm.summary.mpLink)" target="_blank" rel="noopener noreferrer" class="tm-num">
+              <a v-if="OSU_MATCH_URL(importForm.summary.mpLink)" :href="OSU_MATCH_URL(importForm.summary.mpLink) ?? undefined" target="_blank" rel="noopener noreferrer" class="tm-num">
                 mp #{{ importForm.summary.matchId }}
               </a>
             </p>
@@ -634,14 +644,14 @@ watch(
                       class="qs-cell"
                       :class="{ 'is-empty': !cell(r.entrantId, s.id), 'is-mp': cell(r.entrantId, s.id)?.source === 'MP_IMPORT' }"
                       :disabled="!canEdit"
-                      :aria-label="t('qualifier.cellAria', { name: r.displayName, slot: s.label, score: cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id).score) : t('qualifier.notEntered') })"
+                      :aria-label="t('qualifier.cellAria', { name: r.displayName, slot: s.label, score: cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id)?.score) : t('qualifier.notEntered') })"
                       @click="openEditor(r, s.id)"
                     >
                       <template v-if="cell(r.entrantId, s.id)">
-                        <span class="qs-cell__score tm-num">{{ formatScore(cell(r.entrantId, s.id).score) }}</span>
+                        <span class="qs-cell__score tm-num">{{ formatScore(cell(r.entrantId, s.id)?.score) }}</span>
                         <span class="qs-cell__sub tm-num">
-                          {{ accText(cell(r.entrantId, s.id).accuracy) }}
-                          <span class="qs-src">{{ cell(r.entrantId, s.id).source === 'MP_IMPORT' ? 'MP' : t('qualifier.sourceManual') }}</span>
+                          {{ accText(cell(r.entrantId, s.id)?.accuracy) }}
+                          <span class="qs-src">{{ cell(r.entrantId, s.id)?.source === 'MP_IMPORT' ? 'MP' : t('qualifier.sourceManual') }}</span>
                         </span>
                       </template>
                       <span v-else class="qs-cell__empty">—</span>
@@ -680,11 +690,11 @@ watch(
                   <li v-for="s in slots" :key="s.id">
                     <SlotTicket :category="s.category" :label="s.label" size="sm" />
                     <span class="tm-num qs-card__score" :class="{ 'tm-muted': !cell(r.entrantId, s.id) }">
-                      {{ cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id).score) : t('qualifier.notEntered') }}
+                      {{ cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id)?.score) : t('qualifier.notEntered') }}
                     </span>
                     <span class="tm-xs tm-muted tm-num">
-                      {{ cell(r.entrantId, s.id) ? accText(cell(r.entrantId, s.id).accuracy) : '' }}
-                      <span v-if="cell(r.entrantId, s.id)" class="qs-src">{{ cell(r.entrantId, s.id).source === 'MP_IMPORT' ? 'MP' : t('qualifier.sourceManual') }}</span>
+                      {{ cell(r.entrantId, s.id) ? accText(cell(r.entrantId, s.id)?.accuracy) : '' }}
+                      <span v-if="cell(r.entrantId, s.id)" class="qs-src">{{ cell(r.entrantId, s.id)?.source === 'MP_IMPORT' ? 'MP' : t('qualifier.sourceManual') }}</span>
                     </span>
                   </li>
                 </ul>

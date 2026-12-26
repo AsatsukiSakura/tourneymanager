@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -20,7 +20,7 @@ import {
 
 /**
  * Mono uppercase status stamp. Either pass kind + label directly, or `type` + `status`
- * to resolve them from labels.js. Text is always present — never colour alone.
+ * to resolve them from labels.ts. Text is always present — never colour alone.
  *
  * kind: neutral | accent | signal | live | success | warning | danger | muted
  * type: tournament | registration | team | session | match | game
@@ -37,7 +37,7 @@ const props = defineProps({
 
 const { t } = useI18n()
 
-const MAPS = {
+const MAPS: Partial<Record<string, [Record<string, string>, Record<string, string>]>> = {
   draft: [DRAFT_STATUS_LABEL_KEYS, DRAFT_STATUS_KIND],
   tournament: [TOURNAMENT_STATUS_LABEL_KEYS, TOURNAMENT_STATUS_KIND],
   registration: [REGISTRATION_STATUS_LABEL_KEYS, REGISTRATION_STATUS_KIND],

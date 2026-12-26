@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { FormInstance } from 'element-plus'
+import type { TournamentDetail } from '@/api/types'
+import type { TournamentInput } from '@/api/inputs'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -22,18 +26,23 @@ import { useIsMobile } from '@/composables/useMediaQuery'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   mode: { type: String, default: 'create' },
-  tournament: { type: Object, default: null },
+  tournament: { type: Object as PropType<TournamentDetail | null>, default: null },
 })
-const emit = defineEmits(['update:modelValue', 'saved'])
+const emit = defineEmits<{ 'update:modelValue': [open: boolean]; saved: [tournament: TournamentDetail] }>()
 
 const { t: tr } = useI18n()
 const isMobile = useIsMobile()
-const formRef = ref(null)
+const formRef = ref<FormInstance | null>(null)
 const saving = ref(false)
 const serverError = ref('')
-const fieldErrors = ref({})
+const fieldErrors = ref<Record<string, string>>({})
 
-function blank() {
+type TournamentForm = Omit<Required<TournamentInput>, 'minBws' | 'maxBws'> & {
+  minBws: number | '' | null
+  maxBws: number | '' | null
+}
+
+function blank(): TournamentForm {
   return {
     name: '',
     ruleset: 'OSU',
@@ -69,9 +78,11 @@ watch(
     Object.assign(form, blank())
     if (isEdit.value && props.tournament) {
       const t = props.tournament
-      for (const k of Object.keys(form)) {
-        if (t[k] !== undefined && t[k] !== null) form[k] = t[k]
+      function copyField<K extends keyof TournamentForm>(key: K) {
+        const value: TournamentForm[K] | undefined = t[key]
+        if (value != null) form[key] = value
       }
+      for (const key of Object.keys(form) as (keyof TournamentForm)[]) copyField(key)
       if (t.minBws != null) form.minBws = Number(t.minBws)
       if (t.maxBws != null) form.maxBws = Number(t.maxBws)
     }
@@ -88,17 +99,17 @@ const rules = computed(() => ({
   description: [{ max: 2000, message: tr('tournament.form.descriptionMax'), trigger: 'blur' }],
 }))
 
-function nullable(v) {
+function nullable(v: string | null | undefined) {
   return v === '' || v === undefined ? null : v
 }
 
-function intOrNull(v) {
+function intOrNull(v: string | number | null | undefined) {
   if (v === '' || v === null || v === undefined) return null
   const n = Number(v)
   return Number.isFinite(n) ? Math.trunc(n) : null
 }
 
-function payload() {
+function payload(): TournamentInput {
   return {
     name: form.name.trim(),
     ruleset: form.ruleset,
@@ -128,7 +139,7 @@ async function submit() {
   fieldErrors.value = {}
   let valid = false
   try {
-    valid = await formRef.value.validate()
+    valid = (await formRef.value?.validate()) ?? false
   } catch {
     valid = false
   }
@@ -142,10 +153,12 @@ async function submit() {
     fieldErrors.value = { teamMaxSize: tr('tournament.form.teamSizeError') }
     return
   }
+  const tournament = props.tournament
+  if (isEdit.value && !tournament) return
   saving.value = true
   try {
-    const res = isEdit.value
-      ? await tournamentsApi.update(props.tournament.id, body)
+    const res = isEdit.value && tournament
+      ? await tournamentsApi.update(tournament.id, body)
       : await tournamentsApi.create(body)
     ElMessage.success(isEdit.value ? tr('tournament.form.savedToast') : tr('tournament.form.createdToast'))
     emit('saved', res)

@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { MatchGame, MatchEntrant } from '@/api/types'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SlotTicket from './SlotTicket.vue'
@@ -8,9 +10,9 @@ import { formatScore } from '@/utils/format'
 
 /** Ordered list of games with counted/excluded stamps. */
 const props = defineProps({
-  games: { type: Array, default: () => [] },
-  entrant1: { type: Object, default: null },
-  entrant2: { type: Object, default: null },
+  games: { type: Array as PropType<MatchGame[]>, default: () => [] },
+  entrant1: { type: Object as PropType<MatchEntrant | null>, default: null },
+  entrant2: { type: Object as PropType<MatchEntrant | null>, default: null },
   showReviewNote: { type: Boolean, default: false },
 })
 

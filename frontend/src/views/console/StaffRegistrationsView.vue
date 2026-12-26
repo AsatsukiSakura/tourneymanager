@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { RegistrationView } from '@/api/types'
+import type { ReviewTarget, ReviewDecision } from '@/components/console/consoleContext'
+import type { ApiId } from '@/api'
+import type { Query } from '@/api/client'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -36,7 +40,7 @@ const tid = computed(() => c.id.value)
 const STATUSES = ['PENDING', 'WAITLISTED', 'APPROVED', 'REJECTED', 'WITHDRAWN']
 const PAGE_SIZE = 20
 
-const status = ref(route.query.status === 'all' ? '' : STATUSES.includes(route.query.status) ? route.query.status : 'PENDING')
+const status = ref(route.query.status === 'all' ? '' : (STATUSES.find((value) => value === route.query.status) ?? 'PENDING'))
 const page = ref(Math.max(1, Number(route.query.page) || 1))
 
 const filterOptions = computed(() => [
@@ -44,7 +48,7 @@ const filterOptions = computed(() => [
   ...STATUSES.map((s) => ({ value: s, label: registrationStatusLabel(s, tr) })),
 ])
 
-const list = useAsync((id, params, signal) => registrationsApi.list(id, params, { signal }))
+const list = useAsync((id: ApiId, params: Query, signal: AbortSignal) => registrationsApi.list(id, params, { signal }))
 const rows = computed(() => (Array.isArray(list.data.value?.items) ? list.data.value.items : []))
 const total = computed(() => list.data.value?.total ?? 0)
 
@@ -78,21 +82,21 @@ function onFilter() {
 
 
 /* ---------------------------------------------------------------- review */
-const dialog = ref({ open: false, row: null, target: '' })
+const dialog = ref<{ open: boolean; row: RegistrationView | null; target: ReviewTarget | '' }>({ open: false, row: null, target: '' })
 const reviewing = ref(false)
 const reviewError = ref('')
 
-function actionsFor(row) {
+function actionsFor(row: RegistrationView) {
   const edges = REVIEW_EDGES[row.status] || []
   return REVIEW_ACTIONS.filter((a) => edges.includes(a.status))
 }
 
-function openReview(row, target) {
+function openReview(row: RegistrationView, target: ReviewTarget) {
   reviewError.value = ''
   dialog.value = { open: true, row, target }
 }
 
-async function confirmReview({ status: target, note }) {
+async function confirmReview({ status: target, note }: ReviewDecision) {
   const row = dialog.value.row
   if (!row) return
   reviewing.value = true
@@ -123,7 +127,7 @@ const dialogWarning = computed(() => {
   return issues.length ? tr('console.registrations.warnPrefix', { issues: issues.join('、') }) : ''
 })
 
-function outOfRange(row) {
+function outOfRange(row: RegistrationView) {
   const d = t.value
   if (!d) return false
   if (d.minRank != null && row.rank < d.minRank) return true
@@ -197,7 +201,7 @@ function outOfRange(row) {
             <tbody>
               <tr v-for="row in rows" :key="row.id" :class="{ 'rv__row--warn': outOfRange(row) }">
                 <td>
-                  <a v-if="OSU_USER_URL(row.osuUserId)" :href="OSU_USER_URL(row.osuUserId)" target="_blank" rel="noopener noreferrer" class="rv__name">
+                  <a v-if="OSU_USER_URL(row.osuUserId)" :href="OSU_USER_URL(row.osuUserId) ?? undefined" target="_blank" rel="noopener noreferrer" class="rv__name">
                     {{ row.username }}
                   </a>
                   <span class="rv__uid tm-num">#{{ row.osuUserId }}</span>

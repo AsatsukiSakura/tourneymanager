@@ -1,4 +1,7 @@
-<script setup>
+<script setup lang="ts">
+import type { BracketType } from '@/api/types'
+import type { MatchSummary } from '@/api/types'
+import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -34,14 +37,14 @@ const tid = computed(() => c.id.value)
 const canBracket = computed(() => c.can('bracket') && !c.isArchived.value)
 const canMatch = computed(() => c.can('match'))
 
-const bracketReq = useAsync((id, signal) => bracketApi.get(id, { signal }))
-const matchesReq = useAsync((id, signal) => bracketApi.matches(id, {}, { signal }))
+const bracketReq = useAsync((id: ApiId, signal: AbortSignal) => bracketApi.get(id, { signal }))
+const matchesReq = useAsync((id: ApiId, signal: AbortSignal) => bracketApi.matches(id, {}, { signal }))
 const data = computed(() => bracketReq.data.value)
 const rounds = computed(() => (Array.isArray(data.value?.rounds) ? data.value.rounds : []))
 const matchList = computed(() => (Array.isArray(matchesReq.data.value) ? matchesReq.data.value : []))
 const exists = computed(() => (data.value?.totalMatches ?? 0) > 0 || matchList.value.length > 0)
 
-const isBye = (m) => !!(m.slot1Bye || m.slot2Bye)
+const isBye = (m: MatchSummary) => !!(m.slot1Bye || m.slot2Bye)
 const played = computed(
   () => matchList.value.filter((m) => m.status === 'LIVE' || m.status === 'FORFEIT' || (m.status === 'COMPLETED' && !isBye(m))).length,
 )
@@ -61,7 +64,7 @@ watch(tid, load, { immediate: true })
 
 /* ------------------------------------------------------------- generate */
 const BEST_OFS = [1, 3, 5, 7, 9, 11, 13, 15]
-const gen = reactive({ bracketType: 'SINGLE_ELIMINATION', bestOf: 5, force: false })
+const gen = reactive({ bracketType: 'SINGLE_ELIMINATION' as BracketType, bestOf: 5, force: false })
 const generating = ref(false)
 
 watch(
@@ -120,7 +123,7 @@ const viewOptions = computed(() => [
 
 const statusFilter = ref('')
 const statusOptions = computed(() => {
-  const count = (fn) => matchList.value.filter(fn).length
+  const count = (fn: (match: MatchSummary) => boolean) => matchList.value.filter(fn).length
   return [
     { value: '', label: tr('common.all'), count: matchList.value.length },
     { value: 'REVIEW', label: tr('console.bracket.filterReview'), count: count((m) => (m.pendingReviewCount || 0) > 0) },
@@ -141,32 +144,32 @@ const filtered = computed(() => {
   return [...list].sort((a, b) => (a.matchNumber ?? a.id) - (b.matchNumber ?? b.id))
 })
 
-function side(m, n) {
+function side(m: MatchSummary, n: 1 | 2) {
   const e = n === 1 ? m.entrant1 : m.entrant2
   const bye = n === 1 ? m.slot1Bye : m.slot2Bye
   if (e) return { name: e.displayName || '—', seed: formatSeed(e.seed), id: e.entrantId, empty: false }
   return { name: bye ? 'BYE' : 'TBD', seed: null, id: null, empty: true }
 }
-const isWinner = (m, n) => {
+const isWinner = (m: MatchSummary, n: 1 | 2) => {
   const e = n === 1 ? m.entrant1 : m.entrant2
   return e && m.winnerEntrantId != null && m.winnerEntrantId === e.entrantId
 }
 
 /* --------------------------------------------------------- match drawer */
-const selected = ref(null)
+const selected = ref<MatchSummary | null>(null)
 const drawerOpen = computed({
   get: () => !!selected.value,
   set: (v) => {
     if (!v) selected.value = null
   },
 })
-function select(m) {
+function select(m: MatchSummary) {
   selected.value = matchList.value.find((x) => x.id === m.id) || m
 }
-const refereeTo = (m) => ({ name: 'console-referee', params: { id: tid.value, matchId: String(m.id) } })
-const publicTo = (m) => ({ name: 'match-detail', params: { id: tid.value, matchId: String(m.id) } })
-const canOpenReferee = (m) => canMatch.value && !isBye(m)
-function matchLabel(id) {
+const refereeTo = (m: MatchSummary) => ({ name: 'console-referee', params: { id: tid.value, matchId: String(m.id) } })
+const publicTo = (m: MatchSummary) => ({ name: 'match-detail', params: { id: tid.value, matchId: String(m.id) } })
+const canOpenReferee = (m: MatchSummary) => canMatch.value && !isBye(m)
+function matchLabel(id: number) {
   const m = matchList.value.find((x) => x.id === id)
   return m ? `M${m.matchNumber ?? m.id}${m.roundName ? ` · ${m.roundName}` : ""}` : `#${id}`
 }
@@ -308,7 +311,7 @@ function matchLabel(id) {
                 <td class="tm-num tm-xs">{{ formatDateTime(m.scheduledAt) }}</td>
                 <td class="align-right">
                   <div class="bv__row-actions">
-                    <a v-if="OSU_MATCH_URL(m.mpLink)" :href="OSU_MATCH_URL(m.mpLink)" target="_blank" rel="noopener noreferrer" class="tm-xs">mp</a>
+                    <a v-if="OSU_MATCH_URL(m.mpLink)" :href="OSU_MATCH_URL(m.mpLink) ?? undefined" target="_blank" rel="noopener noreferrer" class="tm-xs">mp</a>
                     <TmButton v-if="canOpenReferee(m)" size="sm" variant="secondary" :to="refereeTo(m)" icon-left="flag">{{ tr('match.refereeDesk') }}</TmButton>
                     <TmButton v-else size="sm" variant="ghost" :to="publicTo(m)">{{ tr('common.view') }}</TmButton>
                   </div>
@@ -367,7 +370,7 @@ function matchLabel(id) {
         <div class="bv__d-actions">
           <TmButton v-if="canOpenReferee(selected)" variant="primary" block :to="refereeTo(selected)" icon-left="flag">{{ tr('console.bracket.openReferee') }}</TmButton>
           <TmButton variant="secondary" block :to="publicTo(selected)" icon-right="external">{{ tr('console.bracket.publicMatch') }}</TmButton>
-          <TmButton v-if="OSU_MATCH_URL(selected.mpLink)" variant="ghost" block :href="OSU_MATCH_URL(selected.mpLink)" icon-right="external">{{ tr('console.bracket.osuMpRecord') }}</TmButton>
+          <TmButton v-if="OSU_MATCH_URL(selected.mpLink)" variant="ghost" block :href="OSU_MATCH_URL(selected.mpLink) ?? undefined" icon-right="external">{{ tr('console.bracket.osuMpRecord') }}</TmButton>
         </div>
         <p class="tm-xs tm-muted">{{ tr('console.bracket.flowHint', { status: matchStatusLabel(selected.status, tr) }) }}</p>
       </div>

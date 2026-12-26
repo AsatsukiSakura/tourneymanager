@@ -1,4 +1,8 @@
-<script setup>
+<script setup lang="ts">
+import type { PropType } from 'vue'
+import type { TournamentDetail, MyJoinRequestView } from '@/api/types'
+import type { RouteLocationRaw } from 'vue-router'
+import type { ApiId } from '@/api'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -21,17 +25,17 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   teamId: { type: [Number, String, null], default: null },
-  tournament: { type: Object, required: true },
+  tournament: { type: Object as PropType<TournamentDetail>, required: true },
   authenticated: { type: Boolean, default: false },
   hasTeam: { type: Boolean, default: false },
-  myRequests: { type: Array, default: () => [] },
-  loginTo: { type: [Object, String], default: null },
+  myRequests: { type: Array as PropType<MyJoinRequestView[]>, default: () => [] },
+  loginTo: { type: [Object, String] as PropType<RouteLocationRaw | null>, default: null },
 })
 const emit = defineEmits(['update:modelValue', 'changed'])
 
 const { t } = useI18n()
 const isMobile = useIsMobile()
-const req = useAsync((id, signal) => teamsApi.get(id, { signal }))
+const req = useAsync((id: ApiId, signal: AbortSignal) => teamsApi.get(id, { signal }))
 const team = computed(() => req.data.value)
 
 const message = ref('')
@@ -39,7 +43,7 @@ const joining = ref(false)
 const joinError = ref('')
 
 watch(
-  () => [props.modelValue, props.teamId],
+  () => [props.modelValue, props.teamId] as const,
   ([open, id]) => {
     if (open && id) {
       message.value = ''
@@ -72,7 +76,7 @@ const block = computed(() => {
   const tm = team.value
   if (!tm && !limited.value) return ''
   if (!props.authenticated) return 'login'
-  if (isMember.value) return team.value.myRole === 'INVITED' ? t('team.drawer.blockInvited') : t('team.drawer.blockAlreadyIn')
+  if (isMember.value) return tm?.myRole === 'INVITED' ? t('team.drawer.blockInvited') : t('team.drawer.blockAlreadyIn')
   if (props.hasTeam) return t('team.drawer.blockOtherTeam')
   if (props.tournament.status !== 'REGISTRATION') return t('team.drawer.blockNotReg')
   if (tm && !RECRUITING.includes(tm.status)) return tm.status === 'APPROVED' ? t('team.drawer.blockApproved') : t('team.drawer.blockClosed')
@@ -115,7 +119,7 @@ async function join() {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <LoadingSkeleton v-if="req.loading.value && !team" :count="5" />
-    <ErrorState v-else-if="req.error.value && !team && !limited" :title="t('team.drawer.loadError')" :error="req.error.value" @retry="req.run(teamId)" />
+    <ErrorState v-else-if="req.error.value && !team && !limited" :title="t('team.drawer.loadError')" :error="req.error.value" @retry="teamId != null && req.run(teamId)" />
     <div v-else-if="team || limited" class="td">
       <template v-if="team">
       <div class="td__head">
@@ -134,7 +138,7 @@ async function join() {
           <li v-for="m in members" :key="m.id">
             <span class="td__mono tm-num" aria-hidden="true">{{ String(m.username || '?').slice(0, 2).toUpperCase() }}</span>
             <span class="td__mname">
-              <a v-if="OSU_USER_URL(m.osuUserId)" :href="OSU_USER_URL(m.osuUserId)" target="_blank" rel="noopener noreferrer" class="break-anywhere">{{ m.username }}</a>
+              <a v-if="OSU_USER_URL(m.osuUserId)" :href="OSU_USER_URL(m.osuUserId) ?? undefined" target="_blank" rel="noopener noreferrer" class="break-anywhere">{{ m.username }}</a>
               <span class="tm-xs tm-muted">{{ m.captain || m.memberRole === 'CAPTAIN' ? t('common.captain') : t('common.member') }}</span>
             </span>
             <span class="td__fig tm-num tm-xs">

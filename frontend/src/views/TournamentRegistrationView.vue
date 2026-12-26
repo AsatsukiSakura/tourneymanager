@@ -1,4 +1,5 @@
-<script setup>
+<script setup lang="ts">
+import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -26,7 +27,7 @@ const t = computed(() => ctx?.detail.value || null)
 const isPremade = computed(() => t.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
 
-const mine = useAsync((id, signal) => registrationsApi.mine(id, { signal }))
+const mine = useAsync((id: ApiId, signal: AbortSignal) => registrationsApi.mine(id, { signal }))
 const registration = computed(() => mine.data.value?.registration || null)
 
 function loadMine() {
@@ -44,12 +45,12 @@ const isOpen = computed(() => t.value?.status === 'REGISTRATION' && windowState.
 const ACTIVE = ['PENDING', 'APPROVED', 'WAITLISTED']
 const hasActive = computed(() => registration.value && ACTIVE.includes(registration.value.status))
 const canWithdraw = computed(
-  () => hasActive.value && ['REGISTRATION', 'QUALIFIERS'].includes(t.value?.status),
+  () => hasActive.value && ['REGISTRATION', 'QUALIFIERS'].includes(t.value?.status ?? ''),
 )
 const showForm = computed(() => auth.isAuthenticated && isOpen.value && !hasActive.value && mine.loaded.value)
 
-const form = reactive({ rank: null, badgeCount: 0, captainVolunteer: false, note: '' })
-const fieldErrors = ref({})
+const form = reactive({ rank: null as number | null, badgeCount: 0, captainVolunteer: false, note: '' })
+const fieldErrors = ref<Record<string, string>>({})
 const submitError = ref('')
 const submitting = ref(false)
 const withdrawing = ref(false)
@@ -65,7 +66,7 @@ watch(
 const bws = computed(() => previewBws(form.rank, form.badgeCount))
 const eligibilityIssues = computed(() => {
   const d = t.value
-  const issues = []
+  const issues: string[] = []
   if (!d || !form.rank) return issues
   if (d.minRank != null && form.rank < d.minRank) {
     issues.push(tr('tournament.registration.issueMinRank', { rank: formatNumber(d.minRank), raw: d.minRank }))
@@ -83,6 +84,7 @@ const eligibilityIssues = computed(() => {
 })
 
 async function submit() {
+  if (!t.value) return
   fieldErrors.value = {}
   submitError.value = ''
   const rank = Number(form.rank)
@@ -121,6 +123,7 @@ async function submit() {
 }
 
 async function withdraw() {
+  if (!t.value) return
   try {
     await ElMessageBox.confirm(tr('tournament.registration.withdrawConfirm'), tr('tournament.registration.withdrawTitle'), {
       confirmButtonText: tr('tournament.registration.withdrawOk'),

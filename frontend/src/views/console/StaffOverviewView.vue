@@ -1,4 +1,6 @@
-<script setup>
+<script setup lang="ts">
+import type { StageView, QualifierSession, MatchSummary, TournamentStatus } from '@/api/types'
+import type { ApiError } from '@/api/client'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -42,41 +44,57 @@ const t = computed(() => c.tournament.value)
 const tid = computed(() => c.id.value)
 
 /* ----------------------------------------------------------------- stats */
-const stats = ref({})
+interface StatValues {
+  stages: StageView[]
+  sessions: QualifierSession[]
+  matches: MatchSummary[]
+  pendingSolo: number
+  waitSolo: number
+  pendingTeams: number
+  waitTeams: number
+}
+
+type StatResult<T> = { ok: true; value: T } | { ok: false; error: ApiError }
+type StatResults = { [K in keyof StatValues]?: StatResult<StatValues[K]> }
+
+const stats = ref<StatResults>({})
 const statsLoading = ref(false)
 let statSeq = 0
+
+async function settleStat<T>(job: Promise<T>): Promise<StatResult<T>> {
+  try {
+    return { ok: true, value: await job }
+  } catch (error) {
+    return { ok: false, error: toApiError(error) }
+  }
+}
 
 async function loadStats() {
   if (!t.value) return
   const seq = ++statSeq
   statsLoading.value = true
   const id = tid.value
-  const jobs = {
-    stages: stagesApi.list(id).then((r) => (Array.isArray(r) ? r : [])),
-    sessions: qualifiersApi.listSessions(id).then((r) => (Array.isArray(r) ? r : [])),
-    matches: bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : [])),
-  }
-  if (c.can('review')) {
-    if (c.isPremade.value) {
-      jobs.pendingTeams = teamsApi.list(id, { all: true, status: 'PENDING', page: 1, size: 1 }).then((r) => r?.total ?? 0)
-      jobs.waitTeams = teamsApi.list(id, { all: true, status: 'WAITLISTED', page: 1, size: 1 }).then((r) => r?.total ?? 0)
-    } else {
-      jobs.pendingSolo = registrationsApi.list(id, { status: 'PENDING', page: 1, size: 1 }).then((r) => r?.total ?? 0)
-      jobs.waitSolo = registrationsApi.list(id, { status: 'WAITLISTED', page: 1, size: 1 }).then((r) => r?.total ?? 0)
-    }
-  }
-  const keys = Object.keys(jobs)
-  const settled = await Promise.allSettled(keys.map((k) => jobs[k]))
+  const canReview = c.can('review')
+  const premade = c.isPremade.value
+  const page = { page: 1, size: 1 }
+  const [stages, sessions, matches, pendingTeams, waitTeams, pendingSolo, waitSolo] = await Promise.all([
+    settleStat(stagesApi.list(id).then((r) => (Array.isArray(r) ? r : []))),
+    settleStat(qualifiersApi.listSessions(id).then((r) => (Array.isArray(r) ? r : []))),
+    settleStat(bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : []))),
+    canReview && premade ? settleStat(teamsApi.list(id, { ...page, all: true, status: 'PENDING' }).then((r) => r?.total ?? 0)) : undefined,
+    canReview && premade ? settleStat(teamsApi.list(id, { ...page, all: true, status: 'WAITLISTED' }).then((r) => r?.total ?? 0)) : undefined,
+    canReview && !premade ? settleStat(registrationsApi.list(id, { ...page, status: 'PENDING' }).then((r) => r?.total ?? 0)) : undefined,
+    canReview && !premade ? settleStat(registrationsApi.list(id, { ...page, status: 'WAITLISTED' }).then((r) => r?.total ?? 0)) : undefined,
+  ])
   if (seq !== statSeq) return
-  const next = {}
-  settled.forEach((res, i) => {
-    next[keys[i]] = res.status === 'fulfilled' ? { ok: true, value: res.value } : { ok: false, error: toApiError(res.reason) }
-  })
-  stats.value = next
+  stats.value = { stages, sessions, matches, pendingTeams, waitTeams, pendingSolo, waitSolo }
   statsLoading.value = false
 }
 
-const val = (k) => (stats.value[k] && stats.value[k].ok ? stats.value[k].value : null)
+function val<K extends keyof StatValues>(key: K): StatValues[K] | null {
+  const result: StatResults[K] = stats.value[key]
+  return result?.ok ? result.value : null
+}
 const matchesList = computed(() => val('matches') || [])
 const liveMatches = computed(() => matchesList.value.filter((m) => m.status === 'LIVE'))
 const reviewMatches = computed(() => matchesList.value.filter((m) => (m.pendingReviewCount || 0) > 0))
@@ -86,16 +104,26 @@ const unpublishedPools = computed(() => stagesList.value.filter((s) => s.mappool
 const sessionsList = computed(() => val('sessions') || [])
 
 const cards = computed(() => {
-  const d = t.value || {}
-  const list = [
+  const d = t.value
+  const list: {
+    key: string
+    label: string
+    en: string
+    value?: number | null
+    hint: string
+    to: string | null
+    public?: boolean
+    error?: boolean
+    attention?: boolean
+  }[] = [
     {
       key: 'entrants',
       label: c.isTeam.value ? tr('console.overview.statApprovedTeams') : tr('console.overview.statActivePlayers'),
       en: 'ENTRANTS',
-      value: c.isTeam.value ? d.approvedTeamCount ?? d.entrantCount : d.entrantCount,
+      value: c.isTeam.value ? d?.approvedTeamCount ?? d?.entrantCount : d?.entrantCount,
       hint: c.isTeam.value
-        ? tr('console.overview.statTeamRegs', { count: formatNumber(d.registrationCount ?? 0) })
-        : tr('console.overview.statSoloRegs', { count: formatNumber(d.registrationCount ?? 0) }),
+        ? tr('console.overview.statTeamRegs', { count: formatNumber(d?.registrationCount ?? 0) })
+        : tr('console.overview.statSoloRegs', { count: formatNumber(d?.registrationCount ?? 0) }),
       to: 'tournament-roster',
       public: true,
     },
@@ -169,14 +197,14 @@ const STEP_HINTS = computed(() => ({
 const transitioning = ref('')
 const transitions = computed(() => {
   const cur = t.value?.status
-  const allowed = TOURNAMENT_EDGES[cur] || []
-  return TOURNAMENT_STATUSES.filter((s) => s !== cur && s !== 'DRAFT').map((s) => {
+  const allowed = cur ? TOURNAMENT_EDGES[cur] : []
+  return TOURNAMENT_STATUSES.filter((s): s is Exclude<TournamentStatus, 'DRAFT'> => s !== 'DRAFT' && s !== cur).map((s) => {
     const ok = allowed.includes(s)
     let reason = ''
     if (!ok) {
       if (cur === 'ARCHIVED') reason = tr('console.overview.archivedImmutable')
       else {
-        const curIdx = TOURNAMENT_STATUSES.indexOf(cur)
+        const curIdx = cur ? TOURNAMENT_STATUSES.indexOf(cur) : -1
         const idx = TOURNAMENT_STATUSES.indexOf(s)
         const nextAllowed = allowed.find((x) => x !== 'ARCHIVED')
         reason = idx < curIdx
@@ -190,7 +218,7 @@ const transitions = computed(() => {
 const nextStep = computed(() => transitions.value.find((x) => x.ok && !x.danger) || null)
 const canManage = computed(() => c.can('manage'))
 
-async function transition(target) {
+async function transition(target: Exclude<TournamentStatus, 'DRAFT'>) {
   if (!t.value || transitioning.value) return
   const label = tournamentStatusLabel(target, tr)
   let ok

@@ -1,8 +1,12 @@
+import type { ApiId } from '@/api'
+import type { AuthMe, AuthUser, StaffRole } from '@/api/types'
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { auth as authApi, toApiError } from '@/api'
 
-function anonymousMe(prev = null) {
+type AuthState = Omit<AuthMe, 'user'> & { user: AuthUser | null }
+
+function anonymousMe(prev: AuthState | null = null): AuthState {
   return {
     authenticated: false,
     user: null,
@@ -13,8 +17,8 @@ function anonymousMe(prev = null) {
   }
 }
 
-function normalizeMe(raw) {
-  const me = raw && typeof raw === 'object' ? raw : {}
+function normalizeMe(raw: AuthMe | AuthState | null): AuthState {
+  const me: Partial<AuthState> = raw && typeof raw === 'object' ? raw : {}
   return {
     authenticated: !!me.authenticated,
     user: me.user ?? null,
@@ -30,7 +34,7 @@ function normalizeMe(raw) {
 export const useAuthStore = defineStore('auth', () => {
   const me = ref(anonymousMe())
   const loaded = ref(false)
-  let inflight = null
+  let inflight: Promise<AuthState> | null = null
 
   const isAuthenticated = computed(() => me.value.authenticated && !!me.value.user)
   const user = computed(() => me.value.user)
@@ -80,7 +84,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /** Dev-profile quick login. Throws ApiError so the caller can display it. */
-  async function devLogin(osuUserId, username) {
+  async function devLogin(osuUserId: ApiId, username?: string) {
     const res = await authApi.devLogin(Number(osuUserId), username)
     if (res && res.authenticated && res.user) {
       // Optimistically merge, then hydrate roles / flags from /api/auth/me.
@@ -108,26 +112,26 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /** True when the current user has any of the given staff roles for a tournament. */
-  function hasRole(tournamentId, role) {
+  function hasRole(tournamentId: ApiId, role: StaffRole | StaffRole[]) {
     if (me.value.superAdmin) return true
     const id = Number(tournamentId)
     const roles = Array.isArray(role) ? role : [role]
     return me.value.staffRoles.some((r) => Number(r.tournamentId) === id && roles.includes(r.role))
   }
 
-  function rolesFor(tournamentId) {
+  function rolesFor(tournamentId: ApiId) {
     const id = Number(tournamentId)
     return me.value.staffRoles.filter((r) => Number(r.tournamentId) === id).map((r) => r.role)
   }
 
   /** Whether the user may open the staff console for a tournament. */
-  function canAccessConsole(tournamentId) {
+  function canAccessConsole(tournamentId: ApiId) {
     if (me.value.superAdmin) return true
     return rolesFor(tournamentId).length > 0
   }
 
   /** Whether the user has HOST or ADMIN rights (or super admin) on a tournament. */
-  function canManage(tournamentId) {
+  function canManage(tournamentId: ApiId) {
     return hasRole(tournamentId, ['HOST', 'ADMIN'])
   }
 

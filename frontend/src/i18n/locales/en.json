@@ -137,7 +137,13 @@
     "tournamentDraft": "Draft Board",
     "consoleDraft": "Console · Draft",
     "tournamentCoaches": "Coaches",
-    "consoleCoaches": "Console · Coaches"
+    "consoleCoaches": "Console · Coaches",
+    "tournamentGroups": "Groups",
+    "tournamentSwiss": "Swiss",
+    "consoleGroups": "Manage Groups",
+    "consoleSwiss": "Manage Swiss",
+    "tournamentBattleRoyale": "BR Rooms",
+    "consoleBattleRoyale": "Manage BR"
   },
   "nav": {
     "homeAria": "Tourney Manager Home",
@@ -164,12 +170,14 @@
     "format": {
       "SOLO_1V1": "1v1 Solo",
       "TEAM_PREMADE": "Team · Premade",
-      "TEAM_DRAFT": "Team · Draft"
+      "TEAM_DRAFT": "Team · Draft",
+      "BATTLE_ROYALE": "Battle Royale"
     },
     "formatShort": {
       "SOLO_1V1": "Solo",
       "TEAM_PREMADE": "Team",
-      "TEAM_DRAFT": "Draft"
+      "TEAM_DRAFT": "Draft",
+      "BATTLE_ROYALE": "BR"
     },
     "tournamentStatus": {
       "DRAFT": "Draft",
@@ -186,7 +194,8 @@
     },
     "bracketType": {
       "SINGLE_ELIMINATION": "Single Elim",
-      "DOUBLE_ELIMINATION": "Double Elim"
+      "DOUBLE_ELIMINATION": "Double Elim",
+      "SPLIT_DOUBLE_ELIMINATION": "Split Double Elimination"
     },
     "role": {
       "HOST": "Host",
@@ -230,7 +239,11 @@
       "QF": "Quarterfinals",
       "SF": "Semifinals",
       "FINALS": "Finals",
-      "GF": "Grand Finals"
+      "GF": "Grand Finals",
+      "GROUP_1": "Group Pool 1",
+      "GROUP_2": "Group Pool 2",
+      "SWISS_1": "Swiss Pool 1",
+      "SWISS_2": "Swiss Pool 2"
     },
     "slotName": {
       "NM": "NoMod",
@@ -250,7 +263,9 @@
       "WINNERS": "Winners",
       "LOSERS": "Losers",
       "GRAND_FINAL": "Grand Final",
-      "GRAND_FINAL_RESET": "GF Reset"
+      "GRAND_FINAL_RESET": "GF Reset",
+      "GROUP": "Group Stage",
+      "SWISS": "Swiss Stage"
     },
     "matchStatus": {
       "SCHEDULED": "Scheduled",
@@ -298,6 +313,59 @@
     "draftMode": {
       "CAPTAIN": "Captain Draft (playing captain)",
       "COACH": "Coach Draft (non-playing coach)"
+    },
+    "prelimFormat": {
+      "NONE": "None",
+      "GROUP_STAGE": "Group Stage",
+      "SWISS": "Swiss Stage"
+    },
+    "prelimStatus": {
+      "SETUP": "Setup",
+      "LIVE": "Live",
+      "COMPLETED": "Completed"
+    },
+    "dualMappoolMode": {
+      "NONE": "Single pool",
+      "SLOT_PARITY": "Slot parity",
+      "ROUND_SPLIT": "Round split"
+    },
+    "swissMode": {
+      "WIN_LOSS_BUCKET": "Win/Loss buckets (3W/3L)",
+      "FIXED_ROUNDS": "Fixed rounds"
+    },
+    "swissStatus": {
+      "ACTIVE": "Active",
+      "ADVANCED": "Advanced",
+      "ELIMINATED": "Eliminated"
+    },
+    "qualZone": {
+      "WB": "Winners",
+      "LB": "Losers",
+      "OUT": "Out"
+    },
+    "brFormula": {
+      "MP5_2025": "2025 formula (n-r+1)/n×100",
+      "MP5_2026": "2026 formula (n-r)/(n-1)×100"
+    },
+    "brPreset": {
+      "CLASSIC_2025": "Classic flow (2025 / 2026 Spring)",
+      "SUMMER_2026": "2026 Summer flow"
+    },
+    "brRoomStatus": {
+      "SETUP": "Setup",
+      "LIVE": "Live",
+      "COMPLETED": "Completed"
+    },
+    "brPlayerStatus": {
+      "ALIVE": "Alive",
+      "ELIMINATED": "Eliminated",
+      "NO_SHOW": "No-show",
+      "WINNER": "Champion"
+    },
+    "brGameStatus": {
+      "PENDING": "Awaiting scores",
+      "COMPLETED": "Scored",
+      "VOID": "Void"
     }
   },
   "errors": {
@@ -597,7 +665,10 @@
       "draftModeCaptainHint": "Captains occupy a roster slot and compete in matches.",
       "draftModeCoachHint": "Coaches draft as non-playing leaders outside roster limits; automatically enables the Coach Channel.",
       "coachEnabled": "Enable Coach Channel",
-      "coachEnabledHint": "Allow coaches to register, match with premade teams via invites/applications, or be assigned manually/randomly."
+      "coachEnabledHint": "Allow coaches to register, match with premade teams via invites/applications, or be assigned manually/randomly.",
+      "prelimFormat": "Preliminary Format",
+      "grandFinalReset": "Enable Grand Final Reset",
+      "grandFinalResetHint": "Disable for a single-match Grand Final (e.g. MP5 Split Double Elim)"
     },
     "layout": {
       "notFoundTitle": "Tournament not found or private",
@@ -628,7 +699,11 @@
       "ctaDraftReg": "Register",
       "ctaDraftBoard": "Draft Board",
       "tabCoaches": "Coaches",
-      "ctaCoachChannel": "Coach Channel"
+      "ctaCoachChannel": "Coach Channel",
+      "tabGroups": "Groups",
+      "tabSwiss": "Swiss",
+      "tabBattleRoyale": "BR Rooms",
+      "ctaBattleRoyale": "View BR Rooms"
     },
     "lifecycle": {
       "aria": "Tournament progress",
@@ -713,7 +788,8 @@
       "factDraftModeCoach": "Coach Draft",
       "factCoachEnabled": "Coach system",
       "factCoachOn": "Enabled",
-      "factCoachOff": "Disabled"
+      "factCoachOff": "Disabled",
+      "factPrelim": "Preliminary Stage"
     },
     "registration": {
       "eyebrow": "ENTRY",
@@ -897,7 +973,8 @@
       "matchCardScoreAria": ", score {a} to {b}",
       "grandFinal": "Grand Final",
       "grandFinalReset": "Grand Final Reset",
-      "roundFallback": "Round {n}"
+      "roundFallback": "Round {n}",
+      "singleMatchGf": "Single-match Grand Final (no reset)"
     }
   },
   "team": {
@@ -1141,7 +1218,10 @@
       "navRoles": "Staff",
       "navObs": "OBS Overlay",
       "navDraft": "Draft",
-      "navCoaches": "Coaches"
+      "navCoaches": "Coaches",
+      "navGroups": "Groups",
+      "navSwiss": "Swiss",
+      "navBattleRoyale": "Battle Royale"
     },
     "reviewDialog": {
       "approvedTitle": "Approve Entry",
@@ -1236,7 +1316,13 @@
       "configDraftTiming": "Draft timing",
       "configDraftMode": "Draft mode",
       "configCoachEnabled": "Coach system",
-      "scCoaches": "Review coach registrations, assign coaches manually, or run a random draw."
+      "scCoaches": "Review coach registrations, assign coaches manually, or run a random draw.",
+      "scGroups": "Groups, dual mappool rotation & round-robin",
+      "scSwiss": "Bucket pairings, Buchholz standings & rounds",
+      "scBattleRoyale": "Multi-room lobbies, hidden self-picks, map draw & live scoring",
+      "statBrRooms": "Lobbies",
+      "statBrRoomsHint": "{live} live · {done} completed",
+      "statBrUnassigned": "Unassigned players"
     },
     "registrations": {
       "eyebrow": "ENTRIES",
@@ -1460,7 +1546,9 @@
       "openReferee": "Open Referee Desk",
       "publicMatch": "Public Match Page",
       "osuMpRecord": "osu! mp Log",
-      "flowHint": "{status} · Flow: Scheduled → Live → Completed / Forfeit"
+      "flowHint": "{status} · Flow: Scheduled → Live → Completed / Forfeit",
+      "groupsLinkHint": "Complete all group stage matches before generating the knockout bracket.",
+      "swissLinkHint": "Complete all Swiss stage rounds before generating the knockout bracket."
     },
     "roles": {
       "eyebrow": "STAFF",
@@ -2221,6 +2309,228 @@
       "noFreeCoaches": "No free coaches",
       "colTeamStatus": "Team status",
       "colAssignedCoach": "Assigned coach"
+    }
+  },
+  "groups": {
+    "eyebrow": "GROUP STAGE",
+    "title": "Groups",
+    "heroTitle": "{count}-Group Round Robin",
+    "scoringSummary": "Win {win} pts · Loss {loss} pts · Close win {closeWin} pts · Close loss {closeLoss} pts",
+    "advanceLabel": "Advancement",
+    "statGroups": "Groups",
+    "statProgress": "Progress",
+    "statFormat": "Pool rotation",
+    "statKnockout": "Knockout",
+    "ready": "Ready",
+    "pending": "In progress",
+    "disabledTitle": "Group Stage Disabled",
+    "disabledDesc": "This tournament does not use a group stage preliminary.",
+    "loadError": "Failed to load group stage data",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "Group Standings",
+    "tiebreakDesc": "Tiebreakers: recursive head-to-head → map diff → points → common-map average score → manual override.",
+    "emptyTitle": "Groups not assigned yet",
+    "emptyDesc": "Standings and fixtures will appear here once staff assign groups and generate matches.",
+    "groupLabel": "Group {code}",
+    "unresolvedTie": "Unresolved tie",
+    "colEntrant": "Entrant",
+    "colPts": "Pts",
+    "colWL": "W-L",
+    "colDiff": "Diff",
+    "colZone": "Seed",
+    "scheduleEyebrow": "SCHEDULE",
+    "scheduleTitle": "Group Fixtures",
+    "filterGroup": "Filter group",
+    "filterRound": "Filter round",
+    "noMatches": "No group matches match the selected filters",
+    "colGroup": "Group",
+    "colRound": "Round",
+    "colPool": "Pool",
+    "console": {
+      "eyebrow": "GROUPS OPS",
+      "title": "Group Stage Operations",
+      "desc": "Configure group count, close-loss scoring, and dual-mappool rules, then assign groups and generate round-robin fixtures.",
+      "viewPublic": "Public Groups",
+      "configSaved": "Group stage configuration saved",
+      "assignSnake": "Snake seed",
+      "assignRandom": "Random draw",
+      "assignBtn": "Assign groups",
+      "assigned": "Groups assigned",
+      "genBtn": "Generate schedule",
+      "genConfirm": "Generate single round-robin fixtures from the current groups? This locks group config and assignments.",
+      "generated": "Group fixtures generated",
+      "resetBtn": "Reset stage",
+      "resetConfirm": "Delete all group matches and recorded scores? This cannot be undone.",
+      "resetDone": "Group stage reset",
+      "readyTitle": "All group matches completed",
+      "readyDesc": "Head to the bracket console to pull WB/LB qualifiers and generate the knockout bracket.",
+      "winPts": "Win points",
+      "closeWinPts": "Close win pts",
+      "closeLossPts": "Close loss pts",
+      "wbPerGroup": "WB spots / group",
+      "lbPerGroup": "LB spots / group",
+      "dualPool": "Dual mappool mode"
+    }
+  },
+  "swiss": {
+    "eyebrow": "SWISS STAGE",
+    "title": "Swiss",
+    "bucketRuleTitle": "{w} Wins Advance · {l} Losses Out",
+    "fixedRuleTitle": "Fixed {rounds}-Round Swiss",
+    "poolSwitchHint": "Rounds 1–{round} use Pool 1, remaining rounds use Pool 2",
+    "currentRoundLabel": "Current round",
+    "statEntrants": "Entrants",
+    "statProgress": "Match progress",
+    "statCut": "Cutline",
+    "disabledTitle": "Swiss Stage Disabled",
+    "disabledDesc": "This tournament does not use a Swiss stage preliminary.",
+    "loadError": "Failed to load Swiss stage data",
+    "bucketsEyebrow": "BUCKETS",
+    "bucketsTitle": "Record Buckets",
+    "emptyTitle": "Swiss stage has not started",
+    "emptyDesc": "Record buckets, standings, and round pairings will appear here once Round 1 is paired.",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "Swiss Standings",
+    "tiebreakDesc": "Tiebreakers: wins → Buchholz → Sonneborn-Berger → best defeated opponent rank → best opponent rank.",
+    "colRecord": "Record",
+    "colBuchholz": "Buchholz",
+    "colSb": "SB",
+    "roundsEyebrow": "ROUNDS",
+    "roundsTitle": "Round Pairings",
+    "roundTitle": "Round {n}",
+    "colBucket": "Bucket",
+    "console": {
+      "eyebrow": "SWISS OPS",
+      "title": "Swiss Stage Operations",
+      "desc": "Configure win/loss bucket or fixed-round Swiss rules and pair rematch-free rounds one by one.",
+      "viewPublic": "Public Swiss",
+      "configSaved": "Swiss configuration saved",
+      "startBtn": "Start Swiss",
+      "startConfirm": "Lock configuration and generate Round 1 pairings?",
+      "started": "Round 1 pairings generated",
+      "pairNextBtn": "Pair next round",
+      "pairedNext": "Next round pairings generated",
+      "resetConfirm": "Delete all Swiss matches and recorded scores? This cannot be undone.",
+      "readyTitle": "Swiss stage completed",
+      "readyDesc": "Head to the bracket console to pull WB/LB qualifiers and generate the knockout bracket.",
+      "totalRounds": "Total rounds",
+      "winsAdvance": "Wins to advance",
+      "lossesElim": "Losses to elim",
+      "wbCut": "WB spots",
+      "lbCut": "LB spots",
+      "pool1Until": "Pool 1 until round"
+    }
+  },
+  "br": {
+    "eyebrow": "BATTLE ROYALE",
+    "disabledTitle": "Battle Royale Disabled",
+    "disabledDesc": "This tournament does not use the BATTLE_ROYALE format.",
+    "loadError": "Failed to load Battle Royale data",
+    "noRoomsTitle": "No lobbies created yet",
+    "noRoomsDesc": "Shrink-circle flow, standings, and map pools will appear once staff create lobbies.",
+    "multiplierHint": "Bonus mod ×{bonus} · EZ/EZHD ×{ez} (multiplicative) · Max {maxPp} PP",
+    "championLabel": "Room Champion",
+    "currentRoundLabel": "Current round",
+    "statAlive": "Alive",
+    "statGames": "Games played",
+    "statPool": "Pool (Fixed + Self)",
+    "statHidden": "Hidden picks",
+    "myPickEyebrow": "MY SELF-PICK",
+    "myPickTitle": "My Secret Self-Pick",
+    "myPickDesc": "Your self-pick remains hidden from other players until it is randomly drawn.",
+    "mapRevealed": "Revealed",
+    "mapHidden": "Hidden",
+    "saveSelfPick": "Save self-pick",
+    "selfPickSaved": "Self-pick saved",
+    "warningsPrefix": "Rule warnings:",
+    "fixedMod": "Fixed mod",
+    "bonusMod": "Bonus mod",
+    "lengthSec": "Length (s)",
+    "colArtist": "Artist",
+    "colTitle": "Title",
+    "colDiff": "Difficulty",
+    "flowEyebrow": "SHRINK FLOW",
+    "flowTitle": "Shrink-Circle Flow",
+    "flowDesc": "{n} starting players (N+5 total games).",
+    "gamesUnit": "games",
+    "finalRoundLabel": "Final round crowns winner",
+    "elimLabel": "Eliminate bottom {count}",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "Survival Standings",
+    "standingsDesc": "Ranked by survived rounds → total points → Z-score sum. Round {round}+ survivors earn lottery weight.",
+    "colPlayer": "Player",
+    "colPoints": "Points",
+    "colZ": "Z-sum",
+    "colRounds": "Rounds",
+    "colLottery": "Lottery",
+    "dangerZone": "Cutline",
+    "lotteryReady": "Eligible",
+    "poolEyebrow": "MAP POOL",
+    "poolTitle": "Lobby Map Pool",
+    "poolDesc": "Host fixed maps are public; {hidden} unplayed self-picks remain hidden until drawn.",
+    "hostFixedTitle": "Host Fixed Maps",
+    "selfPickTitle": "Revealed Self-Picks",
+    "noFixedMaps": "No host fixed maps published",
+    "noSelfPicks": "No self-picks yet",
+    "finaleTag": "FINALE",
+    "hostTag": "Host Fixed",
+    "selfPickTag": "Self-Pick",
+    "revealedCount": "{shown} revealed · {hidden} hidden",
+    "hiddenMaskLabel": "{count} unrevealed player self-picks are masked until drawn",
+    "gamesEyebrow": "MATCH LOG",
+    "gamesTitle": "Game-by-Game Results",
+    "roundHeading": "ROUND {n}",
+    "colRawScore": "Raw score",
+    "colAdjScore": "Adjusted",
+    "awaitingScores": "Awaiting referee Score v2 entries",
+    "console": {
+      "eyebrow": "BATTLE ROYALE OPS",
+      "title": "Battle Royale Console",
+      "desc": "Configure formulas and 2–15 shrink flow tables, manage lobbies, review hidden picks, draw maps, and score live games.",
+      "viewPublic": "Public View",
+      "configTitle": "Rules & Multipliers",
+      "configSaved": "Battle Royale config saved",
+      "showFlowTable": "Show 2–15 flow table",
+      "hideFlowTable": "Hide flow table",
+      "formula": "Scoring formula",
+      "preset": "Flow preset",
+      "bonusMult": "Bonus mod mult",
+      "ezMult": "EZ mult",
+      "maxPp": "Max PP",
+      "lotteryMinRound": "Lottery min round",
+      "ensureFixed": "Guarantee at least 1 host fixed map per round",
+      "finaleLast": "Hold finale fixed map for very last game",
+      "roomsTitle": "Lobbies",
+      "autoAssignBtn": "Auto-assign by PP",
+      "autoAssignConfirm": "Clear and reassign approved players into PP-banded lobbies?",
+      "autoAssigned": "Players assigned to lobbies",
+      "roomNamePh": "Lobby name (e.g. Room A)",
+      "createRoomBtn": "Create lobby",
+      "roomCreated": "Lobby created",
+      "fixedPublished": "Fixed maps published",
+      "publishFixed": "Publish fixed maps",
+      "picksLocked": "Self-picks locked",
+      "lockPicks": "Lock self-picks",
+      "startBtn": "Start lobby",
+      "startConfirm": "Lock self-picks, publish fixed maps, and start this lobby based on checked-in players?",
+      "started": "Lobby started",
+      "drawBtn": "Draw next map",
+      "drawn": "Next map drawn",
+      "saveScoresBtn": "Calculate & save",
+      "scoresSaved": "Game scores calculated and saved",
+      "advanceBtn": "Advance round",
+      "advanceConfirm": "Eliminate lowest-ranked alive players for this round (Z-sum tiebreak) and advance?",
+      "advanced": "Round advanced",
+      "resetBtn": "Reset lobby",
+      "resetConfirm": "Delete all games and restore all players to SETUP? This cannot be undone.",
+      "resetDone": "Lobby reset",
+      "checkIn": "Checked in",
+      "mapPoolEyebrow": "FULL POOL",
+      "mapPoolTitle": "Full Lobby Pool (including hidden self-picks)",
+      "mapPoolDesc": "Staff can inspect and review all secret picks and rule warnings; public view hides unrevealed picks.",
+      "mapAdded": "Beatmap added to lobby pool",
+      "colSource": "Source",
+      "colScored": "Scored"
     }
   }
 }

@@ -39,7 +39,13 @@
 ### 1.4 枚举
 
 - `Ruleset`: `OSU | TAIKO | CATCH | MANIA`
-- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT`
+- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT | BATTLE_ROYALE`
+- `BrScoringFormula`: `MP5_2025 | MP5_2026`
+- `BrFlowPreset`: `CLASSIC_2025 | SUMMER_2026`
+- `BrRoomStatus`: `SETUP | LIVE | COMPLETED`
+- `BrPlayerStatus`: `ALIVE | ELIMINATED | NO_SHOW | WINNER`
+- `BrMapSource`: `HOST_FIXED | SELF_PICK`
+- `BrGameStatus`: `PENDING | COMPLETED | VOID`
 - `DraftTiming`: `BEFORE_QUALIFIERS | AFTER_QUALIFIERS`（仅 `TEAM_DRAFT` 赛事使用，离开 `DRAFT` 阶段后锁定）
 - `DraftMode`: `CAPTAIN | COACH`（仅 `TEAM_DRAFT` 赛事使用，缺省 `CAPTAIN`，离开 `DRAFT` 阶段后锁定）
 - `DraftStatus`: `SETUP | LIVE | COMPLETED | FINALIZED`
@@ -47,16 +53,23 @@
 - `CoachProposalDirection`: `TEAM_INVITE | COACH_APPLY`
 - `TournamentStatus`: `DRAFT | REGISTRATION | QUALIFIERS | BRACKET | COMPLETED | ARCHIVED`
 - `SeedingMethod`: `Z_SCORE | AVG_RANK | TOTAL_SCORE`
-- `BracketType`: `SINGLE_ELIMINATION | DOUBLE_ELIMINATION`
+- `BracketType`: `SINGLE_ELIMINATION | DOUBLE_ELIMINATION | SPLIT_DOUBLE_ELIMINATION`
+- `PrelimFormat`: `NONE | GROUP_STAGE | SWISS`
+- `PrelimStageStatus`: `SETUP | LIVE | COMPLETED`
+- `DualMappoolMode`: `NONE | SLOT_PARITY | ROUND_SPLIT`
+- `SwissMode`: `WIN_LOSS_BUCKET | FIXED_ROUNDS`
+- `SwissEntrantStatus`: `ACTIVE | ADVANCED | ELIMINATED`
+- `QualificationZone`: `WB | LB | OUT`
+- `GroupAssignMode`: `SNAKE_SEED | RANDOM | MANUAL`
 - `StaffRole`: `HOST | ADMIN | MAPPOOLER | REFEREE | STREAMER | COMMENTATOR`
 - `RegistrationStatus`: `PENDING | APPROVED | WAITLISTED | REJECTED | WITHDRAWN`
 - `TeamStatus`: `DRAFT | PENDING | APPROVED | WAITLISTED | REJECTED | WITHDRAWN`
 - `TeamMemberStatus`: `ACTIVE | INVITED | REMOVED`；`TeamMemberRole`: `CAPTAIN | MEMBER`
 - `JoinRequestStatus`: `PENDING | APPROVED | REJECTED | CANCELLED`
-- `StageType`: `QUALIFIERS | RO256 | RO128 | RO64 | RO32 | RO16 | QF | SF | FINALS | GF`
+- `StageType`: `QUALIFIERS | GROUP_1 | GROUP_2 | SWISS_1 | SWISS_2 | RO256 | RO128 | RO64 | RO32 | RO16 | QF | SF | FINALS | GF`
 - `SlotCategory`: `NM | HD | HR | DT | FM | TB`
 - `QualifierSessionStatus`: `SCHEDULED | LIVE | COMPLETED | VOID`
-- `BracketSection`: `WINNERS | LOSERS | GRAND_FINAL | GRAND_FINAL_RESET`
+- `BracketSection`: `GROUP | SWISS | WINNERS | LOSERS | GRAND_FINAL | GRAND_FINAL_RESET`
 - `MatchStatus`: `SCHEDULED | LIVE | COMPLETED | FORFEIT`
 - `GameStatus`: `ACTIVE | WARMUP | REPLAYED | DISCONNECT_REVIEW | VOID`
 - `BanPickPhase`: `BAN | PICK`
@@ -148,11 +161,14 @@
   "minBws": null, "maxBws": null,
   "teamMinSize": null, "teamMaxSize": null,
   "seedingMethod": "Z_SCORE",
-  "bracketType": "SINGLE_ELIMINATION"
+  "bracketType": "SINGLE_ELIMINATION",
+  "prelimFormat": "NONE",
+  "grandFinalResetEnabled": true
 }
 ```
 
 - `name` 1–120；`description` ≤2000；`ruleset` 必填；`format` 缺省 `SOLO_1V1`；`TEAM_PREMADE` 的 `teamMinSize` 缺省 2、`teamMaxSize` 缺省 4，范围 2–16 且下限≤上限。
+- `prelimFormat` 缺省 `NONE`；`grandFinalResetEnabled` 缺省 `true`（`SPLIT_DOUBLE_ELIMINATION` 缺省 `false`，关闭后总决赛采用单场决胜）。
 - `ruleset`/`format`/`draftTiming`/`draftMode`/`coachEnabled` 仅 `DRAFT` 阶段可改（否则 409 `RULESET_LOCKED` / `FORMAT_LOCKED` / `DRAFT_TIMING_LOCKED` / `DRAFT_MODE_LOCKED` / `COACH_CONFIG_LOCKED`）；对阵已生成后不可改 `bracketType`（409）。
 - `coachEnabled` 派生规则：`SOLO_1V1` 强制 `false`；`TEAM_PREMADE` 可选（缺省 `false`）；`TEAM_DRAFT` 随 `draftMode=COACH` 自动设为 `true`，`CAPTAIN` 为 `false`。
 - 赛事详情/列表响应同时包含 `draftTiming`、`draftMode` 与 `coachEnabled`；详情在 Summary 基础上增加：`registrationOpensAt`、`registrationClosesAt`、`minRank/maxRank/minBws/maxBws`、`teamMinSize/teamMaxSize`、`seedingMethod`、`bracketType`、`creator:{osuUserId,username,avatarUrl}`、`myRoles:["HOST"|...|"PLAYER"|"SUPER_ADMIN"]`、`myPermissions:["manage","review","mappool","qualifier","bracket","match","staff","view","obs"]`、`updatedAt`。
@@ -502,6 +518,54 @@
 ```
 
 `matchId` 不属于该赛事时返回 404。
+
+## 8.4 前置赛制：小组循环赛（Groups）与瑞士轮（Swiss）
+
+### 小组循环赛（`/api/tournaments/{id}/groups`）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/groups` | 公开（草稿仅 Staff） | 返回配置、分组积分榜（含 7 条破平原因与 `tied` 标记）、对阵列表与未分组名单 |
+| PUT | `/api/tournaments/{id}/groups/config` | HOST/ADMIN/超管 | 更新组数（2–8）、BO、普通/决胜局计分（默认 3/2/1/0）、每组晋级 WB/LB 名额与 `dualMappoolMode`（`NONE\|SLOT_PARITY\|ROUND_SPLIT`）；生成赛程后锁定 |
+| POST | `/api/tournaments/{id}/groups/assign` | HOST/ADMIN/超管 | `{mode: "SNAKE_SEED"\|"RANDOM"\|"MANUAL", assignments?}` 执行分组 |
+| POST | `/api/tournaments/{id}/groups/generate-matches` | HOST/ADMIN/超管 | 圆桌法生成单循环赛程（同轮跨组递增 `match_number`） |
+| PUT | `/api/tournaments/{id}/groups/tiebreak` | HOST/ADMIN/超管 | 人工写入同分仲裁顺序（`tiebreakOrder`） |
+| POST | `/api/tournaments/{id}/groups/reset` | HOST/ADMIN/超管 | 清空小组赛对阵并解锁配置 |
+
+### 瑞士轮（`/api/tournaments/{id}/swiss`）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/{id}/swiss` | 公开（草稿仅 Staff） | 返回模式、轮次进度、战绩分桶、6 级排名（含 Buchholz / SB 分）与轮次对阵 |
+| PUT | `/api/tournaments/{id}/swiss/config` | HOST/ADMIN/超管 | 更新 `mode`（`WIN_LOSS_BUCKET\|FIXED_ROUNDS`）、`totalRounds`、`winsToAdvance`、`lossesToEliminate`、`bestOf`、`advanceWbCount`、`advanceLbCount`、`pool1UntilRound` |
+| POST | `/api/tournaments/{id}/swiss/start` | HOST/ADMIN/超管 | 锁定配置并生成第 1 轮配对 |
+| POST | `/api/tournaments/{id}/swiss/next-round` | HOST/ADMIN/超管 | 当前轮全部完赛后，回溯生成下一轮无重赛配对 |
+| PUT | `/api/tournaments/{id}/swiss/tiebreak` | HOST/ADMIN/超管 | 人工写入同分仲裁顺序（`tiebreakOrder`） |
+| POST | `/api/tournaments/{id}/swiss/reset` | HOST/ADMIN/超管 | 清空瑞士轮对阵并解锁配置 |
+
+小组赛或瑞士轮全部完赛后，`POST /api/tournaments/{id}/bracket/generate` 自动调用对应 `extractQualifiers` 提取胜/败者组名单注入淘汰赛（如 `SPLIT_DOUBLE_ELIMINATION`）；强制重建淘汰赛（`force=true`）仅删除淘汰赛区块，保留全部前置赛段对阵。
+
+## 8.5 吃鸡缩圈赛（Battle Royale）
+
+基础路径：`/api/tournaments/{id}/battle-royale`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | 公开（草稿仅 Staff） | 赛事级配置、房间摘要、未分房选手、完整 2–15 缩圈对照表与当前用户的 `myRoomId` |
+| PUT | `/config` | HOST/ADMIN/超管 | 更新 `scoringFormula`（`MP5_2025\|MP5_2026`）、`flowPreset`（`CLASSIC_2025\|SUMMER_2026`）、倍率、规则阈值与抽奖最低轮次 |
+| POST | `/rooms` | HOST/ADMIN/超管 | 创建房间（代码、名称、PP 分档、开赛时间、公开/锁定开关） |
+| POST | `/rooms/auto-assign` | HOST/ADMIN/超管 | 按 PP 自动清空并分房 |
+| GET | `/rooms/{roomId}` | 公开（严格遮蔽未揭示暗选图） | 房间详情：缩圈流程、存活与积分榜（含 Z 分和与抽奖权重）、可见图池与逐局明细 |
+| PATCH / DELETE | `/rooms/{roomId}` | HOST/ADMIN/超管 | 更新/删除（仅 `SETUP`）房间 |
+| POST / PATCH / DELETE | `/rooms/{roomId}/players[/{entrantId}]` | HOST/ADMIN/超管 | 增删选手、签到切换、人工破平序 `manualTiebreakOrder` |
+| PUT | `/rooms/{roomId}/self-pick` | 本房选手 | `SETUP` 且未锁定时提交/修改本人暗选图（返回非阻塞规则提示 `ruleWarnings`） |
+| POST / PATCH / DELETE | `/rooms/{roomId}/maps[/{mapId}]` | HOST/ADMIN/超管 | 管理房主固定图（含压轴 `isFinale`）与选手暗选图审核 |
+| POST | `/rooms/{roomId}/start` | HOST/ADMIN/REFEREE | 锁定暗选图、公开固定图、按签到人数锁定 2–15 缩圈表并进入 `LIVE` |
+| POST | `/rooms/{roomId}/draw` | HOST/ADMIN/REFEREE | 按“每轮必含固定图 + 压轴图锁定最终局”规则随机抽图（支持 `explicitMapId`） |
+| PUT | `/rooms/{roomId}/games/{gameId}/scores` | HOST/ADMIN/REFEREE | 批量录入 Score v2 成绩，自动执行固定/奖励 Mod 与 EZ 累乘倍率、排名平均分与 Z 分计算 |
+| POST | `/rooms/{roomId}/games/{gameId}/import` | HOST/ADMIN/REFEREE | 从 mp link 拉取指定局成绩并自动计分 |
+| POST | `/rooms/{roomId}/advance-round` | HOST/ADMIN/REFEREE | 淘汰末位选手并推进轮次；决赛轮结束后加冕冠军并计算抽奖权重 |
+| POST | `/rooms/{roomId}/reset` | HOST/ADMIN/超管 | 清空对局记录与淘汰状态，回到 `SETUP` |
 
 ## 9. RBAC 权限矩阵
 

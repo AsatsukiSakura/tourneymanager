@@ -11,12 +11,15 @@ import {
   BRACKET_TYPES,
   DRAFT_MODES,
   DRAFT_TIMINGS,
+  FORMATS,
+  PRELIM_FORMATS,
   RULESET_LABELS,
   SEEDING_METHODS,
   bracketTypeLabel,
   draftModeLabel,
   draftTimingLabel,
   formatLabel,
+  prelimFormatLabel,
   seedingMethodLabel,
 } from '@/utils/labels'
 import { useIsMobile } from '@/composables/useMediaQuery'
@@ -63,7 +66,9 @@ function blank(): TournamentForm {
     teamMinSize: 2,
     teamMaxSize: 4,
     seedingMethod: 'Z_SCORE',
+    prelimFormat: 'NONE',
     bracketType: 'SINGLE_ELIMINATION',
+    grandFinalResetEnabled: true,
   }
 }
 
@@ -71,6 +76,7 @@ const form = reactive(blank())
 const isEdit = computed(() => props.mode === 'edit')
 const isDraft = computed(() => !isEdit.value || props.tournament?.status === 'DRAFT')
 const isDraftFormat = computed(() => form.format === 'TEAM_DRAFT')
+const isBattleRoyale = computed(() => form.format === 'BATTLE_ROYALE')
 const isTeam = computed(() => form.format === 'TEAM_PREMADE' || form.format === 'TEAM_DRAFT')
 
 watch(
@@ -134,7 +140,9 @@ function payload(): TournamentInput {
     teamMinSize: isTeam.value ? intOrNull(form.teamMinSize) : null,
     teamMaxSize: isTeam.value ? intOrNull(form.teamMaxSize) : null,
     seedingMethod: form.seedingMethod,
+    prelimFormat: isBattleRoyale.value ? 'NONE' : form.prelimFormat,
     bracketType: form.bracketType,
+    grandFinalResetEnabled: isBattleRoyale.value || form.bracketType === 'SINGLE_ELIMINATION' ? true : Boolean(form.grandFinalResetEnabled),
   }
 }
 
@@ -208,9 +216,7 @@ async function submit() {
         </el-form-item>
         <el-form-item :label="tr('tournament.form.format')" :error="fieldErrors.format">
           <el-select v-model="form.format" :disabled="!isDraft">
-            <el-option :label="formatLabel('SOLO_1V1', tr)" value="SOLO_1V1" />
-            <el-option :label="formatLabel('TEAM_PREMADE', tr)" value="TEAM_PREMADE" />
-            <el-option :label="formatLabel('TEAM_DRAFT', tr)" value="TEAM_DRAFT" />
+            <el-option v-for="f in FORMATS" :key="f" :label="formatLabel(f, tr)" :value="f" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="isDraftFormat" :label="tr('tournament.form.draftTiming')" :error="fieldErrors.draftTiming">
@@ -238,15 +244,26 @@ async function submit() {
         <el-form-item :label="tr('tournament.form.startDate')" :error="fieldErrors.startDate">
           <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" :placeholder="tr('common.pickDate')" style="width: 100%" />
         </el-form-item>
-        <el-form-item :label="tr('tournament.form.seedingMethod')" :error="fieldErrors.seedingMethod">
+        <el-form-item v-if="!isBattleRoyale" :label="tr('tournament.form.seedingMethod')" :error="fieldErrors.seedingMethod">
           <el-select v-model="form.seedingMethod">
             <el-option v-for="key in SEEDING_METHODS" :key="key" :label="seedingMethodLabel(key, tr)" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="tr('tournament.form.bracketType')" :error="fieldErrors.bracketType">
+        <el-form-item v-if="!isBattleRoyale" :label="tr('tournament.form.prelimFormat')" :error="fieldErrors.prelimFormat">
+          <el-select v-model="form.prelimFormat" :disabled="!isDraft">
+            <el-option v-for="key in PRELIM_FORMATS" :key="key" :label="prelimFormatLabel(key, tr)" :value="key" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="!isBattleRoyale" :label="tr('tournament.form.bracketType')" :error="fieldErrors.bracketType">
           <el-select v-model="form.bracketType">
             <el-option v-for="key in BRACKET_TYPES" :key="key" :label="bracketTypeLabel(key, tr)" :value="key" />
           </el-select>
+        </el-form-item>
+        <el-form-item v-if="!isBattleRoyale && form.bracketType !== 'SINGLE_ELIMINATION'" :label="tr('tournament.form.grandFinalReset')">
+          <div class="tfd__switch-field">
+            <el-switch v-model="form.grandFinalResetEnabled" />
+            <p class="tm-xs tm-muted">{{ tr('tournament.form.grandFinalResetHint') }}</p>
+          </div>
         </el-form-item>
       </div>
 

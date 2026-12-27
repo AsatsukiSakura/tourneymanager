@@ -9,12 +9,16 @@ import type {
   BanPick,
   BeatmapInfo,
   BracketResponse,
+  BrConfigView,
+  BrOverviewView,
+  BrRoomDetailView,
   CoachInfo,
   CoachProposalView,
   CoachRegistrationView,
   DevAccountView,
   DevLoginResponse,
   DraftBoard,
+  GroupBoardView,
   JoinRequestView,
   MappoolView,
   MatchDetail,
@@ -36,6 +40,7 @@ import type {
   SlotView,
   StaffView,
   StageView,
+  SwissBoardView,
   TeamMember,
   TeamSummary,
   TeamView,
@@ -48,6 +53,12 @@ import type {
   AssignCoachInput,
   BanPickInput,
   BracketInput,
+  BrConfigInput,
+  BrMapInput,
+  BrRoomCreateInput,
+  BrRoomUpdateInput,
+  BrSaveScoresInput,
+  BrSelfPickInput,
   CoachRegisterInput,
   CoachReviewInput,
   DraftCaptainInput,
@@ -56,6 +67,8 @@ import type {
   ForfeitInput,
   GameInput,
   GameReviewInput,
+  GroupAssignInput,
+  GroupConfigInput,
   InviteCoachInput,
   JoinDecision,
   MappoolInput,
@@ -71,9 +84,11 @@ import type {
   StaffInput,
   StageInput,
   StageUpdateInput,
+  SwissConfigInput,
   TeamInput,
   TeamReviewInput,
   TeamUpdateInput,
+  TiebreakItemInput,
   TournamentInput,
   UserInput,
 } from './inputs'
@@ -274,6 +289,81 @@ export const seeding = {
     request<SeedingResponse>(`/api/tournaments/${enc(tournamentId)}/seeding`, withSignal({ query: params }, opts.signal)),
   generate: (tournamentId: ApiId, body: SeedingInput = {}) =>
     request<SeedingResponse>(`/api/tournaments/${enc(tournamentId)}/seeding/generate`, { method: 'POST', body }),
+}
+
+/* -------------------------------------------------------- groups & swiss */
+export const groups = {
+  board: (tournamentId: ApiId, opts: EndpointOptions = {}) =>
+    request<GroupBoardView>(`/api/tournaments/${enc(tournamentId)}/groups`, opts),
+  updateConfig: (tournamentId: ApiId, body: GroupConfigInput) =>
+    request<GroupBoardView>(`/api/tournaments/${enc(tournamentId)}/groups/config`, { method: 'PUT', body }),
+  assign: (tournamentId: ApiId, body: GroupAssignInput) =>
+    request<GroupBoardView>(`/api/tournaments/${enc(tournamentId)}/groups/assign`, { method: 'POST', body }),
+  generateMatches: (tournamentId: ApiId) =>
+    request<GroupBoardView>(`/api/tournaments/${enc(tournamentId)}/groups/generate-matches`, { method: 'POST' }),
+  updateTiebreak: (tournamentId: ApiId, items: TiebreakItemInput[]) =>
+    request<GroupBoardView>(`/api/tournaments/${enc(tournamentId)}/groups/tiebreak`, { method: 'PUT', body: { items } }),
+  reset: (tournamentId: ApiId) =>
+    request<GroupBoardView>(`/api/tournaments/${enc(tournamentId)}/groups/reset`, { method: 'POST' }),
+}
+
+export const swiss = {
+  board: (tournamentId: ApiId, opts: EndpointOptions = {}) =>
+    request<SwissBoardView>(`/api/tournaments/${enc(tournamentId)}/swiss`, opts),
+  updateConfig: (tournamentId: ApiId, body: SwissConfigInput) =>
+    request<SwissBoardView>(`/api/tournaments/${enc(tournamentId)}/swiss/config`, { method: 'PUT', body }),
+  start: (tournamentId: ApiId) =>
+    request<SwissBoardView>(`/api/tournaments/${enc(tournamentId)}/swiss/start`, { method: 'POST' }),
+  nextRound: (tournamentId: ApiId) =>
+    request<SwissBoardView>(`/api/tournaments/${enc(tournamentId)}/swiss/next-round`, { method: 'POST' }),
+  updateTiebreak: (tournamentId: ApiId, items: TiebreakItemInput[]) =>
+    request<SwissBoardView>(`/api/tournaments/${enc(tournamentId)}/swiss/tiebreak`, { method: 'PUT', body: { items } }),
+  reset: (tournamentId: ApiId) =>
+    request<SwissBoardView>(`/api/tournaments/${enc(tournamentId)}/swiss/reset`, { method: 'POST' }),
+}
+
+/* --------------------------------------------------------- battle royale */
+export const battleRoyale = {
+  overview: (tournamentId: ApiId, opts: EndpointOptions = {}) =>
+    request<BrOverviewView>(`/api/tournaments/${enc(tournamentId)}/battle-royale`, opts),
+  updateConfig: (tournamentId: ApiId, body: BrConfigInput) =>
+    request<BrConfigView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/config`, { method: 'PUT', body }),
+  createRoom: (tournamentId: ApiId, body: BrRoomCreateInput) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms`, { method: 'POST', body }),
+  autoAssign: (tournamentId: ApiId, body: { roomCount?: number; maxPlayersPerRoom?: number } = {}) =>
+    request<BrOverviewView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/auto-assign`, { method: 'POST', body }),
+  roomDetail: (tournamentId: ApiId, roomId: ApiId, opts: EndpointOptions = {}) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}`, opts),
+  updateRoom: (tournamentId: ApiId, roomId: ApiId, body: BrRoomUpdateInput) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}`, { method: 'PATCH', body }),
+  deleteRoom: (tournamentId: ApiId, roomId: ApiId) =>
+    request<null>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}`, { method: 'DELETE' }),
+  addPlayer: (tournamentId: ApiId, roomId: ApiId, body: { entrantId: number; ppSnapshot?: number | null }) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/players`, { method: 'POST', body }),
+  updatePlayer: (tournamentId: ApiId, roomId: ApiId, entrantId: ApiId, body: { checkedIn?: boolean; ppSnapshot?: number | null; manualTiebreakOrder?: number | null }) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/players/${enc(entrantId)}`, { method: 'PATCH', body }),
+  removePlayer: (tournamentId: ApiId, roomId: ApiId, entrantId: ApiId) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/players/${enc(entrantId)}`, { method: 'DELETE' }),
+  submitSelfPick: (tournamentId: ApiId, roomId: ApiId, body: BrSelfPickInput) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/self-pick`, { method: 'PUT', body }),
+  addMap: (tournamentId: ApiId, roomId: ApiId, body: BrMapInput) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/maps`, { method: 'POST', body }),
+  updateMap: (tournamentId: ApiId, roomId: ApiId, mapId: ApiId, body: BrMapInput) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/maps/${enc(mapId)}`, { method: 'PATCH', body }),
+  deleteMap: (tournamentId: ApiId, roomId: ApiId, mapId: ApiId) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/maps/${enc(mapId)}`, { method: 'DELETE' }),
+  startRoom: (tournamentId: ApiId, roomId: ApiId) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/start`, { method: 'POST' }),
+  drawNext: (tournamentId: ApiId, roomId: ApiId, body: { explicitMapId?: number | null } = {}) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/draw`, { method: 'POST', body }),
+  saveScores: (tournamentId: ApiId, roomId: ApiId, gameId: ApiId, body: BrSaveScoresInput) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/games/${enc(gameId)}/scores`, { method: 'PUT', body }),
+  importGame: (tournamentId: ApiId, roomId: ApiId, gameId: ApiId, body: { mpLink?: string; mpGameId?: number | null }) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/games/${enc(gameId)}/import`, { method: 'POST', body }),
+  advanceRound: (tournamentId: ApiId, roomId: ApiId) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/advance-round`, { method: 'POST' }),
+  resetRoom: (tournamentId: ApiId, roomId: ApiId) =>
+    request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/reset`, { method: 'POST' }),
 }
 
 /* ---------------------------------------------------------------- bracket */

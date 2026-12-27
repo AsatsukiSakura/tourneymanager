@@ -1,6 +1,8 @@
 import type {
-  BanPickPhase, BracketType, DraftMode, DraftOrderSort, DraftTiming, GameStatus, QualifierSessionStatus,
-  RegistrationStatus, Ruleset, SeedingMethod, SlotCategory, StaffRole, StageType, TeamStatus, TournamentFormat,
+  BanPickPhase, BracketType, BrFlowPreset, BrMapSource, BrScoringFormula, DraftMode, DraftOrderSort, DraftTiming,
+  DualMappoolMode, GameStatus, GroupAssignMode,
+  PrelimFormat, QualifierSessionStatus, RegistrationStatus, Ruleset, SeedingMethod, SlotCategory, StaffRole,
+  StageType, SwissMode, TeamStatus, TournamentFormat,
 } from './types'
 
 export interface TournamentInput {
@@ -21,7 +23,9 @@ export interface TournamentInput {
   teamMinSize?: number | null
   teamMaxSize?: number | null
   seedingMethod?: SeedingMethod | null
+  prelimFormat?: PrelimFormat | null
   bracketType?: BracketType | null
+  grandFinalResetEnabled?: boolean | null
 }
 
 export interface UserInput {
@@ -164,6 +168,40 @@ export interface BracketInput {
   bracketType?: BracketType | null
   force?: boolean | null
   bestOf?: number | null
+  grandFinalResetEnabled?: boolean | null
+}
+
+export interface GroupConfigInput {
+  groupCount?: number | null
+  bestOf?: number | null
+  winPoints?: number | null
+  closeWinPoints?: number | null
+  closeLossPoints?: number | null
+  lossPoints?: number | null
+  advanceWbPerGroup?: number | null
+  advanceLbPerGroup?: number | null
+  dualMappoolMode?: DualMappoolMode | null
+}
+
+export interface GroupAssignInput {
+  mode: GroupAssignMode
+  assignments?: { groupCode: string; slotNumber: number; entrantId: number }[] | null
+}
+
+export interface SwissConfigInput {
+  mode?: SwissMode | null
+  totalRounds?: number | null
+  winsToAdvance?: number | null
+  lossesToEliminate?: number | null
+  bestOf?: number | null
+  advanceWbCount?: number | null
+  advanceLbCount?: number | null
+  pool1UntilRound?: number | null
+}
+
+export interface TiebreakItemInput {
+  entrantId: number
+  tiebreakOrder: number | null
 }
 
 export interface MatchInput {
@@ -203,4 +241,94 @@ export interface BanPickInput {
   entrantId: number
   slotId: number
   actionOrder?: number | null
+}
+
+export interface BrConfigInput {
+  scoringFormula?: BrScoringFormula
+  flowPreset?: BrFlowPreset
+  ensureFixedMapPerRound?: boolean
+  finaleFixedMapLast?: boolean
+  bonusMultiplier?: number
+  ezMultiplier?: number
+  maxPp?: number
+  maxStarRating?: number
+  maxLengthSeconds?: number
+  minAr?: number
+  maxAr?: number
+  maxCs?: number
+  lotteryMinRound?: number
+}
+
+export interface BrRoomCreateInput {
+  code: string
+  name: string
+  ppBandLabel?: string
+  scheduledAt?: string | null
+  mpLink?: string | null
+  fixedMapsPublished?: boolean
+  selfPicksLocked?: boolean
+  notes?: string
+}
+
+export interface BrRoomUpdateInput {
+  code?: string
+  name?: string
+  ppBandLabel?: string
+  scheduledAt?: string | null
+  mpLink?: string | null
+  fixedMapsPublished?: boolean
+  selfPicksLocked?: boolean
+  notes?: string
+}
+
+export interface BrMapInput {
+  source?: BrMapSource
+  ownerEntrantId?: number | null
+  beatmapId: number
+  beatmapsetId?: number | null
+  artist?: string
+  title?: string
+  version?: string
+  mapper?: string
+  starRating?: number | null
+  totalLength?: number | null
+  bpm?: number | null
+  ar?: number | null
+  cs?: number | null
+  fixedMod?: string
+  bonusMod?: string
+  forcedMod?: string
+  isFinale?: boolean
+  approved?: boolean
+  reviewNote?: string
+}
+
+export interface BrSelfPickInput {
+  beatmapId: number
+  beatmapsetId?: number | null
+  artist?: string
+  title?: string
+  version?: string
+  mapper?: string
+  starRating?: number | null
+  totalLength?: number | null
+  bpm?: number | null
+  ar?: number | null
+  cs?: number | null
+  fixedMod?: string
+  bonusMod?: string
+}
+
+export interface BrScoreEntryInput {
+  entrantId: number
+  rawScore: number
+  playedMods?: string
+  disconnected?: boolean
+  proofNote?: string
+}
+
+export interface BrSaveScoresInput {
+  scores?: BrScoreEntryInput[]
+  voidGame?: boolean
+  notes?: string
 }

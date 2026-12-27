@@ -88,7 +88,10 @@ function openMatch(m: MatchSummary) {
   <div class="br">
     <SectionHeading index="01" :eyebrow="tr('tournament.bracket.eyebrow')" :title="tr('tournament.bracket.title')">
       <template #description>
-        <span v-if="data">{{ tr('tournament.bracket.descWithType', { type: bracketTypeLabel(data.bracketType, tr) }) }}</span>
+        <span v-if="data">
+          {{ tr('tournament.bracket.descWithType', { type: bracketTypeLabel(data.bracketType, tr) }) }}
+          <template v-if="data.bracketType !== 'SINGLE_ELIMINATION' && !data.grandFinalResetEnabled"> · {{ tr('tournament.bracket.singleMatchGf') }}</template>
+        </span>
         <span v-else>{{ tr('tournament.bracket.descDefault') }}</span>
       </template>
     </SectionHeading>

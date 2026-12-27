@@ -137,7 +137,13 @@
     "tournamentDraft": "選秀看板",
     "consoleDraft": "管理台 · 選秀",
     "tournamentCoaches": "教練",
-    "consoleCoaches": "管理台 · 教練"
+    "consoleCoaches": "管理台 · 教練",
+    "tournamentGroups": "小組賽",
+    "tournamentSwiss": "瑞士輪",
+    "consoleGroups": "小組賽管理",
+    "consoleSwiss": "瑞士輪管理",
+    "tournamentBattleRoyale": "吃雞房間",
+    "consoleBattleRoyale": "吃雞管理"
   },
   "nav": {
     "homeAria": "Tourney Manager 首頁",
@@ -164,12 +170,14 @@
     "format": {
       "SOLO_1V1": "1v1 個人賽",
       "TEAM_PREMADE": "戰隊賽 · 自由組隊",
-      "TEAM_DRAFT": "戰隊賽 · 選秀"
+      "TEAM_DRAFT": "戰隊賽 · 選秀",
+      "BATTLE_ROYALE": "吃雞縮圈賽"
     },
     "formatShort": {
       "SOLO_1V1": "個人賽",
       "TEAM_PREMADE": "戰隊賽",
-      "TEAM_DRAFT": "選秀賽"
+      "TEAM_DRAFT": "選秀賽",
+      "BATTLE_ROYALE": "吃雞賽"
     },
     "tournamentStatus": {
       "DRAFT": "草稿",
@@ -186,7 +194,8 @@
     },
     "bracketType": {
       "SINGLE_ELIMINATION": "單敗淘汰",
-      "DOUBLE_ELIMINATION": "雙敗淘汰"
+      "DOUBLE_ELIMINATION": "雙敗淘汰",
+      "SPLIT_DOUBLE_ELIMINATION": "分池雙敗淘汰賽"
     },
     "role": {
       "HOST": "主辦",
@@ -230,7 +239,11 @@
       "QF": "八強",
       "SF": "四強",
       "FINALS": "決賽",
-      "GF": "總決賽"
+      "GF": "總決賽",
+      "GROUP_1": "小組圖池 1",
+      "GROUP_2": "小組圖池 2",
+      "SWISS_1": "瑞士輪圖池 1",
+      "SWISS_2": "瑞士輪圖池 2"
     },
     "slotName": {
       "NM": "無模組",
@@ -250,7 +263,9 @@
       "WINNERS": "勝部",
       "LOSERS": "敗部",
       "GRAND_FINAL": "總決賽",
-      "GRAND_FINAL_RESET": "總決賽加賽"
+      "GRAND_FINAL_RESET": "總決賽加賽",
+      "GROUP": "小組賽",
+      "SWISS": "瑞士輪"
     },
     "matchStatus": {
       "SCHEDULED": "未開始",
@@ -298,6 +313,59 @@
     "draftMode": {
       "CAPTAIN": "隊長選秀（隊長親自參賽）",
       "COACH": "教練選秀（教練不參賽）"
+    },
+    "prelimFormat": {
+      "NONE": "無前置賽段",
+      "GROUP_STAGE": "小組循環賽",
+      "SWISS": "瑞士輪賽"
+    },
+    "prelimStatus": {
+      "SETUP": "待開賽",
+      "LIVE": "進行中",
+      "COMPLETED": "已完賽"
+    },
+    "dualMappoolMode": {
+      "NONE": "單一圖池",
+      "SLOT_PARITY": "依順位奇偶輪替",
+      "ROUND_SPLIT": "依輪次前後切換"
+    },
+    "swissMode": {
+      "WIN_LOSS_BUCKET": "勝負分桶制 (3勝/3敗)",
+      "FIXED_ROUNDS": "固定輪次積分制"
+    },
+    "swissStatus": {
+      "ACTIVE": "角逐中",
+      "ADVANCED": "已晉級",
+      "ELIMINATED": "已淘汰"
+    },
+    "qualZone": {
+      "WB": "勝者組",
+      "LB": "敗者組",
+      "OUT": "未晉級"
+    },
+    "brFormula": {
+      "MP5_2025": "2025 公式 (n-r+1)/n×100",
+      "MP5_2026": "2026 公式 (n-r)/(n-1)×100"
+    },
+    "brPreset": {
+      "CLASSIC_2025": "經典縮圈表 (2025/2026春)",
+      "SUMMER_2026": "2026 暑期縮圈表"
+    },
+    "brRoomStatus": {
+      "SETUP": "待開賽",
+      "LIVE": "縮圈中",
+      "COMPLETED": "已完賽"
+    },
+    "brPlayerStatus": {
+      "ALIVE": "存活",
+      "ELIMINATED": "已淘汰",
+      "NO_SHOW": "未到場",
+      "WINNER": "吃雞冠軍"
+    },
+    "brGameStatus": {
+      "PENDING": "待錄分",
+      "COMPLETED": "已計分",
+      "VOID": "已作廢"
     }
   },
   "errors": {
@@ -597,7 +665,10 @@
       "draftModeCaptainHint": "隊長本人佔據一個隊伍席位並參與比賽。",
       "draftModeCoachHint": "教練作為非參賽領隊主持選人，不佔隊伍人數上限，會自動啟用教練通道。",
       "coachEnabled": "啟用教練通道",
-      "coachEnabledHint": "開啟後，自由組隊賽事支援教練報名、雙向邀請/申請、人工指派與一鍵隨機抽籤分配。"
+      "coachEnabledHint": "開啟後，自由組隊賽事支援教練報名、雙向邀請/申請、人工指派與一鍵隨機抽籤分配。",
+      "prelimFormat": "前置賽制",
+      "grandFinalReset": "啟用總決賽 Reset（敗者組須贏兩場）",
+      "grandFinalResetHint": "關閉後總決賽採單場決勝（如 MP5 分池雙敗賽制）"
     },
     "layout": {
       "notFoundTitle": "賽事不存在或尚未公開",
@@ -628,7 +699,11 @@
       "ctaDraftReg": "個人報名",
       "ctaDraftBoard": "查看選秀",
       "tabCoaches": "教練",
-      "ctaCoachChannel": "教練通道"
+      "ctaCoachChannel": "教練通道",
+      "tabGroups": "小組賽",
+      "tabSwiss": "瑞士輪",
+      "tabBattleRoyale": "吃雞房間",
+      "ctaBattleRoyale": "查看吃雞房間"
     },
     "lifecycle": {
       "aria": "賽事進程",
@@ -713,7 +788,8 @@
       "factDraftModeCoach": "教練選秀",
       "factCoachEnabled": "教練系統",
       "factCoachOn": "已啟用",
-      "factCoachOff": "未啟用"
+      "factCoachOff": "未啟用",
+      "factPrelim": "前置賽制"
     },
     "registration": {
       "eyebrow": "報名 ENTRY",
@@ -897,7 +973,8 @@
       "matchCardScoreAria": "，比分 {a} 比 {b}",
       "grandFinal": "Grand Final",
       "grandFinalReset": "Grand Final Reset",
-      "roundFallback": "Round {n}"
+      "roundFallback": "Round {n}",
+      "singleMatchGf": "單場決勝總決賽（無 Reset）"
     }
   },
   "team": {
@@ -1141,7 +1218,10 @@
       "navRoles": "工作人員",
       "navObs": "OBS 直播",
       "navDraft": "選秀管理",
-      "navCoaches": "教練"
+      "navCoaches": "教練",
+      "navGroups": "小組賽",
+      "navSwiss": "瑞士輪",
+      "navBattleRoyale": "吃雞管理"
     },
     "reviewDialog": {
       "approvedTitle": "通過審核",
@@ -1236,7 +1316,13 @@
       "configDraftTiming": "選秀時機",
       "configDraftMode": "選秀模式",
       "configCoachEnabled": "教練系統",
-      "scCoaches": "審核教練報名、手動綁定或一鍵隨機抽籤分配教練。"
+      "scCoaches": "審核教練報名、手動綁定或一鍵隨機抽籤分配教練。",
+      "scGroups": "分組、雙圖池輪替與循環賽程",
+      "scSwiss": "分桶配對、布赫霍爾茨排名與推進",
+      "scBattleRoyale": "多房間分檔、暗選圖審核、抽圖與即時錄分",
+      "statBrRooms": "比賽房間",
+      "statBrRoomsHint": "進行中 {live} · 已完賽 {done}",
+      "statBrUnassigned": "未分房選手"
     },
     "registrations": {
       "eyebrow": "報名審核 ENTRIES",
@@ -1460,7 +1546,9 @@
       "openReferee": "開啟裁判台",
       "publicMatch": "公開比賽頁",
       "osuMpRecord": "osu! mp 紀錄",
-      "flowHint": "{status} · 狀態流程：未開始 → 進行中 → 已結束 / 棄權"
+      "flowHint": "{status} · 狀態流程：未開始 → 進行中 → 已結束 / 棄權",
+      "groupsLinkHint": "目前賽事啟用了小組賽前置階段，須先完成全部小組賽後方可產生淘汰賽。",
+      "swissLinkHint": "目前賽事啟用了瑞士輪前置階段，須先完成瑞士輪全部輪次後方可產生淘汰賽。"
     },
     "roles": {
       "eyebrow": "工作人員 STAFF",
@@ -2221,6 +2309,228 @@
       "noFreeCoaches": "暫無空閒教練",
       "colTeamStatus": "戰隊狀態",
       "colAssignedCoach": "目前教練"
+    }
+  },
+  "groups": {
+    "eyebrow": "GROUP STAGE",
+    "title": "小組賽",
+    "heroTitle": "{count} 組單循環小組賽",
+    "scoringSummary": "勝 {win} 分 · 負 {loss} 分 · 決勝局勝 {closeWin} 分 · 決勝局負 {closeLoss} 分",
+    "advanceLabel": "晉級名額",
+    "statGroups": "小組數",
+    "statProgress": "完賽進度",
+    "statFormat": "圖池輪替",
+    "statKnockout": "淘汰賽狀態",
+    "ready": "可產生",
+    "pending": "未完賽",
+    "disabledTitle": "未啟用小組賽",
+    "disabledDesc": "該賽事未開啟小組賽前置階段。",
+    "loadError": "載入小組賽資料失敗",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "小組積分榜",
+    "tiebreakDesc": "同分依序比較：遞迴勝負關係 → 淨勝圖 → 勝負分 → 共同圖池均分 → 人工仲裁。",
+    "emptyTitle": "尚未分配小組",
+    "emptyDesc": "賽事方完成分組並產生賽程後，此處將顯示積分與對戰。",
+    "groupLabel": "{code} 組",
+    "unresolvedTie": "存在未決同分",
+    "colEntrant": "參賽者",
+    "colPts": "積分",
+    "colWL": "勝-負",
+    "colDiff": "淨勝",
+    "colZone": "席位",
+    "scheduleEyebrow": "SCHEDULE",
+    "scheduleTitle": "小組賽程",
+    "filterGroup": "篩選小組",
+    "filterRound": "篩選輪次",
+    "noMatches": "暫無符合條件的小組賽對戰",
+    "colGroup": "小組",
+    "colRound": "輪次",
+    "colPool": "圖池",
+    "console": {
+      "eyebrow": "GROUPS OPS",
+      "title": "小組賽管理",
+      "desc": "設定小組數量、決勝局計分與雙圖池模式，完成分組並產生單循環賽程。",
+      "viewPublic": "公開小組頁",
+      "configSaved": "小組賽設定已儲存",
+      "assignSnake": "蛇形種子分組",
+      "assignRandom": "隨機分組",
+      "assignBtn": "執行分組",
+      "assigned": "已完成分組",
+      "genBtn": "產生循環賽程",
+      "genConfirm": "確認依目前分組產生單循環小組賽對戰？產生後分組與設定將被鎖定。",
+      "generated": "小組賽賽程已產生",
+      "resetBtn": "重置賽程",
+      "resetConfirm": "確認清空所有小組賽對戰與比分紀錄？此操作無法復原。",
+      "resetDone": "小組賽賽程已重置",
+      "readyTitle": "小組賽已全部完賽",
+      "readyDesc": "現在可前往淘汰賽面板一鍵擷取各組勝/敗者組晉級名單並產生對戰。",
+      "winPts": "一般勝場分",
+      "closeWinPts": "決勝局勝分",
+      "closeLossPts": "決勝局負分",
+      "wbPerGroup": "每組晉級勝者組",
+      "lbPerGroup": "每組晉級敗者組",
+      "dualPool": "雙圖池策略"
+    }
+  },
+  "swiss": {
+    "eyebrow": "SWISS STAGE",
+    "title": "瑞士輪",
+    "bucketRuleTitle": "{w} 勝晉級 · {l} 敗淘汰",
+    "fixedRuleTitle": "固定 {rounds} 輪積分制",
+    "poolSwitchHint": "第 1–{round} 輪使用圖池 1，之後切換至圖池 2",
+    "currentRoundLabel": "目前輪次",
+    "statEntrants": "參賽人數",
+    "statProgress": "完賽進度",
+    "statCut": "晉級線",
+    "disabledTitle": "未啟用瑞士輪",
+    "disabledDesc": "該賽事未開啟瑞士輪前置階段。",
+    "loadError": "載入瑞士輪資料失敗",
+    "bucketsEyebrow": "BUCKETS",
+    "bucketsTitle": "戰績分桶總覽",
+    "emptyTitle": "瑞士輪尚未開賽",
+    "emptyDesc": "賽事方開啟首輪配對後，此處將顯示戰績分桶、積分與各輪對戰。",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "瑞士輪總榜",
+    "tiebreakDesc": "排序依序比較：勝場 → 布赫霍爾茨分 → 索內伯恩-伯格分 → 擊敗對手最高排名 → 對手最高排名。",
+    "colRecord": "戰績",
+    "colBuchholz": "布赫",
+    "colSb": "SB分",
+    "roundsEyebrow": "ROUNDS",
+    "roundsTitle": "輪次對戰",
+    "roundTitle": "第 {n} 輪",
+    "colBucket": "分桶",
+    "console": {
+      "eyebrow": "SWISS OPS",
+      "title": "瑞士輪管理",
+      "desc": "設定分桶/固定輪次模式與晉級線，逐輪產生無重賽瑞士輪配對。",
+      "viewPublic": "公開瑞士輪頁",
+      "configSaved": "瑞士輪設定已儲存",
+      "startBtn": "開啟瑞士輪",
+      "startConfirm": "確認鎖定設定並產生第 1 輪瑞士輪對戰？",
+      "started": "第 1 輪瑞士輪已產生",
+      "pairNextBtn": "產生下一輪配對",
+      "pairedNext": "下一輪配對已產生",
+      "resetConfirm": "確認清空所有瑞士輪對戰與比分紀錄？此操作無法復原。",
+      "readyTitle": "瑞士輪已全部完賽",
+      "readyDesc": "現在可前往淘汰賽面板一鍵擷取勝/敗者組晉級名單並產生對戰。",
+      "totalRounds": "總輪數",
+      "winsAdvance": "晉級勝場",
+      "lossesElim": "淘汰敗場",
+      "wbCut": "勝者組名額",
+      "lbCut": "敗者組名額",
+      "pool1Until": "圖池1截止輪次"
+    }
+  },
+  "br": {
+    "eyebrow": "BATTLE ROYALE",
+    "disabledTitle": "未啟用吃雞賽制",
+    "disabledDesc": "目前賽事不是吃雞縮圈賽（BATTLE_ROYALE）。",
+    "loadError": "載入吃雞房間資料失敗",
+    "noRoomsTitle": "暫無比賽房間",
+    "noRoomsDesc": "賽事方建立分檔房間後，此處將顯示縮圈進度、積分榜與暗選圖池。",
+    "multiplierHint": "獎勵 Mod ×{bonus} · EZ/EZHD ×{ez}（累乘取整） · 上限 {maxPp} PP",
+    "championLabel": "本房吃雞冠軍",
+    "currentRoundLabel": "目前輪次",
+    "statAlive": "存活人數",
+    "statGames": "已完成局數",
+    "statPool": "圖池 (固定+自選)",
+    "statHidden": "未揭示暗選圖",
+    "myPickEyebrow": "MY SELF-PICK",
+    "myPickTitle": "我的暗選圖",
+    "myPickDesc": "審核通過後在被抽中前不會公開，請留意固定 Mod 與獎勵 Mod 搭配。",
+    "mapRevealed": "已揭示",
+    "mapHidden": "隱藏中",
+    "saveSelfPick": "儲存暗選圖",
+    "selfPickSaved": "暗選圖已儲存",
+    "warningsPrefix": "選圖提示：",
+    "fixedMod": "固定 Mod",
+    "bonusMod": "獎勵 Mod",
+    "lengthSec": "時長(秒)",
+    "colArtist": "曲師",
+    "colTitle": "曲名",
+    "colDiff": "難度",
+    "flowEyebrow": "SHRINK FLOW",
+    "flowTitle": "縮圈流程表",
+    "flowDesc": "開賽 {n} 人對應輪次與局數（總計 N+5 局）。",
+    "gamesUnit": "局",
+    "finalRoundLabel": "決賽輪決出冠軍",
+    "elimLabel": "淘汰末位 {count} 人",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "存活與總積分榜",
+    "standingsDesc": "依存活輪次 → 總積分 → Z 分數總和排序；存活至第 {round} 輪起參與抽獎權重計算。",
+    "colPlayer": "選手",
+    "colPoints": "總積分",
+    "colZ": "Z 分和",
+    "colRounds": "存活輪",
+    "colLottery": "抽獎權重",
+    "dangerZone": "淘汰區",
+    "lotteryReady": "已達標",
+    "poolEyebrow": "MAP POOL",
+    "poolTitle": "房間圖池",
+    "poolDesc": "房主固定圖已公開；剩餘 {hidden} 張選手自選圖在被抽中前保持隱藏。",
+    "hostFixedTitle": "房主固定圖",
+    "selfPickTitle": "已揭示自選圖",
+    "noFixedMaps": "暫未公布固定圖",
+    "noSelfPicks": "暫無自選圖",
+    "finaleTag": "壓軸圖",
+    "hostTag": "房主固定",
+    "selfPickTag": "選手自選",
+    "revealedCount": "已揭示 {shown} · 隱藏 {hidden}",
+    "hiddenMaskLabel": "另有 {count} 張選手暗選圖尚未被抽中，暫不公開",
+    "gamesEyebrow": "MATCH LOG",
+    "gamesTitle": "逐局得分明細",
+    "roundHeading": "ROUND {n}",
+    "colRawScore": "原始分",
+    "colAdjScore": "折算分",
+    "awaitingScores": "等待裁判錄入本局 Score v2 成績",
+    "console": {
+      "eyebrow": "BATTLE ROYALE OPS",
+      "title": "吃雞縮圈賽管理",
+      "desc": "設定計分公式與 2–15 人縮圈表，管理分檔房間、暗選圖審核、抽圖與即時錄分。",
+      "viewPublic": "公開吃雞頁",
+      "configTitle": "賽制與倍率設定",
+      "configSaved": "吃雞賽制設定已儲存",
+      "showFlowTable": "展開 2–15 縮圈表",
+      "hideFlowTable": "收起縮圈表",
+      "formula": "計分公式",
+      "preset": "縮圈流程表",
+      "bonusMult": "獎勵 Mod 倍率",
+      "ezMult": "EZ 倍率",
+      "maxPp": "PP 上限",
+      "lotteryMinRound": "抽獎最低輪次",
+      "ensureFixed": "每輪必含至少 1 張房主固定圖",
+      "finaleLast": "壓軸固定圖鎖定在最終局",
+      "roomsTitle": "分檔房間管理",
+      "autoAssignBtn": "依 PP 自動分房",
+      "autoAssignConfirm": "將依目前通過審核選手的 PP 自動清空並重新分配房間，是否繼續？",
+      "autoAssigned": "已完成自動分房",
+      "roomNamePh": "房間名稱（如 Room A）",
+      "createRoomBtn": "新增房間",
+      "roomCreated": "房間已建立",
+      "fixedPublished": "固定圖已公開",
+      "publishFixed": "公開固定圖",
+      "picksLocked": "自選圖已鎖定",
+      "lockPicks": "鎖定自選圖",
+      "startBtn": "開啟房間",
+      "startConfirm": "開啟後將鎖定自選圖、公開固定圖並依簽到人數鎖定縮圈流程表，確認開啟？",
+      "started": "房間已開啟",
+      "drawBtn": "抽取下一張圖",
+      "drawn": "已抽取下一張賽圖",
+      "saveScoresBtn": "計分並儲存",
+      "scoresSaved": "本局得分已計算並儲存",
+      "advanceBtn": "結算本輪縮圈",
+      "advanceConfirm": "確認依目前總積分（同分依 Z 分和）淘汰本輪末位選手並推進輪次？",
+      "advanced": "本輪縮圈已結算",
+      "resetBtn": "重置房間",
+      "resetConfirm": "確認清空該房間全部對局紀錄與淘汰狀態並回到 SETUP？此操作無法復原。",
+      "resetDone": "房間已重置",
+      "checkIn": "簽到",
+      "mapPoolEyebrow": "FULL POOL",
+      "mapPoolTitle": "房間完整圖池（含未揭示暗選圖）",
+      "mapPoolDesc": "Staff 可檢視並審核所有選手自選圖與規則提示；公開頁嚴格遮蔽未揭示自選圖。",
+      "mapAdded": "譜面已加入房間圖池",
+      "colSource": "來源",
+      "colScored": "已錄分"
     }
   }
 }

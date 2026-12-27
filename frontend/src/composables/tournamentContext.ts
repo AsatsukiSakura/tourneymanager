@@ -14,7 +14,10 @@ interface TournamentContext {
   isTeam: Ref<boolean>
   isPremade: Ref<boolean>
   isDraftFormat: Ref<boolean>
+  isBattleRoyale: Ref<boolean>
   coachEnabled: Ref<boolean>
+  hasGroups: Ref<boolean>
+  hasSwiss: Ref<boolean>
 }
 
 const TOURNAMENT_CONTEXT: InjectionKey<TournamentContext> = Symbol('tm-tournament-context')

@@ -20,8 +20,9 @@ public class BracketController {
     public BracketService.BracketResponse generate(@PathVariable long tournamentId,
                                                    @Valid @RequestBody(required = false) GenerateRequest request) {
         BracketService.GenerateCommand command = request == null
-                ? new BracketService.GenerateCommand(null, false, null)
-                : new BracketService.GenerateCommand(request.bracketType(), request.force(), request.bestOf());
+                ? new BracketService.GenerateCommand(null, false, null, null)
+                : new BracketService.GenerateCommand(request.bracketType(), request.force(), request.bestOf(),
+                        request.grandFinalResetEnabled());
         return service.generate(tournamentId, command);
     }
 
@@ -97,7 +98,8 @@ public class BracketController {
     }
 
     public record GenerateRequest(BracketType bracketType, Boolean force,
-                                  @Min(value = 1, message = "BO 至少为 1") @Max(value = 15, message = "BO 最多为 15") Integer bestOf) {
+                                  @Min(value = 1, message = "BO 至少为 1") @Max(value = 15, message = "BO 最多为 15") Integer bestOf,
+                                  Boolean grandFinalResetEnabled) {
     }
 
     public record MatchUpdateRequest(LocalDateTime scheduledAt,

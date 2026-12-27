@@ -26,8 +26,12 @@ const isMobile = useIsMobile()
 const tid = computed(() => c.id.value)
 const canEdit = computed(() => c.can('mappool') && !c.isArchived.value)
 
-const STAGE_EN = {
+const STAGE_EN: Record<StageType, string> = {
   QUALIFIERS: 'Qualifiers',
+  GROUP_1: 'Group Pool 1',
+  GROUP_2: 'Group Pool 2',
+  SWISS_1: 'Swiss Pool 1',
+  SWISS_2: 'Swiss Pool 2',
   RO256: 'Round of 256',
   RO128: 'Round of 128',
   RO64: 'Round of 64',

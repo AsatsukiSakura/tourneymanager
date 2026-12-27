@@ -4,6 +4,7 @@
 /.tools/
 /.idea/
 /.vscode/
+/.claude/
 *.iml
 .env
 *.log

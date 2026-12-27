@@ -1,23 +1,30 @@
 // JSON response types mirror the Spring controllers and service records.
 
 export type Ruleset = 'OSU' | 'TAIKO' | 'CATCH' | 'MANIA'
-export type TournamentFormat = 'SOLO_1V1' | 'TEAM_PREMADE' | 'TEAM_DRAFT'
+export type TournamentFormat = 'SOLO_1V1' | 'TEAM_PREMADE' | 'TEAM_DRAFT' | 'BATTLE_ROYALE'
 export type DraftTiming = 'BEFORE_QUALIFIERS' | 'AFTER_QUALIFIERS'
 export type DraftMode = 'CAPTAIN' | 'COACH'
 export type CoachProposalDirection = 'TEAM_INVITE' | 'COACH_APPLY'
 export type TournamentStatus = 'DRAFT' | 'REGISTRATION' | 'QUALIFIERS' | 'BRACKET' | 'COMPLETED' | 'ARCHIVED'
 export type SeedingMethod = 'Z_SCORE' | 'AVG_RANK' | 'TOTAL_SCORE'
-export type BracketType = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION'
+export type PrelimFormat = 'NONE' | 'GROUP_STAGE' | 'SWISS'
+export type DualMappoolMode = 'NONE' | 'SLOT_PARITY' | 'ROUND_SPLIT'
+export type GroupAssignMode = 'RANDOM' | 'SNAKE_SEED' | 'MANUAL'
+export type SwissMode = 'WIN_LOSS_BUCKET' | 'FIXED_ROUNDS'
+export type SwissEntrantStatus = 'ADVANCED' | 'ACTIVE' | 'ELIMINATED'
+export type QualificationZone = 'WB' | 'LB' | 'OUT'
+export type PrelimStageStatus = 'SETUP' | 'LIVE' | 'COMPLETED'
+export type BracketType = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION' | 'SPLIT_DOUBLE_ELIMINATION'
 export type StaffRole = 'HOST' | 'ADMIN' | 'MAPPOOLER' | 'REFEREE' | 'STREAMER' | 'COMMENTATOR'
 export type RegistrationStatus = 'PENDING' | 'APPROVED' | 'WAITLISTED' | 'REJECTED' | 'WITHDRAWN'
 export type TeamStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'WAITLISTED' | 'REJECTED' | 'WITHDRAWN'
 export type JoinRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
 export type DraftStatus = 'SETUP' | 'LIVE' | 'COMPLETED' | 'FINALIZED'
 export type DraftOrderSort = 'RANK_ASC' | 'RANK_DESC' | 'BWS_ASC' | 'BWS_DESC' | 'QUALIFIER_SEED_ASC' | 'QUALIFIER_SEED_DESC' | 'REGISTERED_ASC' | 'RANDOM'
-export type StageType = 'QUALIFIERS' | 'RO256' | 'RO128' | 'RO64' | 'RO32' | 'RO16' | 'QF' | 'SF' | 'FINALS' | 'GF'
+export type StageType = 'QUALIFIERS' | 'GROUP_1' | 'GROUP_2' | 'SWISS_1' | 'SWISS_2' | 'RO256' | 'RO128' | 'RO64' | 'RO32' | 'RO16' | 'QF' | 'SF' | 'FINALS' | 'GF'
 export type SlotCategory = 'NM' | 'HD' | 'HR' | 'DT' | 'FM' | 'TB'
 export type QualifierSessionStatus = 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'VOID'
-export type BracketSection = 'WINNERS' | 'LOSERS' | 'GRAND_FINAL' | 'GRAND_FINAL_RESET'
+export type BracketSection = 'GROUP' | 'SWISS' | 'WINNERS' | 'LOSERS' | 'GRAND_FINAL' | 'GRAND_FINAL_RESET'
 export type MatchStatus = 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'FORFEIT'
 export type GameStatus = 'ACTIVE' | 'WARMUP' | 'REPLAYED' | 'DISCONNECT_REVIEW' | 'VOID'
 export type BanPickPhase = 'BAN' | 'PICK'
@@ -85,6 +92,8 @@ export interface TournamentSummary {
   startDate: string | null
   description: string
   creatorName: string | null
+  prelimFormat: PrelimFormat
+  bracketType: BracketType
   entrantCount: number
   registrationCount: number
   approvedTeamCount: number
@@ -111,7 +120,9 @@ export interface TournamentDetail {
   teamMinSize: number | null
   teamMaxSize: number | null
   seedingMethod: SeedingMethod
+  prelimFormat: PrelimFormat
   bracketType: BracketType
+  grandFinalResetEnabled: boolean
   creator: CreatorView | null
   creatorName?: string | null
   entrantCount: number
@@ -647,6 +658,8 @@ export interface MatchSummary {
   stageId: number
   stageName: string
   section: BracketSection
+  groupCode: string | null
+  swissBucket: string | null
   roundNumber: number
   roundName: string
   matchNumber: number
@@ -681,6 +694,7 @@ export interface BracketRound {
 export interface BracketResponse {
   tournamentId: number
   bracketType: BracketType
+  grandFinalResetEnabled: boolean
   stages: BracketStage[]
   entrants: MatchEntrant[]
   rounds: BracketRound[]
@@ -727,6 +741,8 @@ export interface MatchDetail {
   stageId: number
   stageName: string
   section: BracketSection
+  groupCode: string | null
+  swissBucket: string | null
   roundNumber: number
   roundName: string
   matchNumber: number
@@ -783,4 +799,334 @@ export interface ObsSnapshot {
   mappool: MatchMappool | null
   stageName: string | null
   generatedAt: string
+}
+
+export interface PrelimEntrantBrief {
+  entrantId: number
+  displayName: string
+  seed: number | null
+  kind: string
+  osuUserId: number | null
+  teamId: number | null
+}
+
+export interface GroupStandingItem {
+  entrantId: number
+  displayName: string
+  seed: number | null
+  groupCode: string
+  slotNumber: number
+  rank: number
+  matchesPlayed: number
+  wins: number
+  losses: number
+  closeWins: number
+  closeLosses: number
+  points: number
+  mapsWon: number
+  mapsLost: number
+  mapDiff: number
+  zone: QualificationZone
+  tiebreakOrder: number | null
+  tied: boolean
+  tiebreakReason: string
+}
+
+export interface GroupMatchItem {
+  id: number
+  stageId: number
+  stageName: string
+  stageType: StageType
+  groupCode: string
+  roundNumber: number
+  matchNumber: number
+  bestOf: number
+  entrant1: PrelimEntrantBrief | null
+  entrant2: PrelimEntrantBrief | null
+  entrant1Score: number | null
+  entrant2Score: number | null
+  winnerEntrantId: number | null
+  status: MatchStatus
+  scheduledAt: string | null
+  mpLink: string | null
+}
+
+export interface GroupPoolView {
+  groupCode: string
+  standings: GroupStandingItem[]
+  matches: GroupMatchItem[]
+  hasUnresolvedTies: boolean
+}
+
+export interface GroupBoardView {
+  tournamentId: number
+  status: PrelimStageStatus
+  groupCount: number
+  bestOf: number
+  winPoints: number
+  closeWinPoints: number
+  closeLossPoints: number
+  lossPoints: number
+  advanceWbPerGroup: number
+  advanceLbPerGroup: number
+  dualMappoolMode: DualMappoolMode
+  totalMatches: number
+  completedMatches: number
+  readyForBracket: boolean
+  hasUnresolvedTies: boolean
+  groups: GroupPoolView[]
+  unassignedEntrants: PrelimEntrantBrief[]
+}
+
+export interface SwissStandingItem {
+  entrantId: number
+  displayName: string
+  seed: number | null
+  initialSeed: number
+  rank: number
+  status: SwissEntrantStatus
+  record: string
+  wins: number
+  losses: number
+  byes: number
+  mapsWon: number
+  mapsLost: number
+  mapDiff: number
+  buchholzScore: number
+  sbScore: number
+  bestDefeatedOppRank: number | null
+  bestOppRank: number | null
+  zone: QualificationZone
+  tiebreakOrder: number | null
+  tied: boolean
+}
+
+export interface SwissMatchItem {
+  id: number
+  stageId: number
+  stageName: string
+  stageType: StageType
+  roundNumber: number
+  matchNumber: number
+  swissBucket: string | null
+  bestOf: number
+  entrant1: PrelimEntrantBrief | null
+  entrant2: PrelimEntrantBrief | null
+  slot2Bye: boolean
+  entrant1Score: number | null
+  entrant2Score: number | null
+  winnerEntrantId: number | null
+  status: MatchStatus
+  scheduledAt: string | null
+  mpLink: string | null
+}
+
+export interface SwissRoundView {
+  roundNumber: number
+  stageType: StageType
+  stageName: string
+  completedMatches: number
+  totalMatches: number
+  matches: SwissMatchItem[]
+}
+
+export interface SwissBucketGroupView {
+  record: string
+  status: SwissEntrantStatus
+  entrants: SwissStandingItem[]
+}
+
+export interface SwissBoardView {
+  tournamentId: number
+  status: PrelimStageStatus
+  mode: SwissMode
+  totalRounds: number
+  winsToAdvance: number
+  lossesToEliminate: number
+  bestOf: number
+  advanceWbCount: number
+  advanceLbCount: number
+  pool1UntilRound: number
+  currentRound: number
+  totalMatches: number
+  completedMatches: number
+  canPairNextRound: boolean
+  readyForBracket: boolean
+  hasUnresolvedTies: boolean
+  standings: SwissStandingItem[]
+  buckets: SwissBucketGroupView[]
+  rounds: SwissRoundView[]
+}
+
+export type BrScoringFormula = 'MP5_2025' | 'MP5_2026'
+export type BrFlowPreset = 'CLASSIC_2025' | 'SUMMER_2026'
+export type BrRoomStatus = 'SETUP' | 'LIVE' | 'COMPLETED'
+export type BrPlayerStatus = 'ALIVE' | 'ELIMINATED' | 'NO_SHOW' | 'WINNER'
+export type BrMapSource = 'HOST_FIXED' | 'SELF_PICK'
+export type BrGameStatus = 'PENDING' | 'COMPLETED' | 'VOID'
+
+export interface BrConfigView {
+  scoringFormula: BrScoringFormula
+  flowPreset: BrFlowPreset
+  ensureFixedMapPerRound: boolean
+  finaleFixedMapLast: boolean
+  bonusMultiplier: number
+  ezMultiplier: number
+  maxPp: number
+  maxStarRating: number
+  maxLengthSeconds: number
+  minAr: number
+  maxAr: number
+  maxCs: number
+  lotteryMinRound: number
+}
+
+export interface BrRoundPlan {
+  roundNumber: number
+  fromCount: number
+  toCount: number
+  eliminateCount: number
+  gamesCount: number
+  cumulativeGames: number
+  finalRound: boolean
+}
+
+export interface BrRoomSummaryView {
+  id: number
+  code: string
+  name: string
+  ppBandLabel: string
+  scheduledAt: string | null
+  mpLink: string | null
+  status: BrRoomStatus
+  selfPicksLocked: boolean
+  fixedMapsPublished: boolean
+  startingPlayerCount: number | null
+  currentRound: number
+  totalRounds: number
+  playerCount: number
+  aliveCount: number
+  fixedMapCount: number
+  selfPickCount: number
+  hiddenSelfPickCount: number
+  completedGames: number
+  totalPlannedGames: number
+  winnerEntrantId: number | null
+  winnerDisplayName: string | null
+}
+
+export interface BrPlayerView {
+  entrantId: number
+  displayName: string
+  osuUserId: number | null
+  ppSnapshot: number | null
+  checkedIn: boolean
+  status: BrPlayerStatus
+  rank: number
+  survivedRounds: number
+  eliminatedInRound: number | null
+  totalPoints: number
+  totalZScore: number
+  gamesPlayed: number
+  lotteryEligible: boolean
+  lotteryWeightPercent: number
+  manualTiebreakOrder: number | null
+  selfPickSubmitted: boolean
+  selfPickApproved: boolean | null
+}
+
+export interface BrMapView {
+  id: number
+  source: BrMapSource
+  ownerEntrantId: number | null
+  ownerDisplayName: string | null
+  beatmapId: number
+  beatmapsetId: number | null
+  artist: string
+  title: string
+  version: string
+  mapper: string
+  starRating: number | null
+  totalLength: number | null
+  bpm: number | null
+  ar: number | null
+  cs: number | null
+  fixedMod: string
+  bonusMod: string
+  forcedMod: string
+  isFinale: boolean
+  approved: boolean
+  reviewNote: string
+  revealed: boolean
+  playedInRound: number | null
+  playedGameIndex: number | null
+  ruleWarnings: string[]
+}
+
+export interface BrGameScoreView {
+  entrantId: number
+  displayName: string
+  rawScore: number
+  playedMods: string
+  bonusApplied: boolean
+  ezApplied: boolean
+  adjustedScore: number
+  rankPosition: number | null
+  pointsAwarded: number
+  zScore: number
+  disconnected: boolean
+  proofNote: string
+}
+
+export interface BrGameView {
+  id: number
+  roundNumber: number
+  gameIndex: number
+  roundGameIndex: number
+  mapId: number
+  mapTitle: string
+  mapArtist: string
+  mapVersion: string
+  mapSource: BrMapSource
+  mapOwnerName: string | null
+  fixedMod: string
+  bonusMod: string
+  forcedMod: string
+  isFinale: boolean
+  aliveCount: number
+  status: BrGameStatus
+  mpGameId: number | null
+  notes: string
+  scores: BrGameScoreView[]
+}
+
+export interface BrEntrantBrief {
+  entrantId: number
+  displayName: string
+  osuUserId: number | null
+  seedValue: number | null
+  pp: number | null
+}
+
+export interface BrOverviewView {
+  tournamentId: number
+  config: BrConfigView
+  rooms: BrRoomSummaryView[]
+  unassignedEntrants: BrEntrantBrief[]
+  flowTable: Record<string, BrRoundPlan[]>
+  myRoomId: number | null
+  myEntrantId: number | null
+}
+
+export interface BrRoomDetailView {
+  tournamentId: number
+  config: BrConfigView
+  summary: BrRoomSummaryView
+  notes: string
+  roundPlans: BrRoundPlan[]
+  standings: BrPlayerView[]
+  maps: BrMapView[]
+  games: BrGameView[]
+  mySelfPick: BrMapView | null
+  canEditSelfPick: boolean
 }

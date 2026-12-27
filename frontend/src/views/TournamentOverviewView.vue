@@ -13,6 +13,7 @@ import {
   draftModeLabel,
   draftTimingLabel,
   formatLabel,
+  prelimFormatLabel,
   seedingMethodLabel,
   staffRoleLabel,
 } from '@/utils/labels'
@@ -75,9 +76,14 @@ const facts = computed(() => {
   }
   list.push(
     { k: tr('tournament.overview.factStartDate'), v: d.startDate ? formatDate(d.startDate) : tr('common.tbd'), mono: true },
-    { k: tr('tournament.overview.factSeeding'), v: seedingMethodLabel(d.seedingMethod, tr) },
-    { k: tr('tournament.overview.factBracket'), v: bracketTypeLabel(d.bracketType, tr) },
   )
+  if (d.format !== 'BATTLE_ROYALE') {
+    list.push({ k: tr('tournament.overview.factSeeding'), v: seedingMethodLabel(d.seedingMethod, tr) })
+    if (d.prelimFormat && d.prelimFormat !== 'NONE') {
+      list.push({ k: tr('tournament.overview.factPrelim'), v: prelimFormatLabel(d.prelimFormat, tr) })
+    }
+    list.push({ k: tr('tournament.overview.factBracket'), v: bracketTypeLabel(d.bracketType, tr) })
+  }
   return list
 })
 

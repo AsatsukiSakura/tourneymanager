@@ -1,6 +1,6 @@
 # Tourney Manager
 
-通用 osu! 赛事管理系统：支持 **1v1 个人赛**、**自由组队战队赛** 与 **蛇形选秀战队赛（`TEAM_DRAFT`）**，覆盖报名审核与名单公示、赛段图池、资格赛与 Seeding、单败/双败淘汰赛、裁判复核与 OBS 直播视图。
+通用 osu! 赛事管理系统：支持 **1v1 个人赛**、**自由组队战队赛**、**蛇形选秀战队赛（`TEAM_DRAFT`）** 与 **吃鸡缩圈赛（`BATTLE_ROYALE`）**，覆盖报名审核与名单公示、赛段图池、资格赛与 Seeding、小组赛/瑞士轮、单败/双败/分池双败淘汰赛、多房间吃鸡缩圈、裁判复核与 OBS 直播视图。
 
 - 后端：Java 17 · Spring Boot 3.5 · MyBatis · Sa-Token · Flyway · MySQL 8
 - 前端：Vue 3 · Element Plus · Vite · vue-router · Pinia（独立构建）
@@ -16,7 +16,9 @@
 | 选秀 | 蛇形选秀（Snake Draft），支持队长选秀（`CAPTAIN`）与教练选秀（`COACH`，非参赛教练选人、首签自动成为场上队长并可随时切换 `playing-captain`）双模式、资格赛前/后两种时机、顺位排序（手动/Rank/BWS/资格赛种子/报名顺序/随机）、回合自助选人 + 主办代选/撤销/重置、公开选秀看板（5 秒轮询）与锁定成队（资格赛后模式自动按平均个人种子计算战队种子并冻结个人资格赛成绩） |
 | 图池 | 按赛段（Qualifiers … GF）配置 NM/HD/HR/DT/FM/TB 槽位，谱面 ID 拉取元数据或手工录入，未发布图池仅 HOST/ADMIN/MAPPOOLER 可见 |
 | 资格赛 | 场次管理、手工录入、mp link 导入（战队成员分数累加）、Z-Score / 平均排名 / 总分三种 Seeding |
-| 淘汰赛 | 单败 / 双败生成、轮空自动晋级、败者组落位、总决赛重置赛、Ban/Pick、mp 导入与异常局复核（暖场 / 重开 / 掉线） |
+| 淘汰赛 | 单败 / 双败 / 分池双败（`SPLIT_DOUBLE_ELIMINATION`，支持关闭总决赛 Reset）生成、轮空自动晋级、败者组落位、Ban/Pick、mp 导入与异常局复核（暖场 / 重开 / 掉线） |
+| 前置赛制 | 小组单循环（`GROUP_STAGE`：蛇形/随机/手动分组、双图池轮换 `SLOT_PARITY`/`ROUND_SPLIT`、决胜局 `2:1` 计分、7 条递归胜负关系与共同图池均分破平）与统一瑞士轮（`SWISS`：`WIN_LOSS_BUCKET` 3胜/3败分桶 & `FIXED_ROUNDS` 固定轮次、无重赛配对、6 级布赫霍尔茨/SB 排名） |
+| 吃鸡缩圈赛 | `BATTLE_ROYALE`（复刻 MP5 2025/2026 PUBG 规则）：多房间 PP 分档、暗选图（未抽出对公开隐藏）+ 房主固定图与压轴图锁定、固定/奖励 Mod 倍率（×1.5）与 EZ/EZHD 倍率（×1.5）累乘取整、2–15 人双版缩圈表（`CLASSIC_2025`/`SUMMER_2026`）、2025/2026 计分公式切换、Z 分数和破平与 Supporter 抽奖权重 |
 | 观赛 | 公开赛事站、名单、图池、榜单、可视化对阵树、比赛详情、OBS 直播叠加页、明暗主题 |
 
 ## 环境要求
@@ -101,6 +103,9 @@ java -jar .\target\tourney-manager-1.0.0.jar --spring.profiles.active=dev
 | Spring Team Clash | REGISTRATION | 2–3 人战队赛（已启用教练 `coachEnabled=true`）：1 支已通过（已绑定教练 `CoachRen`）、1 支待审核（含入队申请）、1 支草稿（含待接受邀请）；教练池含 `CoachKira`（已通过未绑定）与 `CoachSaki`（待审核） |
 | Summer Snake Draft 2026 | QUALIFIERS | 2–3 人资格赛后蛇形选秀演示（`draftMode=CAPTAIN`）：8 名选手已完成个人资格赛与种子生成，2 位队长已任命并进入 LIVE（第 1 顺位已选，轮到 Haru / 2002） |
 | Autumn Coach Draft 2026 | REGISTRATION | 2–3 人资格赛前教练选秀演示（`draftMode=COACH`, `coachEnabled=true`）：6 名已通过选手、2 位已通过教练（`CoachRen` / `Crimson Tactics [CRM]`、`CoachKira` / `Emerald Mind [EMR]`），已进入 LIVE 并完成第 1 顺位（`AoiSora` 为场上队长，轮到 `CoachKira`） |
+| MP5 S24 Group Clash | BRACKET | 10 人小组单循环（2×5、`SLOT_PARITY` 双图池、含 5-4 决胜局 `2:1` 计分）已完赛（20/20），并生成 8 人分池双败（`SPLIT_DOUBLE_ELIMINATION`，`grandFinalResetEnabled=false`）对阵 |
+| MP5 Xronicle Major 2026 | BRACKET | 16 人瑞士轮（`WIN_LOSS_BUCKET` 3胜/3败，R1–R2 图池 1 / R3–R5 图池 2）：R1–R3 已完赛，R4 进行中，展示 3-0/2-1/1-2/0-3 分桶与布赫霍尔茨排名 |
+| MP5 2026 暑期吃鸡赛 | BRACKET | 14 人 `BATTLE_ROYALE` 演示：Room A（8 人 `LIVE` R3/5，含未揭示暗选图与 `×1.5`/`×2.25` 倍率得分）与 Room B（6 人 `COMPLETED` 5 轮 11 局，压轴图收官、冠军与抽奖权重） |
 | Autumn Taiko Sprint 2025 | ARCHIVED | 历史归档只读示例 |
 
 | osu! ID | 账号 | 角色（前两个赛事） |

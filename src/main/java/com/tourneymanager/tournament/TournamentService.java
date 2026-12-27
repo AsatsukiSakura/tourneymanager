@@ -155,10 +155,20 @@ public class TournamentService {
         if (candidate.getRuleset() != existing.getRuleset() && existing.getStatus() != TournamentStatus.DRAFT) {
             throw ApiException.conflict("RULESET_LOCKED", "赛事已开始，不能修改游戏模式");
         }
+        if (candidate.getPrelimFormat() != existing.getPrelimFormat()) {
+            if (existing.getStatus() != TournamentStatus.DRAFT || bracketMatchMapper.countByTournament(id) > 0) {
+                throw ApiException.conflict("PRELIM_FORMAT_LOCKED", "赛事已开始或已有赛程，不能修改前置赛制");
+            }
+        }
         if (candidate.getBracketType() != existing.getBracketType()) {
-            // Bracket generation is checked in BracketService, but updating type after bracket exists must be blocked.
-            if (bracketMatchMapper.countByTournament(id) > 0) {
+            if (bracketMatchMapper.countKnockoutByTournament(id) > 0) {
                 throw ApiException.conflict("BRACKET_LOCKED", "对阵已生成，不能修改淘汰赛类型");
+            }
+        }
+        if (!Boolean.valueOf(Boolean.TRUE.equals(candidate.getGrandFinalResetEnabled()))
+                .equals(Boolean.TRUE.equals(existing.getGrandFinalResetEnabled()))) {
+            if (bracketMatchMapper.countKnockoutPlayed(id) > 0) {
+                throw ApiException.conflict("BRACKET_IN_PROGRESS", "淘汰赛已开赛，不能修改总决赛重置规则");
             }
         }
         tournamentMapper.update(candidate);
@@ -252,7 +262,8 @@ public class TournamentService {
                 t.getDraftMode(), Boolean.TRUE.equals(t.getCoachEnabled()),
                 t.getStatus(), t.getStartDate(), t.getDescription(), t.getRegistrationOpensAt(), t.getRegistrationClosesAt(),
                 t.getMinRank(), t.getMaxRank(), t.getMinBws(), t.getMaxBws(), t.getTeamMinSize(), t.getTeamMaxSize(),
-                t.getSeedingMethod(), t.getBracketType(), creatorView, entrantCount, registrationCount,
+                t.getSeedingMethod(), t.getPrelimFormat() == null ? PrelimFormat.NONE : t.getPrelimFormat(),
+                t.getBracketType(), Boolean.TRUE.equals(t.getGrandFinalResetEnabled()), creatorView, entrantCount, registrationCount,
                 approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.getCreatedAt(), t.getUpdatedAt());
     }
 
@@ -261,6 +272,7 @@ public class TournamentService {
         return new TournamentSummary(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getDraftTiming(),
                 t.getDraftMode(), Boolean.TRUE.equals(t.getCoachEnabled()),
                 t.getStatus(), t.getStartDate(), t.getDescription(), creator == null ? null : creator.getUsername(),
+                t.getPrelimFormat() == null ? PrelimFormat.NONE : t.getPrelimFormat(), t.getBracketType(),
                 entrantMapper.countActive(t.getId()), registrationMapper.countByTournament(t.getId()),
                 teamMapper.countPage(t.getId(), "APPROVED"), t.getCreatedAt());
     }
@@ -326,7 +338,7 @@ public class TournamentService {
                 ? (command.draftMode() == null ? DraftMode.CAPTAIN : command.draftMode())
                 : null;
         boolean coachEnabled = switch (format) {
-            case SOLO_1V1 -> false;
+            case SOLO_1V1, BATTLE_ROYALE -> false;
             case TEAM_PREMADE -> Boolean.TRUE.equals(command.coachEnabled());
             case TEAM_DRAFT -> draftMode == DraftMode.COACH;
         };
@@ -350,8 +362,17 @@ public class TournamentService {
         t.setMaxBws(command.maxBws());
         t.setTeamMinSize(teamMin);
         t.setTeamMaxSize(teamMax);
+        PrelimFormat prelimFormat = format == TournamentFormat.BATTLE_ROYALE
+                ? PrelimFormat.NONE
+                : (command.prelimFormat() == null ? PrelimFormat.NONE : command.prelimFormat());
+        BracketType bracketType = command.bracketType() == null ? BracketType.SINGLE_ELIMINATION : command.bracketType();
+        boolean resetEnabled = command.grandFinalResetEnabled() != null
+                ? command.grandFinalResetEnabled()
+                : bracketType != BracketType.SPLIT_DOUBLE_ELIMINATION;
         t.setSeedingMethod(command.seedingMethod() == null ? SeedingMethod.Z_SCORE : command.seedingMethod());
-        t.setBracketType(command.bracketType() == null ? com.tourneymanager.tournament.BracketType.SINGLE_ELIMINATION : command.bracketType());
+        t.setPrelimFormat(prelimFormat);
+        t.setBracketType(bracketType);
+        t.setGrandFinalResetEnabled(resetEnabled);
     }
 
     private static void validateRanges(Integer minRank, Integer maxRank, BigDecimal minBws, BigDecimal maxBws) {
@@ -386,7 +407,8 @@ public class TournamentService {
                                 LocalDate startDate, String description, LocalDateTime registrationOpensAt,
                                 LocalDateTime registrationClosesAt, Integer minRank, Integer maxRank,
                                 BigDecimal minBws, BigDecimal maxBws, Integer teamMinSize, Integer teamMaxSize,
-                                SeedingMethod seedingMethod, BracketType bracketType) {
+                                SeedingMethod seedingMethod, PrelimFormat prelimFormat, BracketType bracketType,
+                                Boolean grandFinalResetEnabled) {
     }
 
     public record CreatorView(long osuUserId, String username, String avatarUrl) {
@@ -395,7 +417,9 @@ public class TournamentService {
     public record TournamentSummary(long id, String name, Ruleset ruleset, TournamentFormat format,
                                     DraftTiming draftTiming, DraftMode draftMode, boolean coachEnabled,
                                     TournamentStatus status, LocalDate startDate,
-                                    String description, String creatorName, long entrantCount,
+                                    String description, String creatorName,
+                                    PrelimFormat prelimFormat, BracketType bracketType,
+                                    long entrantCount,
                                     long registrationCount, long approvedTeamCount, LocalDateTime createdAt) {
     }
 
@@ -405,7 +429,8 @@ public class TournamentService {
                                    String description, LocalDateTime registrationOpensAt,
                                    LocalDateTime registrationClosesAt, Integer minRank, Integer maxRank,
                                    BigDecimal minBws, BigDecimal maxBws, Integer teamMinSize, Integer teamMaxSize,
-                                   SeedingMethod seedingMethod, BracketType bracketType, CreatorView creator,
+                                   SeedingMethod seedingMethod, PrelimFormat prelimFormat, BracketType bracketType,
+                                   boolean grandFinalResetEnabled, CreatorView creator,
                                    long entrantCount, long registrationCount, long approvedTeamCount,
                                    List<String> myRoles, List<String> myPermissions,
                                    LocalDateTime createdAt, LocalDateTime updatedAt) {

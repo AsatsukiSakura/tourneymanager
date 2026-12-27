@@ -12,6 +12,8 @@ import com.tourneymanager.config.TourneyProperties;
 import com.tourneymanager.draft.DraftService;
 import com.tourneymanager.draft.DraftSession;
 import com.tourneymanager.draft.DraftSessionMapper;
+import com.tourneymanager.battleroyale.*;
+import com.tourneymanager.prelim.*;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.MappoolSlot;
@@ -84,6 +86,10 @@ public class DevDataSeeder {
     private final DraftService draftService;
     private final DraftSessionMapper draftSessionMapper;
     private final CoachRegistrationMapper coachRegistrationMapper;
+    private final GroupStageService groupStageService;
+    private final SwissStageService swissStageService;
+    private final BattleRoyaleService battleRoyaleService;
+    private final BrRoomMapMapper brRoomMapMapper;
 
     private static final Map<Long, Integer> PLAYER_RANKS = Map.ofEntries(
             Map.entry(2001L, 1180), Map.entry(2002L, 2450), Map.entry(2003L, 3320), Map.entry(2004L, 4105),
@@ -124,6 +130,9 @@ public class DevDataSeeder {
         seedTeamClash(users, host);
         seedDraftCup(users, host);
         seedCoachDraftCup(users, host);
+        seedGroupSplitCup(users, host);
+        seedSwissMajorCup(users, host);
+        seedBattleRoyaleCup(users, host);
         seedArchivedEvent(host);
         log.info("Dev demo data seeded");
     }
@@ -524,6 +533,449 @@ public class DevDataSeeder {
         return reg;
     }
 
+    private void seedGroupSplitCup(Map<Long, User> users, User host) {
+        Tournament t = baseTournament("MP5 S24 Group Clash", Ruleset.OSU, TournamentFormat.SOLO_1V1, host);
+        t.setPrelimFormat(PrelimFormat.GROUP_STAGE);
+        t.setBracketType(BracketType.SPLIT_DOUBLE_ELIMINATION);
+        t.setGrandFinalResetEnabled(false);
+        t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setDescription("""
+                MP5 S24 赛制演示：10 人分 2×5 小组单循环（Bo9，5-4 险胜 2:1 积分，其余 3:0，双图池按相邻/相间签位切换）。
+                每组前 2 晋级胜者组、3–4 名进败者组、第 5 名淘汰 → 8 强分层双败（总决赛单场无重置）。
+                """.strip());
+        t.setStartDate(LocalDate.of(2027, 4, 10));
+        t.setMinRank(1);
+        t.setMaxRank(30000);
+        t.setStatus(TournamentStatus.QUALIFIERS);
+        tournamentMapper.insert(t);
+        grantDemoStaff(t.getId(), users, host);
+
+        String[] names = {"Aether", "Boreal", "Cipher", "Dusk", "Echelon", "Fable", "Glyph", "Halcyon", "Iris", "Juno"};
+        List<Entrant> entrants = new ArrayList<>();
+        for (int i = 0; i < names.length; i++) {
+            long osuId = 4101L + i;
+            User p = userService.ensureUser(osuId, names[i]);
+            p.setGlobalRank(1200 + i * 450);
+            p.setCountryCode(i % 2 == 0 ? "CN" : "JP");
+            p.setPp(BigDecimal.valueOf(6200 - i * 180));
+            userMapper.updateProfile(p);
+            Registration reg = seedApprovedSoloReg(t.getId(), p, host.getId(), 1200 + i * 450, 0);
+            Entrant e = new Entrant();
+            e.setTournamentId(t.getId());
+            e.setKind("PLAYER");
+            e.setRegistrationId(reg.getId());
+            e.setOsuUserId(osuId);
+            e.setDisplayName(names[i]);
+            e.setSeedValue(i + 1);
+            e.setStatus("ACTIVE");
+            entrantMapper.insert(e);
+            entrants.add(e);
+        }
+
+        Stage g1 = createStage(t.getId(), "Group Pool 1", StageType.GROUP_1, 1);
+        Mappool g1Pool = createPool(g1, "Group Pool 1 Mappool", true);
+        slot(g1Pool, SlotCategory.NM, 1, 940001L, "Echo Harbor", "Blue Print", "Extra", "Kyouka", "5.35", 162, "176");
+        slot(g1Pool, SlotCategory.HD, 1, 940002L, "Night Bell", "Silver Mist", "Insane", "Rokuro", "5.22", 148, "170");
+        slot(g1Pool, SlotCategory.HR, 1, 940003L, "Crimson Leaf", "Redline", "Expert", "Hoshino", "5.40", 136, "184");
+        slot(g1Pool, SlotCategory.DT, 1, 940004L, "Skyline Pop", "Dash 99", "Hard", "Seika", "5.48", 118, "164");
+        slot(g1Pool, SlotCategory.TB, 1, 940005L, "Final Station", "Departure", "Finale", "Mareno", "5.85", 224, "182");
+
+        Stage g2 = createStage(t.getId(), "Group Pool 2", StageType.GROUP_2, 2);
+        Mappool g2Pool = createPool(g2, "Group Pool 2 Mappool", true);
+        slot(g2Pool, SlotCategory.NM, 1, 940011L, "Amber Rail", "Sunset Loop", "Extra", "Kyouka", "5.38", 168, "180");
+        slot(g2Pool, SlotCategory.HD, 1, 940012L, "Quiet Tide", "Glass Wave", "Insane", "Rokuro", "5.25", 150, "168");
+        slot(g2Pool, SlotCategory.HR, 1, 940013L, "Iron Wind", "Drift", "Expert", "Hoshino", "5.44", 132, "188");
+        slot(g2Pool, SlotCategory.DT, 1, 940014L, "Mint Express", "Blink", "Hard", "Seika", "5.52", 112, "166");
+        slot(g2Pool, SlotCategory.TB, 1, 940015L, "Star Compass", "Horizon", "Finale", "Mareno", "5.90", 230, "186");
+
+        groupStageService.assignUnchecked(t, new GroupStageService.AssignCommand(GroupAssignMode.SNAKE_SEED, null));
+        groupStageService.generateMatchesUnchecked(t);
+
+        // Complete all 20 group matches deterministically, including several 5-4 close matches (2-1 pts).
+        List<BracketMatch> gMatches = matchMapper.findBySection(t.getId(), BracketSection.GROUP.name());
+        Map<Long, Integer> seedOf = new HashMap<>();
+        entrants.forEach(e -> seedOf.put(e.getId(), e.getSeedValue()));
+        int idx = 0;
+        for (BracketMatch m : gMatches) {
+            int sA = seedOf.getOrDefault(m.getEntrant1Id(), 99);
+            int sB = seedOf.getOrDefault(m.getEntrant2Id(), 99);
+            boolean close = (idx % 4 == 1);
+            boolean upset = (idx == 3 || idx == 12);
+            boolean aWins = upset ? sA > sB : sA < sB;
+            int wScore = 5;
+            int lScore = close ? 4 : (idx % 3 == 0 ? 2 : 3);
+            m.setEntrant1Score(aWins ? wScore : lScore);
+            m.setEntrant2Score(aWins ? lScore : wScore);
+            m.setWinnerEntrantId(aWins ? m.getEntrant1Id() : m.getEntrant2Id());
+            m.setStatus(MatchStatus.COMPLETED);
+            m.setStartedAt(LocalDateTime.of(2027, 4, 1, 20, 0).plusHours(idx));
+            m.setCompletedAt(LocalDateTime.of(2027, 4, 1, 20, 45).plusHours(idx));
+            matchMapper.update(m);
+            idx++;
+        }
+
+        // Transition to BRACKET and generate 8-player SPLIT_DOUBLE_ELIMINATION knockout!
+        tournamentMapper.updateStatus(t.getId(), TournamentStatus.BRACKET.name());
+        Tournament bracketReady = tournamentMapper.findById(t.getId()).orElseThrow();
+        bracketService.generateUnchecked(bracketReady,
+                new BracketService.GenerateCommand(BracketType.SPLIT_DOUBLE_ELIMINATION, false, 11, false));
+
+        Stage sf = stageMapper.findByTournamentAndType(t.getId(), StageType.SF.name()).orElse(null);
+        if (sf != null) {
+            Mappool sfPool = mappoolMapper.findByStageId(sf.getId()).orElse(null);
+            if (sfPool != null) {
+                slot(sfPool, SlotCategory.NM, 1, 940021L, "Cobalt Dream", "Signal Tower", "Extra", "Kyouka", "5.65", 174, "180");
+                slot(sfPool, SlotCategory.HD, 1, 940022L, "Mirror City", "Fade", "Insane", "Rokuro", "5.52", 155, "172");
+                slot(sfPool, SlotCategory.HR, 1, 940023L, "Flash Point", "Spark", "Expert", "Hoshino", "5.70", 140, "190");
+                slot(sfPool, SlotCategory.TB, 1, 940024L, "Last Encore", "Volt Sky", "Finale", "Mareno", "6.10", 240, "188");
+                sfPool.setPublished(true);
+                sfPool.setPublishedAt(LocalDateTime.now());
+                mappoolMapper.updatePublished(sfPool);
+            }
+        }
+        List<BracketMatch> wbSf = matchMapper.findBySection(t.getId(), BracketSection.WINNERS.name()).stream()
+                .filter(m -> m.getRoundNumber() == 1)
+                .sorted(Comparator.comparingInt(BracketMatch::getMatchNumber))
+                .toList();
+        if (wbSf.size() >= 2) {
+            BracketMatch m1 = wbSf.get(0);
+            m1.setStatus(MatchStatus.COMPLETED);
+            m1.setEntrant1Score(6);
+            m1.setEntrant2Score(3);
+            m1.setWinnerEntrantId(m1.getEntrant1Id());
+            m1.setCompletedAt(LocalDateTime.of(2027, 4, 10, 21, 0));
+            matchMapper.update(m1);
+            // Manually place winner into W-2-1 and loser into L-2-2 (matching cross-wire)
+            if (m1.getNextMatchId() != null) {
+                matchMapper.fillSlot1(m1.getNextMatchId(), m1.getEntrant1Id());
+            }
+            if (m1.getLoserNextMatchId() != null) {
+                if (Integer.valueOf(2).equals(m1.getLoserNextMatchSlot())) {
+                    matchMapper.fillSlot2(m1.getLoserNextMatchId(), m1.getEntrant2Id());
+                } else {
+                    matchMapper.fillSlot1(m1.getLoserNextMatchId(), m1.getEntrant2Id());
+                }
+            }
+            BracketMatch m2 = wbSf.get(1);
+            m2.setStatus(MatchStatus.LIVE);
+            m2.setEntrant1Score(4);
+            m2.setEntrant2Score(4);
+            m2.setStartedAt(LocalDateTime.of(2027, 4, 10, 21, 30));
+            matchMapper.update(m2);
+        }
+    }
+
+    private void seedSwissMajorCup(Map<Long, User> users, User host) {
+        Tournament t = baseTournament("MP5 Xronicle Major 2026", Ruleset.OSU, TournamentFormat.SOLO_1V1, host);
+        t.setPrelimFormat(PrelimFormat.SWISS);
+        t.setBracketType(BracketType.SPLIT_DOUBLE_ELIMINATION);
+        t.setGrandFinalResetEnabled(false);
+        t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setDescription("""
+                CS Major / MP5 Xronicle 赛制演示：16 强瑞士轮（Bo9，3 胜晋级 / 3 负淘汰，R1–R2 图池一 / R3–R5 图池二）。
+                当前第 4 轮进行中，可直接查看 3-0 晋级池、2-1 / 1-2 活跃桶及 0-3 淘汰池，前 4 进胜者组、5–8 进败者组。
+                """.strip());
+        t.setStartDate(LocalDate.of(2027, 5, 22));
+        t.setMinRank(1);
+        t.setMaxRank(30000);
+        t.setStatus(TournamentStatus.QUALIFIERS);
+        tournamentMapper.insert(t);
+        grantDemoStaff(t.getId(), users, host);
+
+        String[] names = {
+                "Kestrel", "Vesper", "Orchid", "Quartz", "Nimbus", "Sable", "Talon", "Zenith",
+                "Lark", "Marrow", "Onyx", "Pylon", "Rivet", "Strata", "Tempo", "Umbra"
+        };
+        for (int i = 0; i < names.length; i++) {
+            long osuId = 4201L + i;
+            User p = userService.ensureUser(osuId, names[i]);
+            p.setGlobalRank(800 + i * 320);
+            p.setCountryCode(i % 2 == 0 ? "CN" : "TW");
+            p.setPp(BigDecimal.valueOf(7000 - i * 160));
+            userMapper.updateProfile(p);
+            Registration reg = seedApprovedSoloReg(t.getId(), p, host.getId(), 800 + i * 320, 0);
+            Entrant e = new Entrant();
+            e.setTournamentId(t.getId());
+            e.setKind("PLAYER");
+            e.setRegistrationId(reg.getId());
+            e.setOsuUserId(osuId);
+            e.setDisplayName(names[i]);
+            e.setSeedValue(i + 1);
+            e.setStatus("ACTIVE");
+            entrantMapper.insert(e);
+        }
+
+        Stage s1 = createStage(t.getId(), "Swiss Pool 1", StageType.SWISS_1, 1);
+        Mappool p1 = createPool(s1, "Swiss Pool 1 Mappool", true);
+        slot(p1, SlotCategory.NM, 1, 950001L, "Paper Pulse", "Northwind", "Extra", "Kyouka", "5.32", 158, "175");
+        slot(p1, SlotCategory.HD, 1, 950002L, "Soft Static", "Lantern", "Insane", "Rokuro", "5.20", 142, "168");
+        slot(p1, SlotCategory.HR, 1, 950003L, "Grid Lock", "Apex", "Expert", "Hoshino", "5.41", 134, "186");
+        slot(p1, SlotCategory.DT, 1, 950004L, "Sprint 88", "Neon Run", "Hard", "Seika", "5.49", 116, "162");
+        slot(p1, SlotCategory.TB, 1, 950005L, "Crossroads", "Final Turn", "Finale", "Mareno", "5.88", 220, "180");
+
+        Stage s2 = createStage(t.getId(), "Swiss Pool 2", StageType.SWISS_2, 2);
+        Mappool p2 = createPool(s2, "Swiss Pool 2 Mappool", true);
+        slot(p2, SlotCategory.NM, 1, 950011L, "Signal Arc", "Afterdark", "Extra", "Kyouka", "5.46", 164, "182");
+        slot(p2, SlotCategory.HD, 1, 950012L, "Fade Line", "Echoes", "Insane", "Rokuro", "5.33", 148, "174");
+        slot(p2, SlotCategory.HR, 1, 950013L, "Steel Echo", "Overclock", "Expert", "Hoshino", "5.54", 130, "192");
+        slot(p2, SlotCategory.DT, 1, 950014L, "Jetstream", "Velocity", "Hard", "Seika", "5.62", 110, "168");
+        slot(p2, SlotCategory.TB, 1, 950015L, "Daybreak", "Last Mile", "Finale", "Mareno", "6.02", 236, "188");
+
+        swissStageService.startUnchecked(t);
+        // Complete Rounds 1..3 so we have 3-0 Advanced (2), 2-1 Active (6), 1-2 Active (6), 0-3 Eliminated (2)!
+        for (int round = 1; round <= 3; round++) {
+            int finalRound = round;
+            List<BracketMatch> rm = matchMapper.findBySection(t.getId(), BracketSection.SWISS.name()).stream()
+                    .filter(m -> m.getRoundNumber() == finalRound && !m.getStatus().terminal())
+                    .toList();
+            for (int i = 0; i < rm.size(); i++) {
+                BracketMatch m = rm.get(i);
+                boolean aWins = (i + round) % 4 != 2;
+                int lScore = (i % 3 == 0) ? 4 : 2;
+                m.setEntrant1Score(aWins ? 5 : lScore);
+                m.setEntrant2Score(aWins ? lScore : 5);
+                m.setWinnerEntrantId(aWins ? m.getEntrant1Id() : m.getEntrant2Id());
+                m.setStatus(MatchStatus.COMPLETED);
+                m.setCompletedAt(LocalDateTime.of(2027, 5, 1 + round * 3, 21, 0).plusMinutes(i * 15L));
+                matchMapper.update(m);
+            }
+            swissStageService.pairNextRoundUnchecked(t);
+        }
+        // Mark one Round 4 match LIVE for extra realism
+        List<BracketMatch> r4 = matchMapper.findBySection(t.getId(), BracketSection.SWISS.name()).stream()
+                .filter(m -> m.getRoundNumber() == 4)
+                .toList();
+        if (!r4.isEmpty()) {
+            BracketMatch live = r4.get(0);
+            live.setStatus(MatchStatus.LIVE);
+            live.setEntrant1Score(3);
+            live.setEntrant2Score(2);
+            live.setStartedAt(LocalDateTime.of(2027, 5, 14, 20, 0));
+            matchMapper.update(live);
+        }
+    }
+
+    private Registration seedApprovedSoloReg(long tournamentId, User player, long hostId, int rank, int badges) {
+        Registration reg = new Registration();
+        reg.setTournamentId(tournamentId);
+        reg.setUserId(player.getId());
+        reg.setOsuUserId(player.getOsuUserId());
+        reg.setUsername(player.getUsername());
+        reg.setRankValue(rank);
+        reg.setBadgeCount(badges);
+        reg.setBwsScore(BwsCalculator.calculate(rank, badges));
+        reg.setStatus(RegistrationStatus.PENDING);
+        reg.setCaptainVolunteer(false);
+        reg.setPlayerNote("");
+        registrationMapper.insert(reg);
+        reg.setStatus(RegistrationStatus.APPROVED);
+        reg.setReviewNote("演示数据：自动通过");
+        reg.setReviewedByUserId(hostId);
+        registrationMapper.review(reg);
+        return reg;
+    }
+
+    private void seedBattleRoyaleCup(Map<Long, User> users, User host) {
+        Tournament t = baseTournament("MP5 2026 暑期吃鸡赛", Ruleset.OSU, TournamentFormat.BATTLE_ROYALE, host);
+        t.setDescription("""
+                演示赛事：复刻 MP5 2026 暑期吃鸡赛规则（多房间分档、暗选图 + 固定/奖励 Mod 倍率、房主固定图与压轴图、2–15 缩圈表、2026 积分公式 (n-r)/(n-1)×100）。
+                Room A 正在进行第 3 轮（包含未揭示暗选图），Room B 已完整打完 5 轮并决出冠军与抽奖权重。
+                """.strip());
+        t.setStartDate(LocalDate.of(2026, 7, 17));
+        t.setMinRank(1);
+        t.setMaxRank(200000);
+        t.setStatus(TournamentStatus.BRACKET);
+        tournamentMapper.insert(t);
+        grantDemoStaff(t.getId(), users, host);
+
+        battleRoyaleService.getOrCreateConfig(t.getId());
+
+        // Create 14 players (8 for Room A, 6 for Room B)
+        String[] names = {
+                "KestrelBR", "MirageBR", "ValkyrieBR", "TempestBR", "NovaBR", "SolaceBR", "CobaltBR", "DriftBR",
+                "EchoBR", "LumenBR", "SableBR", "OrionBR", "PulseBR", "ZephyrBR"
+        };
+        double[] pps = {5920, 5810, 5690, 5580, 5490, 5410, 5330, 5240, 5120, 4980, 4830, 4690, 4520, 4380};
+        List<Entrant> entrants = new ArrayList<>();
+        for (int i = 0; i < names.length; i++) {
+            User u = userService.ensureUser(8101L + i, names[i]);
+            u.setPp(BigDecimal.valueOf(pps[i]));
+            u.setGlobalRank(18000 + i * 1600);
+            userMapper.updateProfile(u);
+            Registration reg = seedApprovedSoloReg(t.getId(), u, host.getId(), 18000 + i * 1600, 0);
+            Entrant e = new Entrant();
+            e.setTournamentId(t.getId());
+            e.setKind("PLAYER");
+            e.setRegistrationId(reg.getId());
+            e.setOsuUserId(u.getOsuUserId());
+            e.setDisplayName(u.getUsername());
+            e.setSeedValue(i + 1);
+            e.setStatus("ACTIVE");
+            entrantMapper.insert(e);
+            entrants.add(e);
+        }
+
+        // -------- Room A (LIVE, R3/5, 8 players) --------
+        BrRoom roomAEntity = battleRoyaleService.createRoomUnchecked(
+                t.getId(),
+                new BattleRoyaleService.RoomCreateCommand(
+                        "A", "Room A · 巅峰缩圈", "5200–6000 PP",
+                        LocalDateTime.of(2026, 7, 17, 20, 0),
+                        "https://osu.ppy.sh/community/matches/990001",
+                        true, false, "演示房间 A：第 3 轮进行中，未抽出的暗选图对公开视角隐藏。"));
+        long roomA = roomAEntity.getId();
+        for (int i = 0; i < 8; i++) {
+            battleRoyaleService.addPlayerUnchecked(t, roomA,
+                    new BattleRoyaleService.AddPlayerCommand(entrants.get(i).getId(), BigDecimal.valueOf(pps[i])));
+        }
+        // Host fixed maps for Room A (3 normal + 1 FINALE)
+        String[][] hostMapsA = {
+                {"410001", "Mili", "world.execute(me);", "Extra", "NM", "HD", "", "5.95", "212", "130", "9.2", "4.0", "false"},
+                {"410002", "xi", "Blue Zenith", "Four Dimensions", "HT", "HR", "", "5.82", "248", "150", "8.6", "4.5", "false"},
+                {"410003", "Camellia", "Exit This Earth's Atomosphere", "Evolution", "NM", "EZ", "", "5.90", "260", "178", "9.5", "4.0", "false"},
+                {"410099", "Imperial Circus Dead Decadence", "Uta", "Himei", "NM", "HDHR", "", "6.35", "285", "195", "9.8", "4.2", "true"}
+        };
+        for (String[] hm : hostMapsA) {
+            battleRoyaleService.addMapUnchecked(t, roomA, new BattleRoyaleService.MapInputCommand(
+                    BrMapSource.HOST_FIXED, null, Long.parseLong(hm[0]), null, hm[1], hm[2], hm[3], "DemoHost",
+                    new BigDecimal(hm[7]), Integer.parseInt(hm[8]), new BigDecimal(hm[9]),
+                    new BigDecimal(hm[10]), new BigDecimal(hm[11]), hm[4], hm[5], hm[6],
+                    Boolean.parseBoolean(hm[12]), true, ""));
+        }
+        // 8 Self-picks for Room A (hidden until drawn)
+        String[][] selfPicksA = {
+                {"420001", "YOASOBI", "Idol", "Insane", "NM", "HD"},
+                {"420002", "UNDEAD CORPORATION", "Everything will freeze", "Hard", "DT", "NM"},
+                {"420003", "Reol", "No title", "Lust", "NM", "HR"},
+                {"420004", "t+pazolite", "Oshama Scramble!", "Party", "NM", "EZHD"},
+                {"420005", "sakuzyo", "Altale", "Elegy", "NM", "HD"},
+                {"420006", "Kenshi Yonezu", "Kick Back", "Chainsaw", "HT", "HDHR"},
+                {"420007", "Aimer", "Zankyosanka", "Extra", "NM", "HD"},
+                {"420008", "LeaF", "Mopemope", "Another", "NM", "EZ"}
+        };
+        for (int i = 0; i < 8; i++) {
+            String[] sp = selfPicksA[i];
+            battleRoyaleService.addMapUnchecked(t, roomA, new BattleRoyaleService.MapInputCommand(
+                    BrMapSource.SELF_PICK, entrants.get(i).getId(), Long.parseLong(sp[0]), null,
+                    sp[1], sp[2], sp[3], names[i], new BigDecimal("5.75"), 195, new BigDecimal("170"),
+                    new BigDecimal("9.1"), new BigDecimal("4.0"), sp[4], sp[5], "", false, true, ""));
+        }
+        battleRoyaleService.startRoomUnchecked(t.getId(), roomA);
+        Random rngA = new Random(20260717L);
+        List<BrRoomMap> mapsA = brRoomMapMapper.findByRoom(roomA);
+        Map<Long, BrRoomMap> mapAById = new HashMap<>();
+        mapsA.forEach(m -> mapAById.put(m.getId(), m));
+
+        // Play R1 (3 games) -> advance (8 -> 7)
+        for (int g = 0; g < 3; g++) {
+            BrRoomGame game = battleRoyaleService.drawNextMapUnchecked(t.getId(), roomA, null, rngA);
+            BrRoomMap gm = mapAById.get(game.getMapId());
+            List<BattleRoyaleService.ScoreEntryCommand> scores = new ArrayList<>();
+            for (int p = 0; p < 8; p++) {
+                long base = 820_000L - p * 48_000L + (g * 17_000L % 55_000L) - ((p + g) % 3) * 32_000L;
+                String mods = switch ((p + g) % 5) {
+                    case 0 -> "NF" + gm.getBonusMod();
+                    case 1 -> "NFEZ";
+                    case 2 -> "NFEZHD";
+                    default -> "NF";
+                };
+                scores.add(new BattleRoyaleService.ScoreEntryCommand(entrants.get(p).getId(), Math.max(120_000L, base), mods, false, ""));
+            }
+            battleRoyaleService.saveGameScoresUnchecked(t.getId(), roomA, game.getId(),
+                    new BattleRoyaleService.SaveScoresCommand(scores, false, ""));
+        }
+        battleRoyaleService.advanceRoundUnchecked(t.getId(), roomA);
+
+        // Play R2 (3 games) -> advance (7 -> 5)
+        BattleRoyaleService.RoomDetailView afterR1 = battleRoyaleService.roomDetailUnchecked(t.getId(), roomA);
+        List<Long> aliveR2 = afterR1.standings().stream()
+                .filter(p -> p.status() == BrPlayerStatus.ALIVE)
+                .map(BattleRoyaleService.PlayerView::entrantId).toList();
+        for (int g = 0; g < 3; g++) {
+            BrRoomGame game = battleRoyaleService.drawNextMapUnchecked(t.getId(), roomA, null, rngA);
+            BrRoomMap gm = mapAById.get(game.getMapId());
+            List<BattleRoyaleService.ScoreEntryCommand> scores = new ArrayList<>();
+            for (int p = 0; p < aliveR2.size(); p++) {
+                long base = 860_000L - p * 52_000L + ((p * 23_000L + g * 41_000L) % 60_000L);
+                String mods = p == 1 ? "NF" + gm.getBonusMod() : (p == 3 ? "NFEZ" : "NF");
+                scores.add(new BattleRoyaleService.ScoreEntryCommand(aliveR2.get(p), Math.max(150_000L, base), mods, false, ""));
+            }
+            battleRoyaleService.saveGameScoresUnchecked(t.getId(), roomA, game.getId(),
+                    new BattleRoyaleService.SaveScoresCommand(scores, false, ""));
+        }
+        battleRoyaleService.advanceRoundUnchecked(t.getId(), roomA);
+
+        // R3: draw & score game 1, then draw game 2 (PENDING live!)
+        BattleRoyaleService.RoomDetailView afterR2 = battleRoyaleService.roomDetailUnchecked(t.getId(), roomA);
+        List<Long> aliveR3 = afterR2.standings().stream()
+                .filter(p -> p.status() == BrPlayerStatus.ALIVE)
+                .map(BattleRoyaleService.PlayerView::entrantId).toList();
+        BrRoomGame r3g1 = battleRoyaleService.drawNextMapUnchecked(t.getId(), roomA, null, rngA);
+        BrRoomMap r3g1Map = mapAById.get(r3g1.getMapId());
+        List<BattleRoyaleService.ScoreEntryCommand> r3Scores = new ArrayList<>();
+        for (int p = 0; p < aliveR3.size(); p++) {
+            long base = 880_000L - p * 49_000L;
+            String mods = p == 0 ? "NF" + (r3g1Map.getBonusMod().equals("NM") ? "HD" : r3g1Map.getBonusMod()) : "NF";
+            r3Scores.add(new BattleRoyaleService.ScoreEntryCommand(aliveR3.get(p), base, mods, false, ""));
+        }
+        battleRoyaleService.saveGameScoresUnchecked(t.getId(), roomA, r3g1.getId(),
+                new BattleRoyaleService.SaveScoresCommand(r3Scores, false, ""));
+        battleRoyaleService.drawNextMapUnchecked(t.getId(), roomA, null, rngA);
+
+        // -------- Room B (COMPLETED, 6 players, 5 rounds, 11 games, FINALE last) --------
+        BrRoom roomBEntity = battleRoyaleService.createRoomUnchecked(
+                t.getId(),
+                new BattleRoyaleService.RoomCreateCommand(
+                        "B", "Room B · 挑战缩圈", "4200–5200 PP",
+                        LocalDateTime.of(2026, 7, 18, 20, 0),
+                        "https://osu.ppy.sh/community/matches/990002",
+                        true, false, "演示房间 B：已完成 5 轮缩圈与压轴决赛图，展示冠军与 Supporter 抽奖权重。"));
+        long roomB = roomBEntity.getId();
+        for (int i = 8; i < 14; i++) {
+            battleRoyaleService.addPlayerUnchecked(t, roomB,
+                    new BattleRoyaleService.AddPlayerCommand(entrants.get(i).getId(), BigDecimal.valueOf(pps[i])));
+        }
+        for (int i = 0; i < 5; i++) {
+            boolean isFinale = i == 4;
+            battleRoyaleService.addMapUnchecked(t, roomB, new BattleRoyaleService.MapInputCommand(
+                    BrMapSource.HOST_FIXED, null, 430001L + i, null,
+                    "MP5 Host", isFinale ? "Grand Finale Anthem" : "Fixed Arena #" + (i + 1),
+                    isFinale ? "Finale" : "Extra", "DemoHost",
+                    new BigDecimal(isFinale ? "6.10" : "5.55"), 205, new BigDecimal("176"),
+                    new BigDecimal("9.2"), new BigDecimal("4.0"), "NM", isFinale ? "HDHR" : "HD", "",
+                    isFinale, true, ""));
+        }
+        for (int i = 0; i < 6; i++) {
+            battleRoyaleService.addMapUnchecked(t, roomB, new BattleRoyaleService.MapInputCommand(
+                    BrMapSource.SELF_PICK, entrants.get(8 + i).getId(), 440001L + i, null,
+                    names[8 + i], "Secret Pick #" + (i + 1), "Insane", names[8 + i],
+                    new BigDecimal("5.45"), 185, new BigDecimal("162"),
+                    new BigDecimal("9.0"), new BigDecimal("4.0"), "NM", i % 2 == 0 ? "HD" : "EZ", "",
+                    false, true, ""));
+        }
+        battleRoyaleService.startRoomUnchecked(t.getId(), roomB);
+        Random rngB = new Random(20260718L);
+        List<BrShrinkFlowTable.RoundPlan> planB = BrShrinkFlowTable.plan(BrFlowPreset.SUMMER_2026, 6);
+        for (BrShrinkFlowTable.RoundPlan rp : planB) {
+            BattleRoyaleService.RoomDetailView snap = battleRoyaleService.roomDetailUnchecked(t.getId(), roomB);
+            List<Long> aliveIds = snap.standings().stream()
+                    .filter(p -> p.status() == BrPlayerStatus.ALIVE)
+                    .map(BattleRoyaleService.PlayerView::entrantId).toList();
+            for (int g = 0; g < rp.gamesCount(); g++) {
+                BrRoomGame game = battleRoyaleService.drawNextMapUnchecked(t.getId(), roomB, null, rngB);
+                List<BattleRoyaleService.ScoreEntryCommand> scores = new ArrayList<>();
+                for (int p = 0; p < aliveIds.size(); p++) {
+                    long base = 910_000L - p * 60_000L + ((rp.roundNumber() * 19_000L + g * 27_000L + p * 11_000L) % 45_000L);
+                    String mods = p == 0 ? "NFHD" : (p == aliveIds.size() - 1 ? "NFEZ" : "NF");
+                    scores.add(new BattleRoyaleService.ScoreEntryCommand(aliveIds.get(p), Math.max(120_000L, base), mods, false, ""));
+                }
+                battleRoyaleService.saveGameScoresUnchecked(t.getId(), roomB, game.getId(),
+                        new BattleRoyaleService.SaveScoresCommand(scores, false, ""));
+            }
+            battleRoyaleService.advanceRoundUnchecked(t.getId(), roomB);
+        }
+    }
+
     private void seedArchivedEvent(User host) {
         Tournament t = baseTournament("Autumn Taiko Sprint 2025", Ruleset.TAIKO, TournamentFormat.SOLO_1V1, host);
         t.setDescription("历史归档赛事示例：归档后仅可只读查看。");
@@ -545,7 +997,9 @@ public class DevDataSeeder {
         t.setFormat(format);
         t.setDescription("");
         t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setPrelimFormat(PrelimFormat.NONE);
         t.setBracketType(BracketType.SINGLE_ELIMINATION);
+        t.setGrandFinalResetEnabled(true);
         t.setCoachEnabled(false);
         t.setCreatorUserId(host.getId());
         return t;

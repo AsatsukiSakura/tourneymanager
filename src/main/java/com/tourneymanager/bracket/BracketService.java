@@ -20,11 +20,14 @@ import com.tourneymanager.osu.OsuApiException;
 import com.tourneymanager.osu.OsuModels.GameInfo;
 import com.tourneymanager.osu.OsuModels.MatchInfo;
 import com.tourneymanager.osu.OsuModels.ScoreInfo;
+import com.tourneymanager.prelim.GroupStageService;
+import com.tourneymanager.prelim.SwissStageService;
 import com.tourneymanager.registration.Entrant;
 import com.tourneymanager.registration.EntrantMapper;
 import com.tourneymanager.team.TeamMember;
 import com.tourneymanager.team.TeamMemberMapper;
 import com.tourneymanager.tournament.BracketType;
+import com.tourneymanager.tournament.PrelimFormat;
 import com.tourneymanager.tournament.Tournament;
 import com.tourneymanager.tournament.TournamentFormat;
 import com.tourneymanager.tournament.TournamentMapper;
@@ -56,10 +59,15 @@ public class BracketService {
     private final TournamentAuthService auth;
     private final OsuApiClient osuApiClient;
     private final DraftSessionMapper draftSessionMapper;
+    private final GroupStageService groupStageService;
+    private final SwissStageService swissStageService;
 
     // ---------------------------------------------------------------- records
 
-    public record GenerateCommand(BracketType bracketType, Boolean force, Integer bestOf) {
+    public record GenerateCommand(BracketType bracketType, Boolean force, Integer bestOf, Boolean grandFinalResetEnabled) {
+        public GenerateCommand(BracketType bracketType, Boolean force, Integer bestOf) {
+            this(bracketType, force, bestOf, null);
+        }
     }
 
     public record MatchUpdateCommand(LocalDateTime scheduledAt, Integer bestOf, String mpLink, String notes) {
@@ -85,7 +93,8 @@ public class BracketService {
     public record StageInfo(long id, String name, StageType type, int sortOrder, boolean mappoolPublished) {
     }
 
-    public record MatchSummary(long id, long stageId, String stageName, BracketSection section, int roundNumber,
+    public record MatchSummary(long id, long stageId, String stageName, BracketSection section, String groupCode,
+                               String swissBucket, int roundNumber,
                                String roundName, int matchNumber, int bestOf, EntrantInfo entrant1, EntrantInfo entrant2,
                                Integer entrant1Score, Integer entrant2Score, Long winnerEntrantId, MatchStatus status,
                                LocalDateTime scheduledAt, String mpLink, boolean slot1Bye, boolean slot2Bye,
@@ -97,7 +106,8 @@ public class BracketService {
                             List<MatchSummary> matches) {
     }
 
-    public record BracketResponse(long tournamentId, BracketType bracketType, List<StageInfo> stages,
+    public record BracketResponse(long tournamentId, BracketType bracketType, boolean grandFinalResetEnabled,
+                                  List<StageInfo> stages,
                                   List<EntrantInfo> entrants, List<RoundView> rounds, Long championEntrantId,
                                   int totalMatches, int completedMatches) {
     }
@@ -115,6 +125,7 @@ public class BracketService {
     }
 
     public record MatchDetail(long id, long tournamentId, long stageId, String stageName, BracketSection section,
+                              String groupCode, String swissBucket,
                               int roundNumber, String roundName, int matchNumber, int bestOf, MatchStatus status,
                               EntrantInfo entrant1, EntrantInfo entrant2, Integer entrant1Score, Integer entrant2Score,
                               Long winnerEntrantId, LocalDateTime scheduledAt, LocalDateTime startedAt,
@@ -136,6 +147,9 @@ public class BracketService {
         Tournament tournament = tournamentService.requireEntity(tournamentId);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_BRACKET);
         auth.requireNotArchived(tournament);
+        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE) {
+            throw ApiException.conflict("FORMAT_MISMATCH", "吃鸡缩圈赛不使用淘汰赛对阵");
+        }
         if (tournament.getStatus() != TournamentStatus.BRACKET) {
             throw ApiException.conflict("BRACKET_LOCKED", "只有 BRACKET 阶段可以生成淘汰赛对阵");
         }
@@ -151,39 +165,78 @@ public class BracketService {
         if (!VALID_BEST_OF.contains(bestOf)) {
             throw ApiException.badRequest("INVALID_BEST_OF", "BO 必须为 1–15 之间的奇数");
         }
-        long existing = matchMapper.countByTournament(tournamentId);
+        long existing = matchMapper.countKnockoutByTournament(tournamentId);
         if (existing > 0) {
             if (!Boolean.TRUE.equals(command.force())) {
                 throw ApiException.conflict("BRACKET_EXISTS", "对阵已生成；如需重建请使用 force=true");
             }
-            if (matchMapper.countPlayed(tournamentId) > 0) {
+            if (matchMapper.countKnockoutPlayed(tournamentId) > 0) {
                 throw ApiException.conflict("BRACKET_IN_PROGRESS", "已有比赛开始或结束，不能重建对阵");
             }
-            matchMapper.clearWiring(tournamentId);
-            matchMapper.deleteByTournament(tournamentId);
+            matchMapper.clearKnockoutWiring(tournamentId);
+            matchMapper.deleteKnockoutByTournament(tournamentId);
         }
-        List<Entrant> entrants = new ArrayList<>(entrantMapper.findActiveByTournament(tournamentId));
-        if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
-            DraftSession draftSession = draftSessionMapper.findByTournamentId(tournamentId).orElse(null);
-            if (draftSession == null || draftSession.getStatus() != DraftStatus.FINALIZED) {
-                throw ApiException.conflict("DRAFT_NOT_FINALIZED", "选秀尚未锁定成队，无法生成淘汰赛对阵");
-            }
-            entrants.removeIf(e -> !"TEAM".equals(e.getKind()));
-        }
-        if (entrants.size() < 2) {
-            throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "至少需要 2 名已通过的参赛者才能生成对阵");
-        }
-        if (entrants.size() > 256) {
-            throw ApiException.conflict("TOO_MANY_ENTRANTS", "对阵规模不能超过 256");
-        }
-        entrants.sort(Comparator.comparing((Entrant e) -> e.getSeedValue() == null ? Integer.MAX_VALUE : e.getSeedValue())
-                .thenComparing(Entrant::getId));
         BracketType type = command.bracketType() == null ? tournament.getBracketType() : command.bracketType();
+        boolean tournamentChanged = false;
         if (type != tournament.getBracketType()) {
             tournament.setBracketType(type);
+            tournamentChanged = true;
+        }
+        if (command.grandFinalResetEnabled() != null
+                && !command.grandFinalResetEnabled().equals(Boolean.TRUE.equals(tournament.getGrandFinalResetEnabled()))) {
+            tournament.setGrandFinalResetEnabled(command.grandFinalResetEnabled());
+            tournamentChanged = true;
+        }
+        if (tournamentChanged) {
             tournamentMapper.update(tournament);
         }
-        BracketPlan.Plan plan = BracketPlan.build(type, entrants.stream().map(Entrant::getId).toList());
+
+        PrelimFormat prelim = tournament.getPrelimFormat() == null ? PrelimFormat.NONE : tournament.getPrelimFormat();
+        BracketPlan.Plan plan;
+        if (prelim == PrelimFormat.GROUP_STAGE || prelim == PrelimFormat.SWISS) {
+            List<Long> wbIds;
+            List<Long> lbIds;
+            if (prelim == PrelimFormat.GROUP_STAGE) {
+                GroupStageService.QualifierResult q = groupStageService.extractQualifiers(tournamentId);
+                wbIds = q.wbEntrants();
+                lbIds = q.lbEntrants();
+            } else {
+                SwissStageService.QualifierResult q = swissStageService.extractQualifiers(tournamentId);
+                wbIds = q.wbEntrants();
+                lbIds = q.lbEntrants();
+            }
+            if (type == BracketType.SPLIT_DOUBLE_ELIMINATION) {
+                if (wbIds.size() < 2 || lbIds.size() < 2) {
+                    throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "分层双败淘汰赛需要胜者组和败者组各至少 2 名晋级者");
+                }
+                plan = BracketPlan.buildSplitDoubleElim(wbIds, lbIds);
+            } else {
+                List<Long> combined = new ArrayList<>(wbIds);
+                combined.addAll(lbIds);
+                if (combined.size() < 2) {
+                    throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "至少需要 2 名晋级者才能生成淘汰赛对阵");
+                }
+                plan = BracketPlan.build(type, combined);
+            }
+        } else {
+            List<Entrant> entrants = new ArrayList<>(entrantMapper.findActiveByTournament(tournamentId));
+            if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
+                DraftSession draftSession = draftSessionMapper.findByTournamentId(tournamentId).orElse(null);
+                if (draftSession == null || draftSession.getStatus() != DraftStatus.FINALIZED) {
+                    throw ApiException.conflict("DRAFT_NOT_FINALIZED", "选秀尚未锁定成队，无法生成淘汰赛对阵");
+                }
+                entrants.removeIf(e -> !"TEAM".equals(e.getKind()));
+            }
+            if (entrants.size() < 2) {
+                throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "至少需要 2 名已通过的参赛者才能生成对阵");
+            }
+            if (entrants.size() > 256) {
+                throw ApiException.conflict("TOO_MANY_ENTRANTS", "对阵规模不能超过 256");
+            }
+            entrants.sort(Comparator.comparing((Entrant e) -> e.getSeedValue() == null ? Integer.MAX_VALUE : e.getSeedValue())
+                    .thenComparing(Entrant::getId));
+            plan = BracketPlan.build(type, entrants.stream().map(Entrant::getId).toList());
+        }
 
         Map<StageType, Stage> stages = ensureStages(tournamentId, plan);
         Map<String, Long> ids = new HashMap<>();
@@ -256,13 +309,15 @@ public class BracketService {
 
     public BracketResponse bracket(long tournamentId) {
         Tournament tournament = tournamentService.requireVisible(tournamentId);
-        List<BracketMatch> matches = matchMapper.findByTournament(tournamentId);
+        List<BracketMatch> matches = matchMapper.findByTournament(tournamentId).stream()
+                .filter(m -> m.getSection().knockout())
+                .toList();
         Map<Long, Entrant> entrants = entrantIndex(tournamentId);
         Map<Long, Stage> stages = new HashMap<>();
         List<StageInfo> stageInfos = new ArrayList<>();
         for (Stage stage : stageMapper.findByTournament(tournamentId)) {
             stages.put(stage.getId(), stage);
-            if (stage.getType() != StageType.QUALIFIERS) {
+            if (stage.getType().knockout()) {
                 boolean published = mappoolMapper.findByStageId(stage.getId())
                         .map(p -> Boolean.TRUE.equals(p.getPublished())).orElse(false);
                 stageInfos.add(new StageInfo(stage.getId(), stage.getName(), stage.getType(), stage.getSortOrder(), published));
@@ -293,8 +348,9 @@ public class BracketService {
                 .sorted(Comparator.comparing((Entrant e) -> e.getSeedValue() == null ? Integer.MAX_VALUE : e.getSeedValue())
                         .thenComparing(Entrant::getId))
                 .map(BracketService::toEntrantInfo).toList();
-        return new BracketResponse(tournamentId, tournament.getBracketType(), stageInfos, entrantInfos, roundViews,
-                champion(matches, tournament.getBracketType()), matches.size(), completed);
+        boolean resetEnabled = Boolean.TRUE.equals(tournament.getGrandFinalResetEnabled());
+        return new BracketResponse(tournamentId, tournament.getBracketType(), resetEnabled, stageInfos, entrantInfos, roundViews,
+                champion(matches, tournament.getBracketType(), resetEnabled), matches.size(), completed);
     }
 
     public List<MatchSummary> matches(long tournamentId, MatchStatus status, BracketSection section) {
@@ -347,7 +403,7 @@ public class BracketService {
                 slots.stream().map(BracketService::toSlotView).toList())
                 : null;
         return new MatchDetail(match.getId(), match.getTournamentId(), match.getStageId(), stage == null ? "" : stage.getName(),
-                match.getSection(), match.getRoundNumber(), match.getRoundName(), match.getMatchNumber(), match.getBestOf(),
+                match.getSection(), match.getGroupCode(), match.getSwissBucket(), match.getRoundNumber(), match.getRoundName(), match.getMatchNumber(), match.getBestOf(),
                 match.getStatus(), info(entrants, match.getEntrant1Id()), info(entrants, match.getEntrant2Id()),
                 match.getEntrant1Score(), match.getEntrant2Score(), match.getWinnerEntrantId(), match.getScheduledAt(),
                 match.getStartedAt(), match.getCompletedAt(), match.getMpLink(), match.getNotes(),
@@ -709,7 +765,10 @@ public class BracketService {
         }
         if (match.getSection() == BracketSection.GRAND_FINAL && winner != null
                 && winner.equals(match.getEntrant2Id()) && match.getEntrant1Id() != null) {
-            createResetMatch(match);
+            Tournament tournament = tournamentService.requireEntity(match.getTournamentId());
+            if (Boolean.TRUE.equals(tournament.getGrandFinalResetEnabled())) {
+                createResetMatch(match);
+            }
         }
     }
 
@@ -973,6 +1032,7 @@ public class BracketService {
         Stage stage = stages.get(m.getStageId());
         GameCounts c = counts.get(m.getId());
         return new MatchSummary(m.getId(), m.getStageId(), stage == null ? "" : stage.getName(), m.getSection(),
+                m.getGroupCode(), m.getSwissBucket(),
                 m.getRoundNumber(), m.getRoundName(), m.getMatchNumber(), m.getBestOf(), info(entrants, m.getEntrant1Id()),
                 info(entrants, m.getEntrant2Id()), m.getEntrant1Score(), m.getEntrant2Score(), m.getWinnerEntrantId(),
                 m.getStatus(), m.getScheduledAt(), m.getMpLink(), Boolean.TRUE.equals(m.getSlot1Bye()),
@@ -993,7 +1053,7 @@ public class BracketService {
         return new EntrantInfo(e.getId(), e.getDisplayName(), e.getSeedValue(), e.getKind(), e.getOsuUserId(), e.getTeamId());
     }
 
-    private static Long champion(List<BracketMatch> matches, BracketType type) {
+    private static Long champion(List<BracketMatch> matches, BracketType type, boolean resetEnabled) {
         BracketMatch reset = null;
         BracketMatch grandFinal = null;
         BracketMatch winnersFinal = null;
@@ -1007,13 +1067,14 @@ public class BracketService {
                 winnersFinal = m;
             }
         }
-        if (type == BracketType.DOUBLE_ELIMINATION || grandFinal != null) {
+        if (type.doubleElim() || grandFinal != null) {
             if (reset != null) {
                 return reset.getStatus().terminal() ? reset.getWinnerEntrantId() : null;
             }
-            if (grandFinal != null && grandFinal.getStatus().terminal() && grandFinal.getWinnerEntrantId() != null
-                    && grandFinal.getWinnerEntrantId().equals(grandFinal.getEntrant1Id())) {
-                return grandFinal.getWinnerEntrantId();
+            if (grandFinal != null && grandFinal.getStatus().terminal() && grandFinal.getWinnerEntrantId() != null) {
+                if (!resetEnabled || grandFinal.getWinnerEntrantId().equals(grandFinal.getEntrant1Id())) {
+                    return grandFinal.getWinnerEntrantId();
+                }
             }
             return null;
         }

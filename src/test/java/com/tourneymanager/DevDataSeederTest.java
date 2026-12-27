@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Verifies DevDataSeeder runs cleanly against a fresh V1+V2+V3 schema with seed-demo=true. */
+/** Verifies DevDataSeeder runs cleanly against a fresh V1+V2+V3+V4 schema with seed-demo=true. */
 @SpringBootTest(properties = {
         "tourney.dev.seed-demo=true",
         "spring.datasource.url=jdbc:h2:mem:tourneymanager-seed-test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
@@ -34,7 +34,7 @@ class DevDataSeederTest {
     void seedsAllDemoTournamentsIncludingCoachDraftAndPremadeCoachPool() throws Exception {
         mvc.perform(get("/api/tournaments").param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(5));
+                .andExpect(jsonPath("$.total").value(8));
 
         List<Tournament> drafts = tournamentMapper.findPage(true, null, null, null,
                 TournamentFormat.TEAM_DRAFT.name(), null, "id ASC", 0, 20);
@@ -76,10 +76,55 @@ class DevDataSeederTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(2));
 
+        // Verify MP5 S24 Group Clash (GROUP_STAGE + SPLIT_DOUBLE_ELIMINATION) and MP5 Xronicle Major 2026 (SWISS).
+        Tournament groupCup = tournamentMapper.findPage(true, null, null, null, null, "MP5 S24", "id ASC", 0, 5)
+                .stream().findFirst().orElseThrow();
+        mvc.perform(get("/api/tournaments/" + groupCup.getId() + "/groups"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groups.length()").value(2))
+                .andExpect(jsonPath("$.totalMatches").value(20))
+                .andExpect(jsonPath("$.completedMatches").value(20))
+                .andExpect(jsonPath("$.readyForBracket").value(true));
+        mvc.perform(get("/api/tournaments/" + groupCup.getId() + "/bracket"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bracketType").value("SPLIT_DOUBLE_ELIMINATION"))
+                .andExpect(jsonPath("$.grandFinalResetEnabled").value(false))
+                .andExpect(jsonPath("$.totalMatches").value(10));
+
+        Tournament swissCup = tournamentMapper.findPage(true, null, null, null, null, "Xronicle", "id ASC", 0, 5)
+                .stream().findFirst().orElseThrow();
+        mvc.perform(get("/api/tournaments/" + swissCup.getId() + "/swiss"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("WIN_LOSS_BUCKET"))
+                .andExpect(jsonPath("$.currentRound").value(4))
+                .andExpect(jsonPath("$.standings.length()").value(16));
+
+        // Verify MP5 2026 暑期吃鸡赛 (BATTLE_ROYALE) hidden self-pick privacy & completed lottery weights.
+        Tournament brCup = tournamentMapper.findPage(true, null, null, null, "BATTLE_ROYALE", null, "id ASC", 0, 5)
+                .stream().findFirst().orElseThrow();
+        String brJson = mvc.perform(get("/api/tournaments/" + brCup.getId() + "/battle-royale"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms.length()").value(2))
+                .andReturn().getResponse().getContentAsString();
+        com.fasterxml.jackson.databind.JsonNode brNode = new com.fasterxml.jackson.databind.ObjectMapper().readTree(brJson);
+        long roomAId = brNode.get("rooms").get(0).get("id").asLong();
+        long roomBId = brNode.get("rooms").get(1).get("id").asLong();
+        // Anonymous viewer on Room A must NOT see unrevealed SELF_PICK maps.
+        mvc.perform(get("/api/tournaments/" + brCup.getId() + "/battle-royale/rooms/" + roomAId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.status").value("LIVE"))
+                .andExpect(jsonPath("$.summary.hiddenSelfPickCount").isNumber());
+        // Completed Room B has a winner & 11 games played.
+        mvc.perform(get("/api/tournaments/" + brCup.getId() + "/battle-royale/rooms/" + roomBId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.summary.winnerDisplayName").isNotEmpty())
+                .andExpect(jsonPath("$.games.length()").value(11));
+
         // Idempotent re-run does not duplicate tournaments.
         devDataSeeder.seed();
         mvc.perform(get("/api/tournaments").param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(5));
+                .andExpect(jsonPath("$.total").value(8));
     }
 }

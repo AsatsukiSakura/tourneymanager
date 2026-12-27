@@ -47,8 +47,11 @@ const myRoles = computed(() => (Array.isArray(detail.value?.myRoles) ? detail.va
 const canConsole = computed(() => myPermissions.value.length > 0 || (detail.value ? auth.canAccessConsole(detail.value.id) : false))
 const isPremade = computed(() => detail.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => detail.value?.format === 'TEAM_DRAFT')
+const isBattleRoyale = computed(() => detail.value?.format === 'BATTLE_ROYALE')
 const isTeam = computed(() => isPremade.value || isDraftFormat.value)
 const coachEnabled = computed(() => !!detail.value?.coachEnabled)
+const hasGroups = computed(() => !isBattleRoyale.value && detail.value?.prelimFormat === 'GROUP_STAGE')
+const hasSwiss = computed(() => !isBattleRoyale.value && detail.value?.prelimFormat === 'SWISS')
 
 provideTournamentContext({
   detail,
@@ -61,10 +64,21 @@ provideTournamentContext({
   isTeam,
   isPremade,
   isDraftFormat,
+  isBattleRoyale,
   coachEnabled,
+  hasGroups,
+  hasSwiss,
 })
 
 const tabs = computed(() => {
+  if (isBattleRoyale.value) {
+    return [
+      { name: 'tournament-overview', label: tr('tournament.layout.tabOverview'), en: 'OVERVIEW' },
+      { name: 'tournament-registration', label: tr('tournament.layout.tabEntry'), en: 'ENTRY' },
+      { name: 'tournament-roster', label: tr('tournament.layout.tabRoster'), en: 'ROSTER' },
+      { name: 'tournament-battle-royale', label: tr('tournament.layout.tabBattleRoyale'), en: 'ROOMS' },
+    ]
+  }
   const list = [{ name: 'tournament-overview', label: tr('tournament.layout.tabOverview'), en: 'OVERVIEW' }]
   if (isPremade.value) {
     list.push({ name: 'tournament-teams', label: tr('tournament.layout.tabTeams'), en: 'TEAMS' })
@@ -83,8 +97,14 @@ const tabs = computed(() => {
     { name: 'tournament-roster', label: tr('tournament.layout.tabRoster'), en: 'ROSTER' },
     { name: 'tournament-mappools', label: tr('tournament.layout.tabMappools'), en: 'MAPPOOLS' },
     { name: 'tournament-standings', label: tr('tournament.layout.tabStandings'), en: 'STANDINGS' },
-    { name: 'tournament-bracket', label: tr('tournament.layout.tabBracket'), en: 'BRACKET' },
   )
+  if (hasGroups.value) {
+    list.push({ name: 'tournament-groups', label: tr('tournament.layout.tabGroups'), en: 'GROUPS' })
+  }
+  if (hasSwiss.value) {
+    list.push({ name: 'tournament-swiss', label: tr('tournament.layout.tabSwiss'), en: 'SWISS' })
+  }
+  list.push({ name: 'tournament-bracket', label: tr('tournament.layout.tabBracket'), en: 'BRACKET' })
   return list
 })
 
@@ -103,6 +123,9 @@ const cta = computed(() => {
       label: w === 'upcoming' ? tr('tournament.layout.ctaUpcoming') : tr('tournament.layout.ctaViewReg'),
       to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
     }
+  }
+  if (isBattleRoyale.value && (t.status === 'QUALIFIERS' || t.status === 'BRACKET' || t.status === 'COMPLETED' || t.status === 'ARCHIVED')) {
+    return { label: tr('tournament.layout.ctaBattleRoyale'), to: { name: 'tournament-battle-royale', params: p } }
   }
   if (t.status === 'QUALIFIERS') {
     if (isDraftFormat.value && !(t.approvedTeamCount > 0)) {

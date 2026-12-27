@@ -137,7 +137,13 @@
     "tournamentDraft": "ドラフトボード",
     "consoleDraft": "管理 · ドラフト",
     "tournamentCoaches": "コーチ",
-    "consoleCoaches": "管理台 · コーチ"
+    "consoleCoaches": "管理台 · コーチ",
+    "tournamentGroups": "グループ",
+    "tournamentSwiss": "スイスドロー",
+    "consoleGroups": "グループ管理",
+    "consoleSwiss": "スイス管理",
+    "tournamentBattleRoyale": "BR ルーム",
+    "consoleBattleRoyale": "BR 管理"
   },
   "nav": {
     "homeAria": "Tourney Manager ホーム",
@@ -164,12 +170,14 @@
     "format": {
       "SOLO_1V1": "1v1 個人戦",
       "TEAM_PREMADE": "チーム戦 · 自由編成",
-      "TEAM_DRAFT": "チーム戦 · ドラフト"
+      "TEAM_DRAFT": "チーム戦 · ドラフト",
+      "BATTLE_ROYALE": "バトルロイヤル"
     },
     "formatShort": {
       "SOLO_1V1": "個人戦",
       "TEAM_PREMADE": "チーム戦",
-      "TEAM_DRAFT": "ドラフト"
+      "TEAM_DRAFT": "ドラフト",
+      "BATTLE_ROYALE": "BR"
     },
     "tournamentStatus": {
       "DRAFT": "下書き",
@@ -186,7 +194,8 @@
     },
     "bracketType": {
       "SINGLE_ELIMINATION": "シングルエリミ",
-      "DOUBLE_ELIMINATION": "ダブルエリミ"
+      "DOUBLE_ELIMINATION": "ダブルエリミ",
+      "SPLIT_DOUBLE_ELIMINATION": "分割ダブルエリミネーション"
     },
     "role": {
       "HOST": "ホスト",
@@ -230,7 +239,11 @@
       "QF": "準々決勝",
       "SF": "準決勝",
       "FINALS": "決勝",
-      "GF": "グランドファイナル"
+      "GF": "グランドファイナル",
+      "GROUP_1": "グループプール 1",
+      "GROUP_2": "グループプール 2",
+      "SWISS_1": "スイスプール 1",
+      "SWISS_2": "スイスプール 2"
     },
     "slotName": {
       "NM": "ノーモッド",
@@ -250,7 +263,9 @@
       "WINNERS": "ウィナーズ",
       "LOSERS": "ルーザーズ",
       "GRAND_FINAL": "グランドファイナル",
-      "GRAND_FINAL_RESET": "GF リセット"
+      "GRAND_FINAL_RESET": "GF リセット",
+      "GROUP": "グループステージ",
+      "SWISS": "スイスドロー"
     },
     "matchStatus": {
       "SCHEDULED": "予定",
@@ -298,6 +313,59 @@
     "draftMode": {
       "CAPTAIN": "キャプテンドラフト（選手兼任）",
       "COACH": "コーチドラフト（コーチ非出場）"
+    },
+    "prelimFormat": {
+      "NONE": "予選ステージなし",
+      "GROUP_STAGE": "グループステージ",
+      "SWISS": "スイスドロー"
+    },
+    "prelimStatus": {
+      "SETUP": "準備中",
+      "LIVE": "進行中",
+      "COMPLETED": "完了"
+    },
+    "dualMappoolMode": {
+      "NONE": "単一プール",
+      "SLOT_PARITY": "番号偶奇で切替",
+      "ROUND_SPLIT": "ラウンド前後で切替"
+    },
+    "swissMode": {
+      "WIN_LOSS_BUCKET": "勝敗バケット制 (3勝/3敗)",
+      "FIXED_ROUNDS": "固定ラウンド制"
+    },
+    "swissStatus": {
+      "ACTIVE": "競技中",
+      "ADVANCED": "通過",
+      "ELIMINATED": "敗退"
+    },
+    "qualZone": {
+      "WB": "勝者側",
+      "LB": "敗者側",
+      "OUT": "敗退"
+    },
+    "brFormula": {
+      "MP5_2025": "2025 式 (n-r+1)/n×100",
+      "MP5_2026": "2026 式 (n-r)/(n-1)×100"
+    },
+    "brPreset": {
+      "CLASSIC_2025": "旧進行表 (2025/2026春)",
+      "SUMMER_2026": "2026 夏進行表"
+    },
+    "brRoomStatus": {
+      "SETUP": "準備中",
+      "LIVE": "進行中",
+      "COMPLETED": "終了"
+    },
+    "brPlayerStatus": {
+      "ALIVE": "生存",
+      "ELIMINATED": "敗退",
+      "NO_SHOW": "欠場",
+      "WINNER": "優勝"
+    },
+    "brGameStatus": {
+      "PENDING": "スコア待ち",
+      "COMPLETED": "集計済",
+      "VOID": "無効"
     }
   },
   "errors": {
@@ -597,7 +665,10 @@
       "draftModeCaptainHint": "キャプテン自身がチーム枠を占め、試合に出場します。",
       "draftModeCoachHint": "コーチは非出場リーダーとして指名を行い、人数上限に含まれず、コーチ枠が自動的に有効になります。",
       "coachEnabled": "コーチ機能を有効化",
-      "coachEnabledHint": "有効にすると、プリメイドチーム戦でコーチ登録・招待/申請・手動割当・ランダム抽選が利用できます。"
+      "coachEnabledHint": "有効にすると、プリメイドチーム戦でコーチ登録・招待/申請・手動割当・ランダム抽選が利用できます。",
+      "prelimFormat": "予選形式",
+      "grandFinalReset": "グランドファイナル Reset を有効化",
+      "grandFinalResetHint": "オフにすると一発勝負のグランドファイナルになります（MP5 方式など）"
     },
     "layout": {
       "notFoundTitle": "大会が見つからないか非公開です",
@@ -628,7 +699,11 @@
       "ctaDraftReg": "エントリー",
       "ctaDraftBoard": "ドラフト",
       "tabCoaches": "コーチ",
-      "ctaCoachChannel": "コーチ枠"
+      "ctaCoachChannel": "コーチ枠",
+      "tabGroups": "グループ",
+      "tabSwiss": "スイス",
+      "tabBattleRoyale": "BR ルーム",
+      "ctaBattleRoyale": "BR ルームを見る"
     },
     "lifecycle": {
       "aria": "大会進行状況",
@@ -713,7 +788,8 @@
       "factDraftModeCoach": "コーチドラフト",
       "factCoachEnabled": "コーチ機能",
       "factCoachOn": "有効",
-      "factCoachOff": "無効"
+      "factCoachOff": "無効",
+      "factPrelim": "予選形式"
     },
     "registration": {
       "eyebrow": "エントリー ENTRY",
@@ -897,7 +973,8 @@
       "matchCardScoreAria": "、スコア {a} 対 {b}",
       "grandFinal": "Grand Final",
       "grandFinalReset": "Grand Final Reset",
-      "roundFallback": "Round {n}"
+      "roundFallback": "Round {n}",
+      "singleMatchGf": "一発勝負グランドファイナル（Reset なし）"
     }
   },
   "team": {
@@ -1141,7 +1218,10 @@
       "navRoles": "スタッフ",
       "navObs": "OBS 配信",
       "navDraft": "ドラフト管理",
-      "navCoaches": "コーチ"
+      "navCoaches": "コーチ",
+      "navGroups": "グループ",
+      "navSwiss": "スイス",
+      "navBattleRoyale": "BR 管理"
     },
     "reviewDialog": {
       "approvedTitle": "承認",
@@ -1236,7 +1316,13 @@
       "configDraftTiming": "ドラフト時期",
       "configDraftMode": "ドラフト方式",
       "configCoachEnabled": "コーチ機能",
-      "scCoaches": "コーチ登録の審査、手動割当、ランダム抽選割当を行います。"
+      "scCoaches": "コーチ登録の審査、手動割当、ランダム抽選割当を行います。",
+      "scGroups": "組分け・デュアルプール・総当たり日程",
+      "scSwiss": "バケット対戦・ブッフホルツ順位・進行",
+      "scBattleRoyale": "ロビー管理・隠し選曲審査・抽選・スコア入力",
+      "statBrRooms": "ロビー数",
+      "statBrRoomsHint": "進行中 {live} · 完了 {done}",
+      "statBrUnassigned": "未割当の参加者"
     },
     "registrations": {
       "eyebrow": "エントリー審査 ENTRIES",
@@ -1460,7 +1546,9 @@
       "openReferee": "レフェリー卓を開く",
       "publicMatch": "公開試合ページ",
       "osuMpRecord": "osu! mp 記録",
-      "flowHint": "{status} · 流れ：予定 → 進行中 → 終了 / 不戦敗"
+      "flowHint": "{status} · 流れ：予定 → 進行中 → 終了 / 不戦敗",
+      "groupsLinkHint": "決勝トーナメントを生成する前に、グループステージの全試合を完了してください。",
+      "swissLinkHint": "決勝トーナメントを生成する前に、スイスドローの全ラウンドを完了してください。"
     },
     "roles": {
       "eyebrow": "スタッフ STAFF",
@@ -2221,6 +2309,228 @@
       "noFreeCoaches": "空きコーチなし",
       "colTeamStatus": "チーム状態",
       "colAssignedCoach": "担当コーチ"
+    }
+  },
+  "groups": {
+    "eyebrow": "GROUP STAGE",
+    "title": "グループステージ",
+    "heroTitle": "{count} グループ総当たり戦",
+    "scoringSummary": "勝利 {win} pt · 敗北 {loss} pt · 接戦勝 {closeWin} pt · 接戦敗 {closeLoss} pt",
+    "advanceLabel": "通過枠",
+    "statGroups": "グループ数",
+    "statProgress": "進行状況",
+    "statFormat": "プール切替",
+    "statKnockout": "決勝トーナメント",
+    "ready": "生成可能",
+    "pending": "進行中",
+    "disabledTitle": "グループステージ無効",
+    "disabledDesc": "この大会ではグループステージが設定されていません。",
+    "loadError": "グループステージの読込に失敗しました",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "グループ順位表",
+    "tiebreakDesc": "タイブレーク：再帰的な直接対決 → 得失マップ → 勝点 → 共通マップ平均スコア → 手動調整。",
+    "emptyTitle": "グループ未割り当て",
+    "emptyDesc": "運営が組分けと日程生成を完了すると、ここに順位表と対戦表が表示されます。",
+    "groupLabel": "グループ {code}",
+    "unresolvedTie": "未解消の同率",
+    "colEntrant": "参加者",
+    "colPts": "勝点",
+    "colWL": "勝-敗",
+    "colDiff": "得失",
+    "colZone": "通過先",
+    "scheduleEyebrow": "SCHEDULE",
+    "scheduleTitle": "グループ日程",
+    "filterGroup": "グループ絞り込み",
+    "filterRound": "ラウンド絞り込み",
+    "noMatches": "条件に一致する試合はありません",
+    "colGroup": "グループ",
+    "colRound": "ラウンド",
+    "colPool": "プール",
+    "console": {
+      "eyebrow": "GROUPS OPS",
+      "title": "グループステージ管理",
+      "desc": "グループ数・接戦スコア・デュアルプールを設定し、組分けと総当たり日程を生成します。",
+      "viewPublic": "公開ページ",
+      "configSaved": "グループ設定を保存しました",
+      "assignSnake": "スネークシード割当",
+      "assignRandom": "ランダム割当",
+      "assignBtn": "組分け実行",
+      "assigned": "組分けを完了しました",
+      "genBtn": "日程を生成",
+      "genConfirm": "現在の組分けから総当たり戦の日程を生成しますか？生成後は設定と組分けが固定されます。",
+      "generated": "グループ日程を生成しました",
+      "resetBtn": "ステージ初期化",
+      "resetConfirm": "すべてのグループ試合とスコアを削除しますか？この操作は取り消せません。",
+      "resetDone": "グループステージを初期化しました",
+      "readyTitle": "全グループ試合が完了しました",
+      "readyDesc": "トーナメント管理画面から WB/LB 通過者を自動抽出して本戦を生成できます。",
+      "winPts": "通常勝利 pt",
+      "closeWinPts": "接戦勝利 pt",
+      "closeLossPts": "接戦敗北 pt",
+      "wbPerGroup": "各組 WB 枠",
+      "lbPerGroup": "各組 LB 枠",
+      "dualPool": "デュアルプール方式"
+    }
+  },
+  "swiss": {
+    "eyebrow": "SWISS STAGE",
+    "title": "スイスドロー",
+    "bucketRuleTitle": "{w} 勝で通過 · {l} 敗で敗退",
+    "fixedRuleTitle": "固定 {rounds} ラウンド制",
+    "poolSwitchHint": "第 1–{round} ラウンドはプール 1、以降はプール 2 を使用",
+    "currentRoundLabel": "現在ラウンド",
+    "statEntrants": "参加者数",
+    "statProgress": "進行状況",
+    "statCut": "通過ライン",
+    "disabledTitle": "スイスドロー無効",
+    "disabledDesc": "この大会ではスイスドローが設定されていません。",
+    "loadError": "スイスドローの読込に失敗しました",
+    "bucketsEyebrow": "BUCKETS",
+    "bucketsTitle": "戦績バケット",
+    "emptyTitle": "スイスドロー未開始",
+    "emptyDesc": "第 1 ラウンドのペアリングが生成されると、ここに戦績バケットと順位表が表示されます。",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "スイス順位表",
+    "tiebreakDesc": "タイブレーク：勝利数 → ブッフホルツ → ゾンネボーン・ベルガー → 勝利相手の最高順位 → 対戦相手の最高順位。",
+    "colRecord": "戦績",
+    "colBuchholz": "BH",
+    "colSb": "SB",
+    "roundsEyebrow": "ROUNDS",
+    "roundsTitle": "ラウンド対戦",
+    "roundTitle": "第 {n} ラウンド",
+    "colBucket": "バケット",
+    "console": {
+      "eyebrow": "SWISS OPS",
+      "title": "スイスドロー管理",
+      "desc": "勝敗バケット制・固定ラウンド制と通過枠を設定し、再戦なしの組み合わせを順次生成します。",
+      "viewPublic": "公開ページ",
+      "configSaved": "スイス設定を保存しました",
+      "startBtn": "スイス開始",
+      "startConfirm": "設定を固定して第 1 ラウンドの組み合わせを生成しますか？",
+      "started": "第 1 ラウンドを生成しました",
+      "pairNextBtn": "次ラウンド生成",
+      "pairedNext": "次ラウンドを生成しました",
+      "resetConfirm": "すべてのスイス試合とスコアを削除しますか？この操作は取り消せません。",
+      "readyTitle": "スイスドローが完了しました",
+      "readyDesc": "トーナメント管理画面から WB/LB 通過者を自動抽出して本戦を生成できます。",
+      "totalRounds": "総ラウンド数",
+      "winsAdvance": "通過勝利数",
+      "lossesElim": "敗退敗北数",
+      "wbCut": "WB 枠",
+      "lbCut": "LB 枠",
+      "pool1Until": "プール 1 終了 R"
+    }
+  },
+  "br": {
+    "eyebrow": "BATTLE ROYALE",
+    "disabledTitle": "バトルロイヤル無効",
+    "disabledDesc": "この大会はバトルロイヤル形式（BATTLE_ROYALE）ではありません。",
+    "loadError": "バトルロイヤル情報の読込に失敗しました",
+    "noRoomsTitle": "ロビーがありません",
+    "noRoomsDesc": "運営がロビーを作成すると、進行表・順位表・マッププールが表示されます。",
+    "multiplierHint": "ボーナス Mod ×{bonus} · EZ/EZHD ×{ez}（乗算丸め） · 上限 {maxPp} PP",
+    "championLabel": "ロビー優勝",
+    "currentRoundLabel": "現在ラウンド",
+    "statAlive": "生存人数",
+    "statGames": "完了試合数",
+    "statPool": "プール (固定+自選)",
+    "statHidden": "未公開の自選曲",
+    "myPickEyebrow": "MY SELF-PICK",
+    "myPickTitle": "自分の隠し自選曲",
+    "myPickDesc": "抽選で引かれるまで他の参加者には非公開のままになります。",
+    "mapRevealed": "公開済",
+    "mapHidden": "非公開",
+    "saveSelfPick": "自選曲を保存",
+    "selfPickSaved": "自選曲を保存しました",
+    "warningsPrefix": "選曲注意：",
+    "fixedMod": "固定 Mod",
+    "bonusMod": "ボーナス Mod",
+    "lengthSec": "長さ(秒)",
+    "colArtist": "アーティスト",
+    "colTitle": "曲名",
+    "colDiff": "難易度",
+    "flowEyebrow": "SHRINK FLOW",
+    "flowTitle": "サバイバル進行表",
+    "flowDesc": "開始 {n} 人（合計 N+5 試合）。",
+    "gamesUnit": "試合",
+    "finalRoundLabel": "最終ラウンドで優勝決定",
+    "elimLabel": "下位 {count} 名敗退",
+    "standingsEyebrow": "STANDINGS",
+    "standingsTitle": "生存・総合順位表",
+    "standingsDesc": "生存ラウンド → 合計ポイント → Z スコア合計順。第 {round} ラウンド到達で抽選権利。",
+    "colPlayer": "参加者",
+    "colPoints": "合計 pt",
+    "colZ": "Z 合計",
+    "colRounds": "生存 R",
+    "colLottery": "抽選重み",
+    "dangerZone": "敗退圏",
+    "lotteryReady": "対象",
+    "poolEyebrow": "MAP POOL",
+    "poolTitle": "ロビーマッププール",
+    "poolDesc": "主催固定マップは公開中。未抽選の自選曲 {hidden} 曲は非公開です。",
+    "hostFixedTitle": "主催固定マップ",
+    "selfPickTitle": "公開済の自選曲",
+    "noFixedMaps": "固定マップ未公開",
+    "noSelfPicks": "自選曲なし",
+    "finaleTag": "最終曲",
+    "hostTag": "主催固定",
+    "selfPickTag": "自選曲",
+    "revealedCount": "公開 {shown} · 非公開 {hidden}",
+    "hiddenMaskLabel": "他に {count} 曲の隠し自選曲が未抽選のため非公開です",
+    "gamesEyebrow": "MATCH LOG",
+    "gamesTitle": "試合別スコア詳細",
+    "roundHeading": "ROUND {n}",
+    "colRawScore": "素点",
+    "colAdjScore": "補正点",
+    "awaitingScores": "審判による Score v2 入力待ち",
+    "console": {
+      "eyebrow": "BATTLE ROYALE OPS",
+      "title": "バトルロイヤル管理",
+      "desc": "計算式・2–15 人進行表の設定、ロビー編成、隠し選曲審査、抽選・スコア入力を行います。",
+      "viewPublic": "公開ページ",
+      "configTitle": "ルール・倍率設定",
+      "configSaved": "設定を保存しました",
+      "showFlowTable": "2–15 進行表を表示",
+      "hideFlowTable": "進行表を閉じる",
+      "formula": "計算式",
+      "preset": "進行表",
+      "bonusMult": "ボーナス倍率",
+      "ezMult": "EZ 倍率",
+      "maxPp": "PP 上限",
+      "lotteryMinRound": "抽選到達 R",
+      "ensureFixed": "各ラウンドに主催固定マップを 1 曲以上含める",
+      "finaleLast": "最終曲フラグの固定マップを最後の試合に固定",
+      "roomsTitle": "ロビー管理",
+      "autoAssignBtn": "PP 順で自動割当",
+      "autoAssignConfirm": "承認済参加者を PP 順でロビーに再割当しますか？",
+      "autoAssigned": "自動割当を完了しました",
+      "roomNamePh": "ロビー名（例: Room A）",
+      "createRoomBtn": "ロビー作成",
+      "roomCreated": "ロビーを作成しました",
+      "fixedPublished": "固定マップ公開中",
+      "publishFixed": "固定マップ公開",
+      "picksLocked": "自選曲ロック中",
+      "lockPicks": "自選曲をロック",
+      "startBtn": "ロビー開始",
+      "startConfirm": "自選曲をロックし、固定マップを公開して開始しますか？",
+      "started": "ロビーを開始しました",
+      "drawBtn": "次のマップを抽選",
+      "drawn": "マップを抽選しました",
+      "saveScoresBtn": "集計して保存",
+      "scoresSaved": "スコアを集計・保存しました",
+      "advanceBtn": "ラウンド確定",
+      "advanceConfirm": "下位参加者を敗退させ次のラウンドに進みますか？",
+      "advanced": "ラウンドを進めました",
+      "resetBtn": "ロビー初期化",
+      "resetConfirm": "全試合と敗退状態を削除し SETUP に戻しますか？この操作は取り消せません。",
+      "resetDone": "ロビーを初期化しました",
+      "checkIn": "出席",
+      "mapPoolEyebrow": "FULL POOL",
+      "mapPoolTitle": "全マッププール（未公開の自選曲含む）",
+      "mapPoolDesc": "運営は全自選曲とルール注意を確認できます。公開ページでは未抽選の自選曲は非公開です。",
+      "mapAdded": "マップを追加しました",
+      "colSource": "種別",
+      "colScored": "入力済"
     }
   }
 }

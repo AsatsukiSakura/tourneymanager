@@ -29,7 +29,9 @@ public class Tournament {
     private Integer teamMinSize;
     private Integer teamMaxSize;
     private SeedingMethod seedingMethod;
+    private PrelimFormat prelimFormat;
     private BracketType bracketType;
+    private Boolean grandFinalResetEnabled;
     private Long creatorUserId;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

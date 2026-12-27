@@ -26,7 +26,7 @@
                   └─► 其他路径 ──► frontend/dist（Vue 3 SPA，history 模式回退 index.html）
 ```
 
-- 后端按业务域分包：`auth`、`user`、`tournament`、`registration`、`coach`、`team`、`draft`、`mappool`、`qualifier`、`bracket`、`osu`、`dev`、`common`、`config`。每个域内为 `Entity / Mapper / Service / Controller` 四层；Controller 只做 DTO 校验与转发，所有业务规则、状态流转与鉴权都在 Service 层。
+- 后端按业务域分包：`auth`、`user`、`tournament`、`registration`、`coach`、`team`、`draft`、`prelim`、`battleroyale`、`mappool`、`qualifier`、`bracket`、`osu`、`dev`、`common`、`config`。每个域内为 `Entity / Mapper / Service / Controller` 四层；Controller 只做 DTO 校验与转发，所有业务规则、状态流转与鉴权都在 Service 层。
 - 前端 `frontend/` 独立构建（Vite 8），开发期通过 Vite 代理 `/api` 到后端，生产由 Caddy 同源反代，因此无需 CORS。
 - `maven` 构建产物只含后端；前端产物不进入 JAR（与 MVP 约束一致）。
 
@@ -50,8 +50,9 @@
 
 ### 2.3 Flyway
 
-- `spring.sql.init.mode=never`，全部结构由 `db/migration/V1__init.sql`、`V2__team_draft.sql` 与 `V3__coach_and_draft_mode.sql` 管理；后续演进只追加 `V4__*.sql`，禁止修改已发布脚本（`validate-on-migrate=true`）。
-- V1 包含 15 张表的全部主键、外键（含级联/置空策略）、唯一约束、`CHECK` 约束与查询索引；V3 新增 `tournaments.draft_mode` / `coach_enabled`（历史 `TEAM_DRAFT` 回填为 `CAPTAIN`）、`coach_registrations`、`team_coach_proposals`、`teams.coach_user_id` / `coach_registration_id`，并将 `draft_captains.registration_id` 改为可空以支持 `coach_registration_id`（`CHECK` 保证二者至少其一非空）。
+- `spring.sql.init.mode=never`，全部结构由 `db/migration/V1__init.sql`、`V2__team_draft.sql`、`V3__coach_and_draft_mode.sql`、`V4__group_swiss_split_bracket.sql` 与 `V5__battle_royale.sql` 管理；后续演进只追加 `V6__*.sql`，禁止修改已发布脚本（`validate-on-migrate=true`）。
+- V5 新增 `TournamentFormat.BATTLE_ROYALE` 以及 6 张表：`br_configs`、`br_rooms`、`br_room_players`、`br_room_maps`、`br_room_games`、`br_game_scores`。
+- V1 包含 15 张表的全部主键、外键（含级联/置空策略）、唯一约束、`CHECK` 约束与查询索引；V3 新增 `tournaments.draft_mode` / `coach_enabled`（历史 `TEAM_DRAFT` 回填为 `CAPTAIN`）、`coach_registrations`、`team_coach_proposals`、`teams.coach_user_id` / `coach_registration_id`，并将 `draft_captains.registration_id` 改为可空以支持 `coach_registration_id`（`CHECK` 保证二者至少其一非空）；V4 新增 `tournaments.prelim_format`（`NONE|GROUP_STAGE|SWISS`）与 `grand_final_reset_enabled`、`BracketType.SPLIT_DOUBLE_ELIMINATION`、`StageType.{GROUP_1,GROUP_2,SWISS_1,SWISS_2}`、`BracketSection.{GROUP,SWISS}`、`bracket_matches.group_code/swiss_bucket`，以及 `group_stage_configs`、`group_entries`、`swiss_stage_configs`、`swiss_entries` 四张表。
 - 同一套迁移脚本在 MySQL 8 与 H2（`MODE=MySQL`）上均可执行，测试与生产共享迁移。
 
 ### 2.4 数据模型概览
@@ -69,7 +70,9 @@
 | `entrants` | 统一参赛席位（PLAYER 或 TEAM） | 每个报名/队伍至多一个席位；`seed_value > 0` |
 | `stages` / `mappools` / `mappool_slots` | 赛段、图池、槽位 | 赛事内赛段类型唯一；每赛段一个图池；`(pool, category, order)` 与 `(pool, label)` 唯一 |
 | `qualifier_sessions` / `qualifier_scores` | 资格赛场次与成绩 | `(session, entrant, slot)` 唯一；分数/准确率区间 CHECK |
-| `bracket_matches` | 对阵与晋级连线 | `(tournament, section, round, match)` 唯一；自引用外键 `next_match_id` / `loser_next_match_id` |
+| `group_stage_configs` / `group_entries` | 小组循环赛（V4） | 单赛事一份配置（组数 2–8、BO、普通/决胜局计分、双图池策略）；`(tournament, entrant)` 与 `(tournament, group_code, slot_number)` 唯一 |
+| `swiss_stage_configs` / `swiss_entries` | 瑞士轮赛（V4） | 支持 `WIN_LOSS_BUCKET`（3胜/3败）与 `FIXED_ROUNDS`（固定轮次）、`pool1_until_round`；`(tournament, entrant)` 唯一 |
+| `bracket_matches` | 对阵与晋级连线 | `(tournament, section, round, match)` 唯一（小组赛 `match_number` 在同一轮内跨组递增分配）；自引用外键 `next_match_id` / `loser_next_match_id`；V4 新增 `group_code` / `swiss_bucket` |
 | `match_games` / `match_banpicks` | 单局成绩与 Ban/Pick | `(match, game_index)` 唯一；B/P `(match, slot)` 与 `(match, order)` 唯一 |
 
 `entrants` 是关键抽象：个人赛、自由组队战队赛与蛇形选秀赛（`TEAM_DRAFT`）在报名/成队阶段走不同流程，但资格赛、Seeding、对阵、OBS 只面向 entrant，因此赛制差异被隔离在报名与选秀层。
@@ -166,8 +169,11 @@ DRAFT ─► REGISTRATION ─► QUALIFIERS ─► BRACKET ─► COMPLETED
 - `GET /seeding` 只计算不写库；`POST /seeding/generate` 清空并写入 `seed_value=1..N`。
 - mp 导入：按 `beatmap_id` 匹配槽位（同谱面多槽位时按 mods 选择），按 `osu_user_id` 匹配 entrant（战队累加 ACTIVE 成员分数）；不在图池的局计为暖场；同槽位后出现的成绩覆盖先前成绩；未匹配玩家 ID 在摘要中列出。
 
-## 7. 淘汰赛对阵
+## 7. 淘汰赛与前置赛制（小组赛 / 瑞士轮）
 
+- **小组循环赛（`GroupStagePlanner` / `GroupStandingsCalculator`）**：支持蛇形/随机/手动分组与圆桌法单循环（同轮次跨组递增 `match_number`）；支持双图池切换（`NONE` / `SLOT_PARITY` / `ROUND_SPLIT`）、MP5 决胜局 `2:1` 计分与 7 条递归胜负关系 + 共同谱面平均分破平。
+- **瑞士轮赛（`SwissPlanner` / `SwissStandingsCalculator`）**：统一支持 `WIN_LOSS_BUCKET`（如 CS Major / MP5 Xronicle 3胜晋级/3败淘汰）与 `FIXED_ROUNDS`（如 MP5 S21 固定轮次），回溯无重赛配对，`pool1_until_round` 自动切换 `SWISS_1`/`SWISS_2` 图池；6 级排名依次为胜场 → 布赫霍尔茨 → SB 分 → 击败对手最高排名 → 对手最高排名 → 人工仲裁。
+- **分池双败淘汰赛（`SPLIT_DOUBLE_ELIMINATION`）**：`BracketPlan.buildSplitDoubleElim(wbEntrants, lbEntrants)` 支持由前置赛段直接注入胜者组与败者组席位，并与 `grandFinalResetEnabled=false` 配合实现单场决胜总决赛。淘汰赛重建仅操作淘汰赛区块，完整保留前置赛段对阵。
 - `BracketPlan` 是**无副作用的纯函数**，便于单测：输入按种子排序的 entrant ID，输出带连线的比赛计划。
 - 规模 = 不小于人数的最小 2 的幂（双败至少 4，上限 256）；种子按标准折叠顺序排位（8 人：`1-8, 4-5, 2-7, 3-6`），保证高种子最晚相遇。
 - 轮空（BYE）显式建模并在生成时自动晋级；双败中 WB 首轮的轮空会在败者组产生对应轮空，直至无可自动推进的比赛。
@@ -229,7 +235,7 @@ DRAFT ─► REGISTRATION ─► QUALIFIERS ─► BRACKET ─► COMPLETED
 
 - **并发**：未实现乐观锁/版本号；默认一场比赛由一名裁判操作。多人同时编辑同一对象时以最后写入为准。
 - **审计日志**：审核与裁定记录了操作者与时间，但没有独立的审计事件表。
-- **赛程改期申请、选手空闲时间表、小组循环赛**：未实现。
+- **赛程改期申请、选手空闲时间表**：未实现；小组赛、瑞士轮、分池双败（V4）与吃鸡缩圈赛 `BATTLE_ROYALE`（V5）均已落地。
 - **TEAM_DRAFT**：已实现蛇形选秀（Snake Draft），支持 `CAPTAIN` / `COACH` 双模式、`BEFORE_QUALIFIERS` / `AFTER_QUALIFIERS` 两种时机、自选/主办代选/撤销/重置/锁定与场上队长切换；线性与拍卖选秀模式尚未实现。
 - **OBS 实时性**：前端 5s 轮询，未做 SSE/WebSocket 推送。
 - **会话与 OAuth state 存储**：默认单节点内存；多节点需切换 Redis（Sa-Token 会话）并把 state 存储迁移到共享存储。

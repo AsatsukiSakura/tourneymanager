@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { StageView, QualifierSession, MatchSummary, TournamentStatus } from '@/api/types'
+import type { BrOverviewView, StageView, QualifierSession, MatchSummary, TournamentStatus } from '@/api/types'
 import type { ApiError } from '@/api/client'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
+  battleRoyale as battleRoyaleApi,
   bracket as bracketApi,
   qualifiers as qualifiersApi,
   registrations as registrationsApi,
@@ -28,6 +29,7 @@ import {
   draftModeLabel,
   draftTimingLabel,
   formatLabel,
+  prelimFormatLabel,
   seedingMethodLabel,
   tournamentStatusLabel,
 } from '@/utils/labels'
@@ -49,6 +51,7 @@ interface StatValues {
   stages: StageView[]
   sessions: QualifierSession[]
   matches: MatchSummary[]
+  brOverview: BrOverviewView | null
   pendingSolo: number
   waitSolo: number
   pendingTeams: number
@@ -77,18 +80,20 @@ async function loadStats() {
   const id = tid.value
   const canReview = c.can('review')
   const premade = c.isPremade.value
+  const br = c.isBattleRoyale.value
   const page = { page: 1, size: 1 }
-  const [stages, sessions, matches, pendingTeams, waitTeams, pendingSolo, waitSolo] = await Promise.all([
-    settleStat(stagesApi.list(id).then((r) => (Array.isArray(r) ? r : []))),
-    settleStat(qualifiersApi.listSessions(id).then((r) => (Array.isArray(r) ? r : []))),
-    settleStat(bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : []))),
+  const [stages, sessions, matches, brOverview, pendingTeams, waitTeams, pendingSolo, waitSolo] = await Promise.all([
+    !br ? settleStat(stagesApi.list(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
+    !br ? settleStat(qualifiersApi.listSessions(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
+    !br ? settleStat(bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
+    br ? settleStat(battleRoyaleApi.overview(id)) : undefined,
     canReview && premade ? settleStat(teamsApi.list(id, { ...page, all: true, status: 'PENDING' }).then((r) => r?.total ?? 0)) : undefined,
     canReview && premade ? settleStat(teamsApi.list(id, { ...page, all: true, status: 'WAITLISTED' }).then((r) => r?.total ?? 0)) : undefined,
     canReview && !premade ? settleStat(registrationsApi.list(id, { ...page, status: 'PENDING' }).then((r) => r?.total ?? 0)) : undefined,
     canReview && !premade ? settleStat(registrationsApi.list(id, { ...page, status: 'WAITLISTED' }).then((r) => r?.total ?? 0)) : undefined,
   ])
   if (seq !== statSeq) return
-  stats.value = { stages, sessions, matches, pendingTeams, waitTeams, pendingSolo, waitSolo }
+  stats.value = { stages, sessions, matches, brOverview, pendingTeams, waitTeams, pendingSolo, waitSolo }
   statsLoading.value = false
 }
 
@@ -142,6 +147,35 @@ const cards = computed(() => {
       to: c.isPremade.value ? 'console-teams' : 'console-registrations',
       attention: (val(pend) || 0) > 0,
     })
+  }
+  if (c.isBattleRoyale.value) {
+    const ov = val('brOverview')
+    const rooms = ov?.rooms || []
+    const liveRooms = rooms.filter((r) => r.status === 'LIVE').length
+    const doneRooms = rooms.filter((r) => r.status === 'COMPLETED').length
+    const unassigned = ov?.unassignedEntrants?.length ?? 0
+    list.push({
+      key: 'brRooms',
+      label: tr('console.overview.statBrRooms'),
+      en: 'ROOMS',
+      value: ov ? rooms.length : null,
+      error: stats.value.brOverview && !stats.value.brOverview.ok,
+      hint: ov ? tr('console.overview.statBrRoomsHint', { live: liveRooms, done: doneRooms }) : '',
+      to: c.can('bracket') || c.can('match') || c.can('view') ? 'console-battle-royale' : null,
+      attention: liveRooms > 0,
+    })
+    if (ov && unassigned > 0) {
+      list.push({
+        key: 'brUnassigned',
+        label: tr('console.overview.statBrUnassigned'),
+        en: 'UNASSIGNED',
+        value: unassigned,
+        hint: tr('console.overview.scBattleRoyale'),
+        to: c.can('bracket') || c.can('match') || c.can('view') ? 'console-battle-royale' : null,
+        attention: true,
+      })
+    }
+    return list
   }
   list.push(
     {
@@ -269,9 +303,16 @@ const shortcuts = computed(() => {
   if (c.coachEnabled.value && (c.can('review') || c.can('manage'))) {
     list.push({ name: 'console-coaches', label: tr('console.layout.navCoaches'), icon: 'flag', text: tr('console.overview.scCoaches') })
   }
-  if (c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
-  if (c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
-  if (c.can('bracket') || c.can('match'))
+  if (c.isBattleRoyale.value && (c.can('bracket') || c.can('match') || c.can('view'))) {
+    list.push({ name: 'console-battle-royale', label: tr('console.layout.navBattleRoyale'), icon: 'target', text: tr('console.overview.scBattleRoyale') })
+  }
+  if (!c.isBattleRoyale.value && c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
+  if (!c.isBattleRoyale.value && c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
+  if (!c.isBattleRoyale.value && c.hasGroups.value && (c.can('bracket') || c.can('match')))
+    list.push({ name: 'console-groups', label: tr('console.layout.navGroups'), icon: 'grid', text: tr('console.overview.scGroups') })
+  if (!c.isBattleRoyale.value && c.hasSwiss.value && (c.can('bracket') || c.can('match')))
+    list.push({ name: 'console-swiss', label: tr('console.layout.navSwiss'), icon: 'shuffle', text: tr('console.overview.scSwiss') })
+  if (!c.isBattleRoyale.value && (c.can('bracket') || c.can('match')))
     list.push({ name: 'console-bracket', label: tr('console.layout.navBracket'), icon: 'bracket', text: tr('console.overview.scBracket') })
   list.push({ name: 'console-roles', label: tr('console.layout.navRoles'), icon: 'shield', text: tr('console.overview.scRoles') })
   if (c.can('obs') || c.can('view')) list.push({ name: 'console-obs', label: tr('console.layout.navObs'), icon: 'broadcast', text: tr('console.overview.scObs') })
@@ -296,8 +337,13 @@ const configRows = computed(() => {
   } else if (c.isPremade.value) {
     rows.push([tr('console.overview.configCoachEnabled'), d.coachEnabled ? tr('tournament.overview.factCoachOn') : tr('tournament.overview.factCoachOff')])
   }
-  rows.push([tr('tournament.overview.factSeeding'), seedingMethodLabel(d.seedingMethod, tr)])
-  rows.push([tr('console.overview.configBracketType'), bracketTypeLabel(d.bracketType, tr)])
+  if (!c.isBattleRoyale.value) {
+    rows.push([tr('tournament.overview.factSeeding'), seedingMethodLabel(d.seedingMethod, tr)])
+    if (d.prelimFormat && d.prelimFormat !== 'NONE') {
+      rows.push([tr('tournament.overview.factPrelim'), prelimFormatLabel(d.prelimFormat, tr)])
+    }
+    rows.push([tr('console.overview.configBracketType'), bracketTypeLabel(d.bracketType, tr)])
+  }
   rows.push([tr('console.overview.configLastUpdated'), formatDateTime(d.updatedAt)])
   return rows
 })

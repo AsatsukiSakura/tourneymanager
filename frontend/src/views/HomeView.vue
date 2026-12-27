@@ -10,6 +10,7 @@ import { useAsync } from '@/composables/useAsync'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { useAuthStore } from '@/stores/auth'
 import {
+  FORMATS,
   RULESET_LABELS,
   formatLabel,
   tournamentStatusLabel,
@@ -222,9 +223,7 @@ function scrollToLobby() {
           :aria-label="t('home.filterByFormat')"
           @update:model-value="update({ format: $event || '' })"
         >
-          <el-option :label="formatLabel('SOLO_1V1', t)" value="SOLO_1V1" />
-          <el-option :label="formatLabel('TEAM_PREMADE', t)" value="TEAM_PREMADE" />
-          <el-option :label="formatLabel('TEAM_DRAFT', t)" value="TEAM_DRAFT" />
+          <el-option v-for="f in FORMATS" :key="f" :label="formatLabel(f, t)" :value="f" />
         </el-select>
         <el-select
           :model-value="filters.sort"

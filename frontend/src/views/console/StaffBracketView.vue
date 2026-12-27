@@ -64,13 +64,14 @@ watch(tid, load, { immediate: true })
 
 /* ------------------------------------------------------------- generate */
 const BEST_OFS = [1, 3, 5, 7, 9, 11, 13, 15]
-const gen = reactive({ bracketType: 'SINGLE_ELIMINATION' as BracketType, bestOf: 5, force: false })
+const gen = reactive({ bracketType: 'SINGLE_ELIMINATION' as BracketType, bestOf: 5, grandFinalResetEnabled: true, force: false })
 const generating = ref(false)
 
 watch(
-  () => t.value?.bracketType,
-  (bt) => {
+  () => [t.value?.bracketType, t.value?.grandFinalResetEnabled] as const,
+  ([bt, reset]) => {
     if (bt) gen.bracketType = bt
+    if (typeof reset === 'boolean') gen.grandFinalResetEnabled = reset
   },
   { immediate: true },
 )
@@ -100,6 +101,7 @@ async function generate() {
     const res = await bracketApi.generate(tid.value, {
       bracketType: gen.bracketType,
       bestOf: gen.bestOf,
+      grandFinalResetEnabled: gen.bracketType === 'SINGLE_ELIMINATION' ? true : gen.grandFinalResetEnabled,
       force: exists.value ? true : undefined,
     })
     if (res && Array.isArray(res.rounds)) bracketReq.data.value = res
@@ -206,6 +208,9 @@ function matchLabel(id: number) {
             <el-option v-for="b in BEST_OFS" :key="b" :value="b" :label="`BO${b}`" />
           </el-select>
         </label>
+        <el-checkbox v-if="gen.bracketType !== 'SINGLE_ELIMINATION'" v-model="gen.grandFinalResetEnabled" :disabled="!canBracket || played > 0">
+          {{ tr('tournament.form.grandFinalReset') }}
+        </el-checkbox>
         <el-checkbox v-if="exists" v-model="gen.force" :disabled="!canBracket || played > 0">{{ tr('console.bracket.forceLabel') }}</el-checkbox>
         <el-tooltip :disabled="!generateBlock" :content="generateBlock" placement="top">
           <span>
@@ -223,6 +228,18 @@ function matchLabel(id: number) {
       </div>
       <ConsoleNotice v-if="t && t.status !== 'BRACKET' && !exists" tone="warn">
         {{ tr('console.bracket.phaseWarn') }}
+      </ConsoleNotice>
+      <ConsoleNotice v-if="c.hasGroups.value && !exists" tone="info">
+        {{ tr('console.bracket.groupsLinkHint') }}
+        <template #actions>
+          <TmButton size="sm" :to="{ name: 'console-groups', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.layout.navGroups') }}</TmButton>
+        </template>
+      </ConsoleNotice>
+      <ConsoleNotice v-if="c.hasSwiss.value && !exists" tone="info">
+        {{ tr('console.bracket.swissLinkHint') }}
+        <template #actions>
+          <TmButton size="sm" :to="{ name: 'console-swiss', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.layout.navSwiss') }}</TmButton>
+        </template>
       </ConsoleNotice>
     </section>
 

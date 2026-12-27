@@ -229,6 +229,7 @@ public class RegistrationService {
 
     private void syncEntrant(Tournament tournament, Registration reg) {
         boolean shouldCreatePlayerEntrant = tournament.getFormat() == TournamentFormat.SOLO_1V1
+                || tournament.getFormat() == TournamentFormat.BATTLE_ROYALE
                 || (tournament.getFormat() == TournamentFormat.TEAM_DRAFT
                 && tournament.getDraftTiming() == DraftTiming.AFTER_QUALIFIERS);
         Entrant entrant = entrantMapper.findByRegistrationId(reg.getTournamentId(), reg.getId()).orElse(null);

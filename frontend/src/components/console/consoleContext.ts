@@ -25,7 +25,10 @@ interface ConsoleContext {
   isTeam: Ref<boolean>
   isPremade: Ref<boolean>
   isDraftFormat: Ref<boolean>
+  isBattleRoyale: Ref<boolean>
   coachEnabled: Ref<boolean>
+  hasGroups: Ref<boolean>
+  hasSwiss: Ref<boolean>
   isArchived: Ref<boolean>
   sectionIndex: (routeName: string, fallback?: string) => string
 }
@@ -62,7 +65,10 @@ export function useConsole(): ConsoleContext {
     isTeam: computed(() => false),
     isPremade: computed(() => false),
     isDraftFormat: computed(() => false),
+    isBattleRoyale: computed(() => false),
     coachEnabled: computed(() => false),
+    hasGroups: computed(() => false),
+    hasSwiss: computed(() => false),
     isArchived: computed(() => false),
     sectionIndex: (_routeName: string, fallback = '01') => fallback,
   }

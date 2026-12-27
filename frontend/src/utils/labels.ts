@@ -14,16 +14,18 @@ export const RULESET_LABELS: Record<string, string> = {
 }
 export const RULESET_SHORT = { OSU: 'osu!', TAIKO: 'taiko', CATCH: 'catch', MANIA: 'mania' }
 
-export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT'] as const
+export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT', 'BATTLE_ROYALE'] as const
 export const FORMAT_LABEL_KEYS = {
   SOLO_1V1: 'labels.format.SOLO_1V1',
   TEAM_PREMADE: 'labels.format.TEAM_PREMADE',
   TEAM_DRAFT: 'labels.format.TEAM_DRAFT',
+  BATTLE_ROYALE: 'labels.format.BATTLE_ROYALE',
 }
 export const FORMAT_SHORT_KEYS = {
   SOLO_1V1: 'labels.formatShort.SOLO_1V1',
   TEAM_PREMADE: 'labels.formatShort.TEAM_PREMADE',
   TEAM_DRAFT: 'labels.formatShort.TEAM_DRAFT',
+  BATTLE_ROYALE: 'labels.formatShort.BATTLE_ROYALE',
 }
 
 export const DRAFT_TIMINGS = ['BEFORE_QUALIFIERS', 'AFTER_QUALIFIERS'] as const
@@ -99,10 +101,59 @@ export const SEEDING_METHOD_LABEL_KEYS = {
 }
 export const SEEDING_METHOD_SHORT = { Z_SCORE: 'Z-SCORE', AVG_RANK: 'AVG RANK', TOTAL_SCORE: 'TOTAL' }
 
-export const BRACKET_TYPES = ['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION'] as const
+export const PRELIM_FORMATS = ['NONE', 'GROUP_STAGE', 'SWISS'] as const
+export const PRELIM_FORMAT_LABEL_KEYS = {
+  NONE: 'labels.prelimFormat.NONE',
+  GROUP_STAGE: 'labels.prelimFormat.GROUP_STAGE',
+  SWISS: 'labels.prelimFormat.SWISS',
+}
+
+export const DUAL_MAPPOOL_MODES = ['NONE', 'SLOT_PARITY', 'ROUND_SPLIT'] as const
+export const DUAL_MAPPOOL_MODE_LABEL_KEYS = {
+  NONE: 'labels.dualMappoolMode.NONE',
+  SLOT_PARITY: 'labels.dualMappoolMode.SLOT_PARITY',
+  ROUND_SPLIT: 'labels.dualMappoolMode.ROUND_SPLIT',
+}
+
+export const SWISS_MODES = ['WIN_LOSS_BUCKET', 'FIXED_ROUNDS'] as const
+export const SWISS_MODE_LABEL_KEYS = {
+  WIN_LOSS_BUCKET: 'labels.swissMode.WIN_LOSS_BUCKET',
+  FIXED_ROUNDS: 'labels.swissMode.FIXED_ROUNDS',
+}
+
+export const SWISS_STATUS_LABEL_KEYS = {
+  ADVANCED: 'labels.swissStatus.ADVANCED',
+  ACTIVE: 'labels.swissStatus.ACTIVE',
+  ELIMINATED: 'labels.swissStatus.ELIMINATED',
+}
+export const SWISS_STATUS_KIND = {
+  ADVANCED: 'success',
+  ACTIVE: 'accent',
+  ELIMINATED: 'danger',
+} as const
+
+export const PRELIM_STATUS_KIND = {
+  SETUP: 'neutral',
+  LIVE: 'live',
+  COMPLETED: 'success',
+} as const
+
+export const QUAL_ZONE_LABEL_KEYS = {
+  WB: 'labels.qualZone.WB',
+  LB: 'labels.qualZone.LB',
+  OUT: 'labels.qualZone.OUT',
+}
+export const QUAL_ZONE_KIND = {
+  WB: 'signal',
+  LB: 'accent',
+  OUT: 'muted',
+} as const
+
+export const BRACKET_TYPES = ['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION', 'SPLIT_DOUBLE_ELIMINATION'] as const
 export const BRACKET_TYPE_LABEL_KEYS = {
   SINGLE_ELIMINATION: 'labels.bracketType.SINGLE_ELIMINATION',
   DOUBLE_ELIMINATION: 'labels.bracketType.DOUBLE_ELIMINATION',
+  SPLIT_DOUBLE_ELIMINATION: 'labels.bracketType.SPLIT_DOUBLE_ELIMINATION',
 }
 
 export const STAFF_ROLES = ['HOST', 'ADMIN', 'MAPPOOLER', 'REFEREE', 'STREAMER', 'COMMENTATOR'] as const
@@ -160,9 +211,13 @@ export const JOIN_REQUEST_STATUS_KIND = {
   CANCELLED: 'muted',
 } as const
 
-export const STAGE_TYPES = ['QUALIFIERS', 'RO256', 'RO128', 'RO64', 'RO32', 'RO16', 'QF', 'SF', 'FINALS', 'GF'] as const
+export const STAGE_TYPES = ['QUALIFIERS', 'GROUP_1', 'GROUP_2', 'SWISS_1', 'SWISS_2', 'RO256', 'RO128', 'RO64', 'RO32', 'RO16', 'QF', 'SF', 'FINALS', 'GF'] as const
 export const STAGE_TYPE_LABEL_KEYS = {
   QUALIFIERS: 'labels.stageType.QUALIFIERS',
+  GROUP_1: 'labels.stageType.GROUP_1',
+  GROUP_2: 'labels.stageType.GROUP_2',
+  SWISS_1: 'labels.stageType.SWISS_1',
+  SWISS_2: 'labels.stageType.SWISS_2',
   RO256: 'labels.stageType.RO256',
   RO128: 'labels.stageType.RO128',
   RO64: 'labels.stageType.RO64',
@@ -205,8 +260,10 @@ export const QUALIFIER_SESSION_STATUS_KIND = {
   VOID: 'muted',
 } as const
 
-export const BRACKET_SECTIONS = ['WINNERS', 'LOSERS', 'GRAND_FINAL', 'GRAND_FINAL_RESET'] as const
+export const BRACKET_SECTIONS = ['GROUP', 'SWISS', 'WINNERS', 'LOSERS', 'GRAND_FINAL', 'GRAND_FINAL_RESET'] as const
 export const BRACKET_SECTION_LABEL_KEYS = {
+  GROUP: 'labels.bracketSection.GROUP',
+  SWISS: 'labels.bracketSection.SWISS',
   WINNERS: 'labels.bracketSection.WINNERS',
   LOSERS: 'labels.bracketSection.LOSERS',
   GRAND_FINAL: 'labels.bracketSection.GRAND_FINAL',
@@ -274,6 +331,11 @@ export const draftOrderSortLabel = (key: LabelKey, tFn: Translate = t) => labelO
 export const tournamentStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(TOURNAMENT_STATUS_LABEL_KEYS, key, '—', tFn)
 export const seedingMethodLabel = (key: LabelKey, tFn: Translate = t) => labelOf(SEEDING_METHOD_LABEL_KEYS, key, '—', tFn)
 export const bracketTypeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BRACKET_TYPE_LABEL_KEYS, key, '—', tFn)
+export const prelimFormatLabel = (key: LabelKey, tFn: Translate = t) => labelOf(PRELIM_FORMAT_LABEL_KEYS, key, '—', tFn)
+export const dualMappoolModeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DUAL_MAPPOOL_MODE_LABEL_KEYS, key, '—', tFn)
+export const swissModeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(SWISS_MODE_LABEL_KEYS, key, '—', tFn)
+export const swissStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(SWISS_STATUS_LABEL_KEYS, key, '—', tFn)
+export const qualZoneLabel = (key: LabelKey, tFn: Translate = t) => labelOf(QUAL_ZONE_LABEL_KEYS, key, '—', tFn)
 export const staffRoleLabel = (key: LabelKey, tFn: Translate = t) => labelOf(STAFF_ROLE_LABEL_KEYS, key, '—', tFn)
 export const roleLabel = (key: LabelKey, tFn: Translate = t) => labelOf(ROLE_LABEL_KEYS, key, '—', tFn)
 export const registrationStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(REGISTRATION_STATUS_LABEL_KEYS, key, '—', tFn)
@@ -351,3 +413,35 @@ export const OSU_BEATMAP_URL = (beatmapId: LabelKey) =>
 
 export const OSU_USER_URL = (osuUserId: LabelKey) =>
   osuUserId ? `https://osu.ppy.sh/users/${encodeURIComponent(String(osuUserId))}` : null
+
+export const BR_SCORING_FORMULAS = ['MP5_2025', 'MP5_2026'] as const
+export const BR_SCORING_FORMULA_KEYS = {
+  MP5_2025: 'labels.brFormula.MP5_2025',
+  MP5_2026: 'labels.brFormula.MP5_2026',
+}
+export const BR_FLOW_PRESETS = ['CLASSIC_2025', 'SUMMER_2026'] as const
+export const BR_FLOW_PRESET_KEYS = {
+  CLASSIC_2025: 'labels.brPreset.CLASSIC_2025',
+  SUMMER_2026: 'labels.brPreset.SUMMER_2026',
+}
+export const BR_ROOM_STATUS_KIND = {
+  SETUP: 'neutral',
+  LIVE: 'live',
+  COMPLETED: 'success',
+} as const
+export const BR_PLAYER_STATUS_KIND = {
+  ALIVE: 'accent',
+  ELIMINATED: 'danger',
+  NO_SHOW: 'muted',
+  WINNER: 'success',
+} as const
+export const BR_GAME_STATUS_KIND = {
+  PENDING: 'warning',
+  COMPLETED: 'success',
+  VOID: 'muted',
+} as const
+export const brFormulaLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BR_SCORING_FORMULA_KEYS, key, '—', tFn)
+export const brPresetLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BR_FLOW_PRESET_KEYS, key, '—', tFn)
+export const brRoomStatusLabel = (key: LabelKey, tFn: Translate = t) => (key ? tFn(`labels.brRoomStatus.${key}`) : '—')
+export const brPlayerStatusLabel = (key: LabelKey, tFn: Translate = t) => (key ? tFn(`labels.brPlayerStatus.${key}`) : '—')
+export const brGameStatusLabel = (key: LabelKey, tFn: Translate = t) => (key ? tFn(`labels.brGameStatus.${key}`) : '—')

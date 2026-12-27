@@ -12,6 +12,8 @@ public class BracketMatch {
     private Long tournamentId;
     private Long stageId;
     private BracketSection section;
+    private String groupCode;
+    private String swissBucket;
     private Integer roundNumber;
     private String roundName;
     private Integer matchNumber;

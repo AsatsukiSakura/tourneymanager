@@ -45,8 +45,11 @@ const can = (perm: string) => permissions.value.includes(perm)
 const canGrantHost = computed(() => roles.value.includes('HOST') || roles.value.includes('SUPER_ADMIN') || auth.superAdmin)
 const isPremade = computed(() => tournament.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => tournament.value?.format === 'TEAM_DRAFT')
+const isBattleRoyale = computed(() => tournament.value?.format === 'BATTLE_ROYALE')
 const isTeam = computed(() => isPremade.value || isDraftFormat.value)
 const coachEnabled = computed(() => !!tournament.value?.coachEnabled)
+const hasGroups = computed(() => !isBattleRoyale.value && tournament.value?.prelimFormat === 'GROUP_STAGE')
+const hasSwiss = computed(() => !isBattleRoyale.value && tournament.value?.prelimFormat === 'SWISS')
 const isArchived = computed(() => tournament.value?.status === 'ARCHIVED')
 
 const ITEMS = computed(() => [
@@ -55,9 +58,12 @@ const ITEMS = computed(() => [
   { name: 'console-draft', label: t('console.layout.navDraft'), en: 'DRAFT', icon: 'users', perm: ['manage', 'view'], draft: true },
   { name: 'console-teams', label: t('console.layout.navTeams'), en: 'TEAMS', icon: 'users', perm: 'review', premade: true },
   { name: 'console-coaches', label: t('console.layout.navCoaches'), en: 'COACHES', icon: 'flag', perm: ['review', 'manage'], coach: true },
-  { name: 'console-stages', label: t('console.layout.navStages'), en: 'STAGES', icon: 'music', perm: 'mappool' },
-  { name: 'console-qualifiers', label: t('console.layout.navQualifiers'), en: 'QUALIFIERS', icon: 'target', perm: 'qualifier' },
-  { name: 'console-bracket', label: t('console.layout.navBracket'), en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'] },
+  { name: 'console-battle-royale', label: t('console.layout.navBattleRoyale'), en: 'ROOMS', icon: 'target', perm: ['bracket', 'match', 'view'], br: true },
+  { name: 'console-stages', label: t('console.layout.navStages'), en: 'STAGES', icon: 'music', perm: 'mappool', standardOnly: true },
+  { name: 'console-qualifiers', label: t('console.layout.navQualifiers'), en: 'QUALIFIERS', icon: 'target', perm: 'qualifier', standardOnly: true },
+  { name: 'console-groups', label: t('console.layout.navGroups'), en: 'GROUPS', icon: 'grid', perm: ['bracket', 'match'], groups: true },
+  { name: 'console-swiss', label: t('console.layout.navSwiss'), en: 'SWISS', icon: 'shuffle', perm: ['bracket', 'match'], swiss: true },
+  { name: 'console-bracket', label: t('console.layout.navBracket'), en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'], standardOnly: true },
   { name: 'console-roles', label: t('console.layout.navRoles'), en: 'STAFF', icon: 'shield', perm: 'view' },
   { name: 'console-obs', label: t('console.layout.navObs'), en: 'OBS', icon: 'broadcast', perm: ['obs', 'view'] },
 ])
@@ -70,6 +76,10 @@ const navItems = computed(() =>
     if (item.premade && !isPremade.value) return false
     if (item.draft && !isDraftFormat.value) return false
     if (item.coach && !coachEnabled.value) return false
+    if (item.br && !isBattleRoyale.value) return false
+    if (item.standardOnly && isBattleRoyale.value) return false
+    if (item.groups && !hasGroups.value) return false
+    if (item.swiss && !hasSwiss.value) return false
     return true
   }).map((item, i) => ({ ...item, n: String(i + 1).padStart(2, '0') })),
 )
@@ -95,7 +105,10 @@ provideConsoleContext({
   isTeam,
   isPremade,
   isDraftFormat,
+  isBattleRoyale,
   coachEnabled,
+  hasGroups,
+  hasSwiss,
   isArchived,
   sectionIndex,
 })

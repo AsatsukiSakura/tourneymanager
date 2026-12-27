@@ -98,7 +98,9 @@ public class TournamentController {
             @Min(value = 2, message = "队伍人数下限至少为 2") @Max(value = 16, message = "队伍人数上限最多为 16") Integer teamMinSize,
             @Min(value = 2, message = "队伍人数下限至少为 2") @Max(value = 16, message = "队伍人数上限最多为 16") Integer teamMaxSize,
             SeedingMethod seedingMethod,
-            BracketType bracketType) {
+            PrelimFormat prelimFormat,
+            BracketType bracketType,
+            Boolean grandFinalResetEnabled) {
         public TournamentRequest {
             name = normalize(name);
             description = description == null ? null : normalize(description);
@@ -107,7 +109,7 @@ public class TournamentController {
         public TournamentService.CreateCommand toCommand() {
             return new TournamentService.CreateCommand(name, ruleset, format, draftTiming, draftMode, coachEnabled,
                     startDate, description, registrationOpensAt, registrationClosesAt, minRank, maxRank, minBws, maxBws,
-                    teamMinSize, teamMaxSize, seedingMethod, bracketType);
+                    teamMinSize, teamMaxSize, seedingMethod, prelimFormat, bracketType, grandFinalResetEnabled);
         }
     }
 

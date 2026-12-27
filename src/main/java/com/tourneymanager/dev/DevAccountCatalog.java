@@ -28,6 +28,9 @@ public final class DevAccountCatalog {
             new Account(2005L, "Rin", null, "选手 · Rin"),
             new Account(2006L, "Sora", null, "选手 · Sora"),
             new Account(2007L, "Kaito", null, "选手 · Kaito"),
-            new Account(2008L, "Nagi", null, "选手 · Nagi")
+            new Account(2008L, "Nagi", null, "选手 · Nagi"),
+            new Account(3001L, "CoachRen", null, "教练 · CoachRen"),
+            new Account(3002L, "CoachKira", null, "教练 · CoachKira"),
+            new Account(3003L, "CoachSaki", null, "教练 · CoachSaki")
     );
 }

@@ -97,7 +97,8 @@
     "usernameOptional": "Username (optional)",
     "sideA": "Side A",
     "sideB": "Side B",
-    "tbdFull": "TBD"
+    "tbdFull": "TBD",
+    "coach": "Coach"
   },
   "a11y": {
     "skipToMain": "Skip to main content",
@@ -134,7 +135,9 @@
     "obs": "OBS Overlay",
     "notFound": "Page Not Found",
     "tournamentDraft": "Draft Board",
-    "consoleDraft": "Console · Draft"
+    "consoleDraft": "Console · Draft",
+    "tournamentCoaches": "Coaches",
+    "consoleCoaches": "Console · Coaches"
   },
   "nav": {
     "homeAria": "Tourney Manager Home",
@@ -193,7 +196,8 @@
       "STREAMER": "Streamer",
       "COMMENTATOR": "Commentator",
       "PLAYER": "Player",
-      "SUPER_ADMIN": "Super Admin"
+      "SUPER_ADMIN": "Super Admin",
+      "COACH": "Coach"
     },
     "registrationStatus": {
       "PENDING": "Pending",
@@ -287,7 +291,13 @@
       "BWS_ASC": "BWS ascending (stronger first)",
       "BWS_DESC": "BWS descending (weaker first)",
       "QUALIFIER_SEED_ASC": "Qualifier seed ascending (#1 first)",
-      "QUALIFIER_SEED_DESC": "Qualifier seed descending (last first)"
+      "QUALIFIER_SEED_DESC": "Qualifier seed descending (last first)",
+      "REGISTERED_ASC": "Registration time (earliest first)",
+      "RANDOM": "Random shuffle"
+    },
+    "draftMode": {
+      "CAPTAIN": "Captain Draft (playing captain)",
+      "COACH": "Coach Draft (non-playing coach)"
     }
   },
   "errors": {
@@ -582,7 +592,12 @@
       "savedToast": "Tournament settings saved",
       "draftTiming": "Draft Timing",
       "draftTimingBeforeHint": "Registration → Snake Draft → Team Qualifiers → Bracket",
-      "draftTimingAfterHint": "Registration → Solo Qualifiers → Snake Draft → Bracket"
+      "draftTimingAfterHint": "Registration → Solo Qualifiers → Snake Draft → Bracket",
+      "draftMode": "Draft Mode",
+      "draftModeCaptainHint": "Captains occupy a roster slot and compete in matches.",
+      "draftModeCoachHint": "Coaches draft as non-playing leaders outside roster limits; automatically enables the Coach Channel.",
+      "coachEnabled": "Enable Coach Channel",
+      "coachEnabledHint": "Allow coaches to register, match with premade teams via invites/applications, or be assigned manually/randomly."
     },
     "layout": {
       "notFoundTitle": "Tournament not found or private",
@@ -611,7 +626,9 @@
       "ctaFinalBracket": "Final Bracket",
       "tabDraft": "Draft",
       "ctaDraftReg": "Register",
-      "ctaDraftBoard": "Draft Board"
+      "ctaDraftBoard": "Draft Board",
+      "tabCoaches": "Coaches",
+      "ctaCoachChannel": "Coach Channel"
     },
     "lifecycle": {
       "aria": "Tournament progress",
@@ -691,7 +708,12 @@
       "statDraftTeams": "Draft teams",
       "nextOpenDraftText": "Submit your individual entry and optionally volunteer as a captain.",
       "nextDraftQualText": "Teams are being assembled via Snake Draft. Follow live picks, rosters, and the remaining pool on the Draft Board.",
-      "nextOpenDraftLabel": "Register now"
+      "nextOpenDraftLabel": "Register now",
+      "factDraftModeCaptain": "Captain Draft",
+      "factDraftModeCoach": "Coach Draft",
+      "factCoachEnabled": "Coach system",
+      "factCoachOn": "Enabled",
+      "factCoachOff": "Disabled"
     },
     "registration": {
       "eyebrow": "ENTRY",
@@ -765,7 +787,11 @@
       "draftStep2AfterDesc": "Approved players play solo qualifiers for seeding, then enter the snake draft.",
       "draftStep3Title": "Finalize & compete",
       "draftStep3Desc": "Finalizing locks rosters as official teams ready for the next stage.",
-      "draftStatusApproved": "You are approved for the draft pool. Visit the Draft tab to track picks and teams."
+      "draftStatusApproved": "You are approved for the draft pool. Visit the Draft tab to track picks and teams.",
+      "coachChannelTitle": "Want to join as a coach?",
+      "coachChannelDesc": "This tournament has a dedicated coach channel with no rank or BWS limits. Mutually exclusive with player entry.",
+      "goToCoaches": "Open Coach Channel",
+      "mutualExclusionHint": "Note: You cannot register as both a player and a coach in the same tournament."
     },
     "roster": {
       "eyebrow": "ROSTER",
@@ -1114,7 +1140,8 @@
       "navBracket": "Bracket",
       "navRoles": "Staff",
       "navObs": "OBS Overlay",
-      "navDraft": "Draft"
+      "navDraft": "Draft",
+      "navCoaches": "Coaches"
     },
     "reviewDialog": {
       "approvedTitle": "Approve Entry",
@@ -1206,7 +1233,10 @@
       "scRoles": "View and assign staff roles.",
       "scObs": "Copy overlay URLs and preview.",
       "scDraft": "Appoint captains, set snake order, override/undo picks, and finalize teams.",
-      "configDraftTiming": "Draft timing"
+      "configDraftTiming": "Draft timing",
+      "configDraftMode": "Draft mode",
+      "configCoachEnabled": "Coach system",
+      "scCoaches": "Review coach registrations, assign coaches manually, or run a random draw."
     },
     "registrations": {
       "eyebrow": "ENTRIES",
@@ -1985,6 +2015,7 @@
     "sectionLogEyebrow": "PICK LOG",
     "logEmpty": "No picks recorded yet.",
     "selfPick": "Captain pick",
+    "coachPick": "Coach pick",
     "colPickNo": "Pick",
     "colTeam": "Team",
     "colPicked": "Player",
@@ -1998,6 +2029,7 @@
       "eyebrow": "DRAFT CONSOLE",
       "title": "Snake Draft Console",
       "desc": "Appoint captains, arrange snake order, start, override or undo picks, and finalize official teams.",
+      "descCoach": "Appoint approved coaches, arrange snake order, control picks, manage playing captains, and finalize official teams.",
       "noPermTitle": "Managers only",
       "noPermDesc": "You can inspect progress read-only; draft actions require HOST or ADMIN.",
       "rosterSizeLabel": "Target roster size",
@@ -2055,7 +2087,140 @@
       "viewPublicBoard": "Public board",
       "moveUpAria": "Move up",
       "moveDownAria": "Move down",
-      "teamSizeProgress": "{current} / {target}"
+      "teamSizeProgress": "{current} / {target}",
+      "appointCoach": "Appoint coach",
+      "appointCoachTitle": "Appoint a coach from the approved pool",
+      "appointCoachLabel": "Coach",
+      "appointCoachPlaceholder": "Select an approved coach",
+      "appointNoCoach": "No approved coaches available. Approve coach registrations first.",
+      "goToCoaches": "Manage coaches",
+      "coachCount": "Coaches",
+      "playingCaptainCol": "Playing captain"
+    },
+    "coachBadge": "Coach",
+    "playingCaptainBadge": "Playing Captain",
+    "setPlayingCaptain": "Set playing captain",
+    "setPlayingCaptainConfirm": "Set \"{name}\" as the playing captain of \"{team}\"?",
+    "setPlayingCaptainTitle": "Set Playing Captain",
+    "setPlayingCaptainSuccess": "Playing captain updated",
+    "coachPoolEmpty": "No approved coach candidates available.",
+    "noPlayingCaptainYet": "No playing captain yet",
+    "draftModeCoachDesc": "Non-playing coaches draft full rosters in snake order. Round 1 picks become playing captains automatically.",
+    "draftModeCaptainDesc": "Rounds alternate forward and reverse (1 → K → K → 1) as captains build their rosters."
+  },
+  "coach": {
+    "eyebrow": "COACHES",
+    "title": "Coach Channel",
+    "desc": "Coaches are non-playing mentors with no rank/BWS limits. Once approved, match with premade teams or lead a coach draft.",
+    "disabledTitle": "Coach system is disabled",
+    "disabledDesc": "The host has not enabled the Coach Channel or Coach Draft mode for this tournament.",
+    "goToOverview": "Back to overview",
+    "roleBadge": "Coach",
+    "unbound": "Unassigned",
+    "boundTeam": "Assigned team",
+    "poolEyebrow": "COACH POOL",
+    "poolTitle": "Approved Coaches",
+    "poolEmpty": "No approved coaches yet.",
+    "poolCount": "{count} coaches",
+    "colCoach": "Coach",
+    "colNote": "Note",
+    "colTeam": "Team",
+    "colStatus": "Status",
+    "colAction": "Action",
+    "registerEyebrow": "REGISTER",
+    "registerTitle": "Register as a Coach",
+    "registerNoteLabel": "Coaching note / experience (optional)",
+    "registerNotePlaceholder": "Coaching experience, preferred modes, availability…",
+    "registerSubmit": "Submit Coach Registration",
+    "registerResubmit": "Re-submit Registration",
+    "registerSuccess": "Coach registration submitted for review",
+    "withdrawBtn": "Withdraw",
+    "withdrawConfirm": "Withdraw your coach registration? You can re-apply if unbound.",
+    "withdrawTitle": "Withdraw Coach Registration",
+    "withdrawSuccess": "Coach registration withdrawn",
+    "gateTitle": "Sign in to register as a coach",
+    "gateDesc": "Sign in with osu! to apply as a coach or manage coaching proposals.",
+    "statusPending": "Submitted and awaiting staff review.",
+    "statusApproved": "You are approved as an official coach for this tournament!",
+    "statusWaitlisted": "Your coach registration is waitlisted.",
+    "statusRejected": "Your coach registration was not approved.",
+    "statusWithdrawn": "You withdrew your coach registration.",
+    "inviteBtn": "Invite coach",
+    "inviteTitle": "Invite Coach to Team",
+    "inviteMessageLabel": "Message (optional)",
+    "inviteMessagePlaceholder": "Share your team goals or schedule…",
+    "inviteSuccess": "Coach invitation sent",
+    "applyBtn": "Apply to coach",
+    "applyTitle": "Apply to Coach Team",
+    "applyMessageLabel": "Message (optional)",
+    "applyMessagePlaceholder": "Introduce your coaching experience to the captain…",
+    "applySuccess": "Coaching application sent",
+    "browseTeamsEyebrow": "TEAMS",
+    "browseTeamsTitle": "Apply to Teams",
+    "browseTeamsEmpty": "No teams available for coaching applications.",
+    "incomingInvitesEyebrow": "Incoming Team Invites",
+    "outgoingAppsEyebrow": "Outgoing Applications",
+    "teamIncomingAppsEyebrow": "Incoming Coach Applications",
+    "teamOutgoingInvitesEyebrow": "Outgoing Coach Invites",
+    "noProposals": "No pending invites or applications.",
+    "approveBtn": "Approve",
+    "rejectBtn": "Reject",
+    "cancelBtn": "Cancel",
+    "proposalApproved": "Approved and bound successfully",
+    "proposalRejected": "Proposal rejected",
+    "proposalCancelled": "Proposal cancelled",
+    "unbindBtn": "Unbind coach",
+    "unbindConfirm": "Unbind the coach from this team?",
+    "unbindTitle": "Unbind Coach",
+    "unbindSuccess": "Coach unbound from team",
+    "directionInvite": "Team Invite",
+    "directionApply": "Coach Application",
+    "myTeamCoachEyebrow": "TEAM COACH",
+    "noCoachYet": "No coach assigned yet",
+    "findCoachBtn": "Browse coaches",
+    "howEyebrow": "HOW IT WORKS",
+    "premadeStep1Title": "Register as a coach",
+    "premadeStep1Desc": "Apply via the dedicated coach channel — exempt from player Rank / BWS limits.",
+    "premadeStep2Title": "Wait for staff review",
+    "premadeStep2Desc": "Once approved, you appear in the public coach pool for this tournament.",
+    "premadeStep3Title": "Match or get assigned",
+    "premadeStep3Desc": "Apply to teams, accept captain invites, or be assigned manually / by random draw.",
+    "draftStep1Title": "Register as a coach",
+    "draftStep1Desc": "Apply via the dedicated coach channel — exempt from player Rank / BWS limits.",
+    "draftStep2Title": "Get assigned a team",
+    "draftStep2Desc": "After approval, staff appoint you to lead one draft team in the Draft Console.",
+    "draftStep3Title": "Run the snake draft",
+    "draftStep3Desc": "Draft the full playing roster; Pick #1 defaults to playing captain (switchable before finalize).",
+    "rulesEyebrow": "Role & Mutual Exclusion",
+    "rulesDesc": "Coaches are non-playing roles and do not count toward roster size. You cannot register as both a player and a coach in the same tournament.",
+    "console": {
+      "eyebrow": "COACHES",
+      "title": "Coach Review & Assignment",
+      "desc": "Review coach registrations, assign coaches manually, or run a random 1-to-1 draw for premade teams.",
+      "descDraft": "Review coach registrations; approved coaches can be appointed to draft teams in the Draft Console.",
+      "noPermTitle": "No management permission",
+      "noPermDesc": "Managing coaches requires HOST or ADMIN.",
+      "reviewTab": "Review Queue",
+      "assignTab": "Team Assignment",
+      "emptyPending": "No pending coach registrations.",
+      "emptyOther": "No matching coach records.",
+      "reviewedToast": "Marked coach {name} as \"{status}\"",
+      "reviewFailed": "Coach review failed",
+      "assignTitle": "Manual Assignment",
+      "assignDesc": "Assign an approved, unbound coach directly to a team without a coach.",
+      "assignSelectPlaceholder": "Select available coach",
+      "assignBtn": "Assign",
+      "assignSuccess": "Coach assigned to team",
+      "randomBtn": "Random draw assign",
+      "randomTitle": "Randomly Assign Coaches",
+      "randomConfirm": "Randomly pair unbound teams 1-to-1 with free approved coaches. Continue?",
+      "randomApprovedOnly": "Only assign to APPROVED teams",
+      "randomSummary": "{teams} coachless teams · {coaches} free coaches",
+      "randomDone": "Random draw finished: {count} paired ({unmatchedTeams} unmatched teams, {unmatchedCoaches} free coaches left)",
+      "randomEmpty": "No eligible unbound teams or free coaches to pair.",
+      "noFreeCoaches": "No free coaches",
+      "colTeamStatus": "Team status",
+      "colAssignedCoach": "Assigned coach"
     }
   }
 }

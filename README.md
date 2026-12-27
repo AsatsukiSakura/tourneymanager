@@ -12,8 +12,8 @@
 | --- | --- |
 | 认证与权限 | osu! OAuth 登录（一次性 state 防 CSRF）、Sa-Token HttpOnly 会话、赛事级角色 HOST / ADMIN / MAPPOOLER / REFEREE / STREAMER / COMMENTATOR、派生 PLAYER、系统超管 |
 | 赛事生命周期 | DRAFT → REGISTRATION → QUALIFIERS → BRACKET → COMPLETED / ARCHIVED（归档只读） |
-| 报名 | 个人赛 Rank / BWS 区间校验、通过 / 候补 / 拒绝 / 退赛；战队赛队长建队、邀请、入队申请、人数上下限、整队审核；选秀赛个人报名（支持勾选志愿队长）、审核进入选秀池 |
-| 选秀 | 蛇形选秀（Snake Draft），支持资格赛前/后两种时机、队长任命与顺位排序（手动/Rank/BWS/资格赛种子）、队长回合自助选人 + 主办代选/撤销/重置、公开选秀看板（5 秒轮询）与锁定成队（资格赛后模式自动按平均个人种子计算战队种子并冻结个人资格赛成绩） |
+| 报名 | 个人赛 Rank / BWS 区间校验、通过 / 候补 / 拒绝 / 退赛；战队赛队长建队、邀请、入队申请、人数上下限、整队审核；选秀赛个人报名（支持勾选志愿队长）、审核进入选秀池；教练报名通道（无 Rank/BWS 限制，与选手/队伍身份互斥 `409 ROLE_CONFLICT`），传统战队赛支持双向邀请/申请绑定、Staff 指派与随机抽签配对 |
+| 选秀 | 蛇形选秀（Snake Draft），支持队长选秀（`CAPTAIN`）与教练选秀（`COACH`，非参赛教练选人、首签自动成为场上队长并可随时切换 `playing-captain`）双模式、资格赛前/后两种时机、顺位排序（手动/Rank/BWS/资格赛种子/报名顺序/随机）、回合自助选人 + 主办代选/撤销/重置、公开选秀看板（5 秒轮询）与锁定成队（资格赛后模式自动按平均个人种子计算战队种子并冻结个人资格赛成绩） |
 | 图池 | 按赛段（Qualifiers … GF）配置 NM/HD/HR/DT/FM/TB 槽位，谱面 ID 拉取元数据或手工录入，未发布图池仅 HOST/ADMIN/MAPPOOLER 可见 |
 | 资格赛 | 场次管理、手工录入、mp link 导入（战队成员分数累加）、Z-Score / 平均排名 / 总分三种 Seeding |
 | 淘汰赛 | 单败 / 双败生成、轮空自动晋级、败者组落位、总决赛重置赛、Ban/Pick、mp 导入与异常局复核（暖场 / 重开 / 掉线） |
@@ -98,8 +98,9 @@ java -jar .\target\tourney-manager-1.0.0.jar --spring.profiles.active=dev
 | 赛事 | 状态 | 内容 |
 | --- | --- | --- |
 | Winter Star Cup 2026 | BRACKET | 8 人个人赛、已发布资格赛图池与成绩、Z-Score 种子、双败对阵；1 场已结束，1 场进行中且含待复核掉线局 |
-| Spring Team Clash | REGISTRATION | 2–3 人战队赛：1 支已通过、1 支待审核（含入队申请）、1 支草稿（含待接受邀请） |
-| Summer Snake Draft 2026 | QUALIFIERS | 2–3 人资格赛后蛇形选秀演示：8 名选手已完成个人资格赛与种子生成，2 位队长已任命并进入 LIVE（第 1 顺位已选，轮到 Haru / 2002） |
+| Spring Team Clash | REGISTRATION | 2–3 人战队赛（已启用教练 `coachEnabled=true`）：1 支已通过（已绑定教练 `CoachRen`）、1 支待审核（含入队申请）、1 支草稿（含待接受邀请）；教练池含 `CoachKira`（已通过未绑定）与 `CoachSaki`（待审核） |
+| Summer Snake Draft 2026 | QUALIFIERS | 2–3 人资格赛后蛇形选秀演示（`draftMode=CAPTAIN`）：8 名选手已完成个人资格赛与种子生成，2 位队长已任命并进入 LIVE（第 1 顺位已选，轮到 Haru / 2002） |
+| Autumn Coach Draft 2026 | REGISTRATION | 2–3 人资格赛前教练选秀演示（`draftMode=COACH`, `coachEnabled=true`）：6 名已通过选手、2 位已通过教练（`CoachRen` / `Crimson Tactics [CRM]`、`CoachKira` / `Emerald Mind [EMR]`），已进入 LIVE 并完成第 1 顺位（`AoiSora` 为场上队长，轮到 `CoachKira`） |
 | Autumn Taiko Sprint 2025 | ARCHIVED | 历史归档只读示例 |
 
 | osu! ID | 账号 | 角色（前两个赛事） |
@@ -110,6 +111,7 @@ java -jar .\target\tourney-manager-1.0.0.jar --spring.profiles.active=dev
 | 1004 | DemoReferee | REFEREE |
 | 1005 / 1006 | DemoStreamer / DemoCommentator | STREAMER / COMMENTATOR |
 | 2001–2008 | AoiSora … Nagi | 选手 |
+| 3001 / 3002 / 3003 | CoachRen / CoachKira / CoachSaki | 教练（`Spring Team Clash`、`Autumn Coach Draft 2026`） |
 
 演示谱面元数据为虚构数据。可设 `DEV_SEED_DEMO=false` 关闭播种。
 
@@ -202,7 +204,9 @@ src/main/java/com/tourneymanager/
   user/          用户档案
   tournament/    赛事、生命周期、Staff 角色
   registration/  个人报名、参赛席位（entrant）、名单公示
+  coach/         教练报名通道、队伍教练双向匹配、指派与随机抽签
   team/          战队、邀请、入队申请
+  draft/         蛇形选秀（队长 / 教练双模式）
   mappool/       赛段、图池、槽位
   qualifier/     资格赛场次、成绩、mp 导入、Seeding
   bracket/       对阵生成、比赛状态机、复核、B/P、OBS 快照

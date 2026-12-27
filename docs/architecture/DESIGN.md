@@ -26,7 +26,7 @@
                   └─► 其他路径 ──► frontend/dist（Vue 3 SPA，history 模式回退 index.html）
 ```
 
-- 后端按业务域分包：`auth`、`user`、`tournament`、`registration`、`team`、`mappool`、`qualifier`、`bracket`、`osu`、`dev`、`common`、`config`。每个域内为 `Entity / Mapper / Service / Controller` 四层；Controller 只做 DTO 校验与转发，所有业务规则、状态流转与鉴权都在 Service 层。
+- 后端按业务域分包：`auth`、`user`、`tournament`、`registration`、`coach`、`team`、`draft`、`mappool`、`qualifier`、`bracket`、`osu`、`dev`、`common`、`config`。每个域内为 `Entity / Mapper / Service / Controller` 四层；Controller 只做 DTO 校验与转发，所有业务规则、状态流转与鉴权都在 Service 层。
 - 前端 `frontend/` 独立构建（Vite 8），开发期通过 Vite 代理 `/api` 到后端，生产由 Caddy 同源反代，因此无需 CORS。
 - `maven` 构建产物只含后端；前端产物不进入 JAR（与 MVP 约束一致）。
 
@@ -50,19 +50,22 @@
 
 ### 2.3 Flyway
 
-- `spring.sql.init.mode=never`，全部结构由 `db/migration/V1__init.sql` 管理；后续演进只追加 `V2__*.sql`，禁止修改已发布脚本（`validate-on-migrate=true`）。
-- V1 包含 15 张表的全部主键、外键（含级联/置空策略）、唯一约束、`CHECK` 约束与查询索引。
-- 同一脚本在 MySQL 8 与 H2（`MODE=MySQL`）上均可执行，测试与生产共享迁移。
+- `spring.sql.init.mode=never`，全部结构由 `db/migration/V1__init.sql`、`V2__team_draft.sql` 与 `V3__coach_and_draft_mode.sql` 管理；后续演进只追加 `V4__*.sql`，禁止修改已发布脚本（`validate-on-migrate=true`）。
+- V1 包含 15 张表的全部主键、外键（含级联/置空策略）、唯一约束、`CHECK` 约束与查询索引；V3 新增 `tournaments.draft_mode` / `coach_enabled`（历史 `TEAM_DRAFT` 回填为 `CAPTAIN`）、`coach_registrations`、`team_coach_proposals`、`teams.coach_user_id` / `coach_registration_id`，并将 `draft_captains.registration_id` 改为可空以支持 `coach_registration_id`（`CHECK` 保证二者至少其一非空）。
+- 同一套迁移脚本在 MySQL 8 与 H2（`MODE=MySQL`）上均可执行，测试与生产共享迁移。
 
 ### 2.4 数据模型概览
 
 | 表 | 作用 | 关键约束 |
 | --- | --- | --- |
 | `users` | osu! 用户本地档案 | `osu_user_id` 唯一且 > 0 |
-| `tournaments` | 赛事主表与配置 | 状态/赛制/模式/种子方法/对阵类型枚举 CHECK；Rank/BWS/队伍人数区间 CHECK |
+| `tournaments` | 赛事主表与配置 | 状态/赛制/模式/种子方法/对阵类型/`draft_mode`（`CAPTAIN\|COACH`）枚举 CHECK；`coach_enabled` 布尔标记；Rank/BWS/队伍人数区间 CHECK |
 | `tournament_staff_roles` | 赛事级 Staff 角色 | `(tournament, user, role)` 唯一 |
 | `registrations` | 个人赛报名 | `(tournament, osu_user_id)` 唯一；状态 CHECK |
-| `teams` / `team_members` / `team_join_requests` | 自由组队 | 赛事内队名（忽略大小写）唯一；成员/申请 `(team, user)` 唯一 |
+| `coach_registrations` | 教练通道报名（V3） | `(tournament, user)` 与 `(tournament, osu_user_id)` 唯一；无 Rank/BWS 限制（`rank_value` 可空且 > 0）；状态 CHECK |
+| `teams` / `team_members` / `team_join_requests` | 自由组队 | 赛事内队名（忽略大小写）唯一；成员/申请 `(team, user)` 唯一；V3 新增 `teams.coach_user_id` / `coach_registration_id`（FK `ON DELETE SET NULL`） |
+| `team_coach_proposals` | 战队教练双向绑定请求（V3） | 方向 `TEAM_INVITE \| COACH_APPLY`；状态 `PENDING \| APPROVED \| REJECTED \| CANCELLED`；接受后自动取消同队/同教练其余 `PENDING` 请求 |
+| `draft_sessions` / `draft_captains` / `draft_picks` | 蛇形选秀（V2/V3） | V3 中 `draft_captains.registration_id` 可空并新增 `coach_registration_id`（`(session, coach_registration)` 唯一，CHECK 至少其一非空） |
 | `entrants` | 统一参赛席位（PLAYER 或 TEAM） | 每个报名/队伍至多一个席位；`seed_value > 0` |
 | `stages` / `mappools` / `mappool_slots` | 赛段、图池、槽位 | 赛事内赛段类型唯一；每赛段一个图池；`(pool, category, order)` 与 `(pool, label)` 唯一 |
 | `qualifier_sessions` / `qualifier_scores` | 资格赛场次与成绩 | `(session, entrant, slot)` 唯一；分数/准确率区间 CHECK |
@@ -121,18 +124,22 @@ DRAFT ─► REGISTRATION ─► QUALIFIERS ─► BRACKET ─► COMPLETED
   └──────────┴──────────────┴─────────────┴───────────┴──► ARCHIVED（终态，只读）
 ```
 
-各阶段门控：报名/组队仅 `REGISTRATION`；报名与队伍审核允许 `REGISTRATION/QUALIFIERS`；生成种子仅 `QUALIFIERS`；生成对阵仅 `BRACKET`；`ARCHIVED` 下所有写操作返回 409 `TOURNAMENT_ARCHIVED`。赛制与游戏模式在离开 `DRAFT` 后锁定。
+各阶段门控：报名/组队仅 `REGISTRATION`；报名、教练与队伍审核允许 `REGISTRATION/QUALIFIERS`；生成种子仅 `QUALIFIERS`；生成对阵仅 `BRACKET`；`ARCHIVED` 下所有写操作返回 409 `TOURNAMENT_ARCHIVED`。赛制、游戏模式、`draftTiming`、`draftMode` 与 `coachEnabled` 在离开 `DRAFT` 后锁定（`coachEnabled`：`SOLO_1V1` 强制 `false`，`TEAM_PREMADE` 可选，`TEAM_DRAFT` 随 `draftMode=COACH` 自动启用）。
 
-### 5.2 报名 / 队伍 / 入队申请
+### 5.2 报名 / 队伍 / 入队申请 / 教练角色
 
 ```
-报名:  PENDING ─► APPROVED | WAITLISTED | REJECTED | WITHDRAWN
-       WAITLISTED ─► APPROVED | REJECTED | WITHDRAWN
-       APPROVED ─► WITHDRAWN          （REJECTED/WITHDRAWN 后选手可重新提交 → PENDING）
-队伍:  DRAFT ─submit─► PENDING ─review─► APPROVED | WAITLISTED | REJECTED | WITHDRAWN
-       REJECTED ─submit─► PENDING      （APPROVED 后成员锁定）
-申请:  PENDING ─► APPROVED | REJECTED | CANCELLED（申请人撤回）
+报名:    PENDING ─► APPROVED | WAITLISTED | REJECTED | WITHDRAWN
+         WAITLISTED ─► APPROVED | REJECTED | WITHDRAWN
+         APPROVED ─► WITHDRAWN          （REJECTED/WITHDRAWN 后选手可重新提交 → PENDING）
+教练:    同报名状态机（无 Rank/BWS 限制；与选手报名/队伍成员/待处理邀请与申请互斥 → 409 ROLE_CONFLICT）
+绑定提案: PENDING ─► APPROVED | REJECTED | CANCELLED（APPROVE 时自动取消同队/同教练其余 PENDING）
+队伍:    DRAFT ─submit─► PENDING ─review─► APPROVED | WAITLISTED | REJECTED | WITHDRAWN
+         REJECTED ─submit─► PENDING      （APPROVED 后成员锁定）
+申请:    PENDING ─► APPROVED | REJECTED | CANCELLED（申请人撤回）
 ```
+
+教练不计入 `teamMinSize`/`teamMaxSize` 队伍人数限制；在 `COACH` 选秀模式中，教练为非参赛角色（`draft_captains.coach_registration_id`），第 1 顺位选中的队员自动成为场上队长（`CAPTAIN`），并可在锁定成队前通过 `playing-captain` 切换。
 
 `APPROVED` 会创建/激活 entrant；离开 `APPROVED` 会把 entrant 置为 `WITHDRAWN`，使名单公示、种子和对阵始终只看 ACTIVE 席位。
 
@@ -223,7 +230,7 @@ DRAFT ─► REGISTRATION ─► QUALIFIERS ─► BRACKET ─► COMPLETED
 - **并发**：未实现乐观锁/版本号；默认一场比赛由一名裁判操作。多人同时编辑同一对象时以最后写入为准。
 - **审计日志**：审核与裁定记录了操作者与时间，但没有独立的审计事件表。
 - **赛程改期申请、选手空闲时间表、小组循环赛**：未实现。
-- **TEAM_DRAFT**：已实现蛇形选秀（Snake Draft），支持 `BEFORE_QUALIFIERS` / `AFTER_QUALIFIERS` 两种时机与队长自选/主办代选/撤销/重置/锁定；线性与拍卖选秀模式尚未实现。
+- **TEAM_DRAFT**：已实现蛇形选秀（Snake Draft），支持 `CAPTAIN` / `COACH` 双模式、`BEFORE_QUALIFIERS` / `AFTER_QUALIFIERS` 两种时机、自选/主办代选/撤销/重置/锁定与场上队长切换；线性与拍卖选秀模式尚未实现。
 - **OBS 实时性**：前端 5s 轮询，未做 SSE/WebSocket 推送。
 - **会话与 OAuth state 存储**：默认单节点内存；多节点需切换 Redis（Sa-Token 会话）并把 state 存储迁移到共享存储。
 - **真实 osu! OAuth / API v2**：代码路径已用桩完整测试，但未使用真实凭据联调（需配置 `OSU_CLIENT_ID/SECRET` 与回调地址）。

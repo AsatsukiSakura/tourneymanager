@@ -3,6 +3,8 @@
 export type Ruleset = 'OSU' | 'TAIKO' | 'CATCH' | 'MANIA'
 export type TournamentFormat = 'SOLO_1V1' | 'TEAM_PREMADE' | 'TEAM_DRAFT'
 export type DraftTiming = 'BEFORE_QUALIFIERS' | 'AFTER_QUALIFIERS'
+export type DraftMode = 'CAPTAIN' | 'COACH'
+export type CoachProposalDirection = 'TEAM_INVITE' | 'COACH_APPLY'
 export type TournamentStatus = 'DRAFT' | 'REGISTRATION' | 'QUALIFIERS' | 'BRACKET' | 'COMPLETED' | 'ARCHIVED'
 export type SeedingMethod = 'Z_SCORE' | 'AVG_RANK' | 'TOTAL_SCORE'
 export type BracketType = 'SINGLE_ELIMINATION' | 'DOUBLE_ELIMINATION'
@@ -11,7 +13,7 @@ export type RegistrationStatus = 'PENDING' | 'APPROVED' | 'WAITLISTED' | 'REJECT
 export type TeamStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'WAITLISTED' | 'REJECTED' | 'WITHDRAWN'
 export type JoinRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
 export type DraftStatus = 'SETUP' | 'LIVE' | 'COMPLETED' | 'FINALIZED'
-export type DraftOrderSort = 'RANK_ASC' | 'RANK_DESC' | 'BWS_ASC' | 'BWS_DESC' | 'QUALIFIER_SEED_ASC' | 'QUALIFIER_SEED_DESC'
+export type DraftOrderSort = 'RANK_ASC' | 'RANK_DESC' | 'BWS_ASC' | 'BWS_DESC' | 'QUALIFIER_SEED_ASC' | 'QUALIFIER_SEED_DESC' | 'REGISTERED_ASC' | 'RANDOM'
 export type StageType = 'QUALIFIERS' | 'RO256' | 'RO128' | 'RO64' | 'RO32' | 'RO16' | 'QF' | 'SF' | 'FINALS' | 'GF'
 export type SlotCategory = 'NM' | 'HD' | 'HR' | 'DT' | 'FM' | 'TB'
 export type QualifierSessionStatus = 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'VOID'
@@ -77,6 +79,8 @@ export interface TournamentSummary {
   ruleset: Ruleset
   format: TournamentFormat
   draftTiming: DraftTiming | null
+  draftMode: DraftMode | null
+  coachEnabled: boolean
   status: TournamentStatus
   startDate: string | null
   description: string
@@ -93,6 +97,8 @@ export interface TournamentDetail {
   ruleset: Ruleset
   format: TournamentFormat
   draftTiming: DraftTiming | null
+  draftMode: DraftMode | null
+  coachEnabled: boolean
   status: TournamentStatus
   startDate: string | null
   description: string
@@ -147,6 +153,74 @@ export interface MyRegistration {
   registration: RegistrationView | null
 }
 
+export interface CoachInfo {
+  coachRegistrationId: number
+  osuUserId: number
+  username: string
+  rank: number | null
+}
+
+export interface AssignedTeamSummary {
+  teamId: number
+  teamName: string
+  teamTag: string | null
+  status: string
+}
+
+export interface CoachRegistrationView {
+  id: number
+  tournamentId: number
+  osuUserId: number
+  username: string
+  rank: number | null
+  status: RegistrationStatus
+  coachNote: string
+  reviewNote: string | null
+  reviewedAt: string | null
+  assignedTeamId: number | null
+  assignedTeamName: string | null
+  assignedTeamTag: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CoachProposalView {
+  id: number
+  teamId: number
+  teamName: string
+  teamTag: string | null
+  coachRegistrationId: number
+  coachOsuUserId: number
+  coachUsername: string
+  direction: CoachProposalDirection
+  message: string
+  status: JoinRequestStatus
+  createdAt: string
+  decidedAt: string | null
+}
+
+export interface MyCoachView {
+  registration: CoachRegistrationView | null
+  assignedTeam: AssignedTeamSummary | null
+  incomingInvites: CoachProposalView[]
+  outgoingApplications: CoachProposalView[]
+}
+
+export interface RandomAssignPair {
+  teamId: number
+  teamName: string
+  coachRegistrationId: number
+  coachOsuUserId: number
+  coachUsername: string
+}
+
+export interface RandomAssignResult {
+  assignedCount: number
+  unmatchedTeams: number
+  unmatchedCoaches: number
+  assignments: RandomAssignPair[]
+}
+
 export interface RosterMember {
   osuUserId: number
   username: string
@@ -160,6 +234,7 @@ export interface RosterTeam {
   name: string
   tag: string | null
   description: string
+  coach: CoachInfo | null
   members: RosterMember[]
 }
 
@@ -209,6 +284,7 @@ export interface TeamView {
   description: string
   captainOsuUserId: number
   captainUsername: string
+  coach: CoachInfo | null
   status: TeamStatus
   reviewNote: string | null
   members: TeamMember[]
@@ -227,6 +303,7 @@ export interface TeamSummary {
   tag: string | null
   description: string
   captainName: string
+  coach: CoachInfo | null
   status: TeamStatus
   memberCount: number
   createdAt: string
@@ -268,6 +345,15 @@ export interface DraftMember {
   staffOverride: boolean
 }
 
+export interface DraftCoachCandidate {
+  coachRegistrationId: number
+  osuUserId: number
+  username: string
+  rank: number | null
+  coachNote: string | null
+  status: string
+}
+
 export interface DraftCaptain {
   id: number
   draftOrder: number
@@ -276,13 +362,17 @@ export interface DraftCaptain {
   teamTag: string | null
   teamDescription: string
   teamStatus: string
-  registrationId: number
+  registrationId: number | null
+  coachRegistrationId: number | null
+  coachRole: boolean
   osuUserId: number
   username: string
   rank: number | null
   bwsScore: number | null
   qualifierSeed: number | null
   captainVolunteer: boolean
+  playingCaptainOsuUserId: number | null
+  playingCaptainUsername: string | null
   entrantId: number | null
   teamSeed: number | null
   members: DraftMember[]
@@ -355,6 +445,7 @@ export interface DraftTurn {
 export interface DraftBoard {
   tournamentId: number
   draftTiming: DraftTiming
+  draftMode: DraftMode
   status: DraftStatus
   teamMinSize: number
   teamMaxSize: number
@@ -373,6 +464,7 @@ export interface DraftBoard {
   captains: DraftCaptain[]
   availablePlayers: DraftPlayer[]
   approvedPlayers: DraftPlayer[]
+  availableCoaches: DraftCoachCandidate[]
   picks: DraftPick[]
   schedule: DraftScheduleSlot[]
   startedAt: string | null

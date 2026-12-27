@@ -141,6 +141,17 @@ public class TournamentService {
                 && existing.getStatus() != TournamentStatus.DRAFT) {
             throw ApiException.conflict("DRAFT_TIMING_LOCKED", "赛事已开始，不能修改选秀时机");
         }
+        if (existing.getFormat() == TournamentFormat.TEAM_DRAFT
+                && candidate.getFormat() == TournamentFormat.TEAM_DRAFT
+                && candidate.getDraftMode() != existing.getDraftMode()
+                && existing.getStatus() != TournamentStatus.DRAFT) {
+            throw ApiException.conflict("DRAFT_MODE_LOCKED", "赛事已开始，不能修改选秀模式");
+        }
+        if (existing.getFormat() == candidate.getFormat()
+                && Boolean.TRUE.equals(existing.getCoachEnabled()) != Boolean.TRUE.equals(candidate.getCoachEnabled())
+                && existing.getStatus() != TournamentStatus.DRAFT) {
+            throw ApiException.conflict("COACH_CONFIG_LOCKED", "赛事已开始，不能修改教练启用状态");
+        }
         if (candidate.getRuleset() != existing.getRuleset() && existing.getStatus() != TournamentStatus.DRAFT) {
             throw ApiException.conflict("RULESET_LOCKED", "赛事已开始，不能修改游戏模式");
         }
@@ -238,6 +249,7 @@ public class TournamentService {
         CreatorView creatorView = creator == null ? null
                 : new CreatorView(creator.getOsuUserId(), creator.getUsername(), creator.getAvatarUrl());
         return new TournamentDetail(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getDraftTiming(),
+                t.getDraftMode(), Boolean.TRUE.equals(t.getCoachEnabled()),
                 t.getStatus(), t.getStartDate(), t.getDescription(), t.getRegistrationOpensAt(), t.getRegistrationClosesAt(),
                 t.getMinRank(), t.getMaxRank(), t.getMinBws(), t.getMaxBws(), t.getTeamMinSize(), t.getTeamMaxSize(),
                 t.getSeedingMethod(), t.getBracketType(), creatorView, entrantCount, registrationCount,
@@ -247,6 +259,7 @@ public class TournamentService {
     private TournamentSummary toSummary(Tournament t) {
         User creator = t.getCreatorUserId() == null ? null : userMapper.findById(t.getCreatorUserId()).orElse(null);
         return new TournamentSummary(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getDraftTiming(),
+                t.getDraftMode(), Boolean.TRUE.equals(t.getCoachEnabled()),
                 t.getStatus(), t.getStartDate(), t.getDescription(), creator == null ? null : creator.getUsername(),
                 entrantMapper.countActive(t.getId()), registrationMapper.countByTournament(t.getId()),
                 teamMapper.countPage(t.getId(), "APPROVED"), t.getCreatedAt());
@@ -309,6 +322,14 @@ public class TournamentService {
         DraftTiming draftTiming = format == TournamentFormat.TEAM_DRAFT
                 ? (command.draftTiming() == null ? DraftTiming.BEFORE_QUALIFIERS : command.draftTiming())
                 : null;
+        DraftMode draftMode = format == TournamentFormat.TEAM_DRAFT
+                ? (command.draftMode() == null ? DraftMode.CAPTAIN : command.draftMode())
+                : null;
+        boolean coachEnabled = switch (format) {
+            case SOLO_1V1 -> false;
+            case TEAM_PREMADE -> Boolean.TRUE.equals(command.coachEnabled());
+            case TEAM_DRAFT -> draftMode == DraftMode.COACH;
+        };
         if (command.registrationOpensAt() != null && command.registrationClosesAt() != null
                 && !command.registrationOpensAt().isBefore(command.registrationClosesAt())) {
             throw ApiException.badRequest("INVALID_REGISTRATION_WINDOW", "报名开始时间必须早于报名截止时间");
@@ -317,6 +338,8 @@ public class TournamentService {
         t.setRuleset(command.ruleset());
         t.setFormat(format);
         t.setDraftTiming(draftTiming);
+        t.setDraftMode(draftMode);
+        t.setCoachEnabled(coachEnabled);
         t.setStartDate(command.startDate());
         t.setDescription(description);
         t.setRegistrationOpensAt(command.registrationOpensAt());
@@ -359,6 +382,7 @@ public class TournamentService {
     }
 
     public record CreateCommand(String name, Ruleset ruleset, TournamentFormat format, DraftTiming draftTiming,
+                                DraftMode draftMode, Boolean coachEnabled,
                                 LocalDate startDate, String description, LocalDateTime registrationOpensAt,
                                 LocalDateTime registrationClosesAt, Integer minRank, Integer maxRank,
                                 BigDecimal minBws, BigDecimal maxBws, Integer teamMinSize, Integer teamMaxSize,
@@ -369,13 +393,15 @@ public class TournamentService {
     }
 
     public record TournamentSummary(long id, String name, Ruleset ruleset, TournamentFormat format,
-                                    DraftTiming draftTiming, TournamentStatus status, LocalDate startDate,
+                                    DraftTiming draftTiming, DraftMode draftMode, boolean coachEnabled,
+                                    TournamentStatus status, LocalDate startDate,
                                     String description, String creatorName, long entrantCount,
                                     long registrationCount, long approvedTeamCount, LocalDateTime createdAt) {
     }
 
     public record TournamentDetail(long id, String name, Ruleset ruleset, TournamentFormat format,
-                                   DraftTiming draftTiming, TournamentStatus status, LocalDate startDate,
+                                   DraftTiming draftTiming, DraftMode draftMode, boolean coachEnabled,
+                                   TournamentStatus status, LocalDate startDate,
                                    String description, LocalDateTime registrationOpensAt,
                                    LocalDateTime registrationClosesAt, Integer minRank, Integer maxRank,
                                    BigDecimal minBws, BigDecimal maxBws, Integer teamMinSize, Integer teamMaxSize,

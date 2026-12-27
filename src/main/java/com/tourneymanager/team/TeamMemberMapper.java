@@ -59,4 +59,17 @@ public interface TeamMemberMapper {
 
     @Delete("DELETE FROM team_members WHERE team_id = #{teamId} AND member_role = 'MEMBER'")
     int deleteNonCaptains(long teamId);
+
+    @Delete("DELETE FROM team_members WHERE team_id = #{teamId} AND user_id = #{userId}")
+    int deleteByTeamAndUser(@Param("teamId") long teamId, @Param("userId") long userId);
+
+    @Delete("DELETE FROM team_members WHERE team_id = #{teamId}")
+    int deleteAllByTeamId(long teamId);
+
+    @Update("""
+            UPDATE team_members
+            SET member_role = #{role}, updated_at = CURRENT_TIMESTAMP
+            WHERE team_id = #{teamId} AND user_id = #{userId} AND status = 'ACTIVE'
+            """)
+    int updateMemberRole(@Param("teamId") long teamId, @Param("userId") long userId, @Param("role") String role);
 }

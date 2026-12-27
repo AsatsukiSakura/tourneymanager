@@ -1,5 +1,5 @@
 import type {
-  BanPickPhase, BracketType, DraftOrderSort, DraftTiming, GameStatus, QualifierSessionStatus,
+  BanPickPhase, BracketType, DraftMode, DraftOrderSort, DraftTiming, GameStatus, QualifierSessionStatus,
   RegistrationStatus, Ruleset, SeedingMethod, SlotCategory, StaffRole, StageType, TeamStatus, TournamentFormat,
 } from './types'
 
@@ -8,6 +8,8 @@ export interface TournamentInput {
   ruleset: Ruleset
   format: TournamentFormat
   draftTiming?: DraftTiming | null
+  draftMode?: DraftMode | null
+  coachEnabled?: boolean | null
   startDate?: string | null
   description?: string | null
   registrationOpensAt?: string | null
@@ -50,7 +52,34 @@ export interface DraftTeamInput {
 }
 
 export interface DraftCaptainInput extends DraftTeamInput {
-  registrationId: number
+  registrationId?: number | null
+  coachRegistrationId?: number | null
+}
+
+export interface CoachRegisterInput {
+  note?: string | null
+}
+
+export interface CoachReviewInput {
+  status: RegistrationStatus
+  note?: string | null
+}
+
+export interface InviteCoachInput {
+  coachRegistrationId: number
+  message?: string | null
+}
+
+export interface ApplyCoachInput {
+  message?: string | null
+}
+
+export interface AssignCoachInput {
+  coachRegistrationId: number
+}
+
+export interface RandomAssignInput {
+  approvedTeamsOnly?: boolean
 }
 
 export type DraftReorderInput = { captainIds: number[] } | { sortBy: DraftOrderSort }

@@ -36,7 +36,15 @@ public class DraftController {
     public DraftService.BoardView addCaptain(@PathVariable long tournamentId,
                                              @Valid @RequestBody AddCaptainRequest request) {
         return service.addCaptain(tournamentId, new DraftService.AddCaptainCommand(
-                request.registrationId(), request.teamName(), request.teamTag(), request.teamDescription()));
+                request.registrationId(), request.coachRegistrationId(),
+                request.teamName(), request.teamTag(), request.teamDescription()));
+    }
+
+    @PutMapping(value = "/captains/{captainId}/playing-captain", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public DraftService.BoardView setPlayingCaptain(@PathVariable long tournamentId,
+                                                    @PathVariable long captainId,
+                                                    @Valid @RequestBody SetPlayingCaptainRequest request) {
+        return service.setPlayingCaptain(tournamentId, captainId, request.osuUserId());
     }
 
     @PatchMapping(value = "/captains/{captainId}", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -98,11 +106,16 @@ public class DraftController {
     }
 
     public record AddCaptainRequest(
-            @NotNull(message = "请选择要指定为队长的选手") @Positive(message = "registrationId 必须为正整数")
-            Long registrationId,
+            @Positive(message = "registrationId 必须为正整数") Long registrationId,
+            @Positive(message = "coachRegistrationId 必须为正整数") Long coachRegistrationId,
             @Size(max = 80, message = "队伍名称不能超过 80 个字符") String teamName,
             @Size(max = 12, message = "队伍简称不能超过 12 个字符") String teamTag,
             @Size(max = 500, message = "队伍简介不能超过 500 个字符") String teamDescription) {
+    }
+
+    public record SetPlayingCaptainRequest(
+            @NotNull(message = "请选择要设为场上队长的队员") @Positive(message = "osuUserId 必须为正整数")
+            Long osuUserId) {
     }
 
     public record UpdateCaptainRequest(

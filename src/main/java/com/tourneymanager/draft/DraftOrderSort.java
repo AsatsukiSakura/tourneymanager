@@ -6,5 +6,7 @@ public enum DraftOrderSort {
     BWS_ASC,
     BWS_DESC,
     QUALIFIER_SEED_ASC,
-    QUALIFIER_SEED_DESC
+    QUALIFIER_SEED_DESC,
+    REGISTERED_ASC,
+    RANDOM
 }

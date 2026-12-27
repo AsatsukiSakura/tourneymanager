@@ -48,6 +48,7 @@ const canConsole = computed(() => myPermissions.value.length > 0 || (detail.valu
 const isPremade = computed(() => detail.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => detail.value?.format === 'TEAM_DRAFT')
 const isTeam = computed(() => isPremade.value || isDraftFormat.value)
+const coachEnabled = computed(() => !!detail.value?.coachEnabled)
 
 provideTournamentContext({
   detail,
@@ -60,6 +61,7 @@ provideTournamentContext({
   isTeam,
   isPremade,
   isDraftFormat,
+  coachEnabled,
 })
 
 const tabs = computed(() => {
@@ -73,6 +75,9 @@ const tabs = computed(() => {
     )
   } else {
     list.push({ name: 'tournament-registration', label: tr('tournament.layout.tabEntry'), en: 'ENTRY' })
+  }
+  if (coachEnabled.value) {
+    list.push({ name: 'tournament-coaches', label: tr('tournament.layout.tabCoaches'), en: 'COACHES' })
   }
   list.push(
     { name: 'tournament-roster', label: tr('tournament.layout.tabRoster'), en: 'ROSTER' },
@@ -110,6 +115,12 @@ const cta = computed(() => {
   return null
 })
 
+const showEntrantMeta = computed(
+  () => !isDraftFormat.value || (detail.value?.approvedTeamCount ?? 0) > 0 || (detail.value?.entrantCount ?? 0) > 0,
+)
+const entrantIcon = computed(() =>
+  isTeam.value && (!isDraftFormat.value || (detail.value?.approvedTeamCount ?? 0) > 0) ? 'users' : 'user',
+)
 const entrantLabel = computed(() => {
   const t = detail.value
   if (isDraftFormat.value && !((t?.approvedTeamCount ?? 0) > 0)) {
@@ -182,8 +193,8 @@ watch(
                 <dt><TmIcon name="calendar" :size="14" /><span class="sr-only">{{ tr('tournament.layout.startDate') }}</span></dt>
                 <dd class="tm-num">{{ detail.startDate ? formatDate(detail.startDate) : tr('home.dateTbd') }}</dd>
               </div>
-              <div>
-                <dt><TmIcon :name="isTeam ? 'users' : 'user'" :size="14" /><span class="sr-only">{{ tr('tournament.layout.entrants') }}</span></dt>
+              <div v-if="showEntrantMeta">
+                <dt><TmIcon :name="entrantIcon" :size="14" /><span class="sr-only">{{ tr('tournament.layout.entrants') }}</span></dt>
                 <dd><span class="tm-num">{{ formatNumber(entrantCount, '0') }}</span> {{ entrantLabel }}</dd>
               </div>
               <div v-if="!isPremade">

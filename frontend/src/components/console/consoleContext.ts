@@ -25,7 +25,9 @@ interface ConsoleContext {
   isTeam: Ref<boolean>
   isPremade: Ref<boolean>
   isDraftFormat: Ref<boolean>
+  coachEnabled: Ref<boolean>
   isArchived: Ref<boolean>
+  sectionIndex: (routeName: string, fallback?: string) => string
 }
 
 export type ReviewTarget = 'APPROVED' | 'WAITLISTED' | 'REJECTED' | 'WITHDRAWN'
@@ -60,7 +62,9 @@ export function useConsole(): ConsoleContext {
     isTeam: computed(() => false),
     isPremade: computed(() => false),
     isDraftFormat: computed(() => false),
+    coachEnabled: computed(() => false),
     isArchived: computed(() => false),
+    sectionIndex: (_routeName: string, fallback = '01') => fallback,
   }
 }
 

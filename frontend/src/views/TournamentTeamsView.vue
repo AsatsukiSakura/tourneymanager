@@ -64,7 +64,7 @@ const filteredTeams = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return teamList.value
   return teamList.value.filter((tm) =>
-    [tm.name, tm.tag, tm.captainName].some((v) => v && String(v).toLowerCase().includes(q)),
+    [tm.name, tm.tag, tm.captainName, tm.coach?.username].some((v) => v && String(v).toLowerCase().includes(q)),
   )
 })
 
@@ -390,6 +390,9 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
               </span>
               <span class="th__card-name break-anywhere">{{ tm.name }}</span>
               <span class="tm-xs tm-muted">{{ tr('team.hub.captainName', { name: tm.captainName || '—' }) }}</span>
+              <span v-if="tm.coach" class="tm-xs tm-muted th__card-coach">
+                {{ tr('common.coach') }}: <strong>{{ tm.coach.username }}</strong>
+              </span>
               <span v-if="tm.description" class="th__card-desc">{{ tm.description }}</span>
               <span class="th__card-foot">
                 <StatusStamp type="team" :status="tm.status" size="sm" />

@@ -13,6 +13,7 @@ public class DraftCaptain {
     private Long tournamentId;
     private Long teamId;
     private Long registrationId;
+    private Long coachRegistrationId;
     private Long userId;
     private Long osuUserId;
     private String username;

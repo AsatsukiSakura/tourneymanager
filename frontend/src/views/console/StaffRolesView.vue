@@ -149,7 +149,7 @@ async function remove(person: StaffPerson, r: StaffView) {
 
 <template>
   <div class="sr">
-    <SectionHeading index="07" :eyebrow="t('console.roles.eyebrow')" :title="t('console.roles.title')" :description="t('console.roles.desc')">
+    <SectionHeading :index="c.sectionIndex('console-roles', '07')" :eyebrow="t('console.roles.eyebrow')" :title="t('console.roles.title')" :description="t('console.roles.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="req.loading.value" @click="load">{{ t('common.refresh') }}</TmButton>
       </template>

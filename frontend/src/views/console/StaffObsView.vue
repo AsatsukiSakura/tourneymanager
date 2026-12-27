@@ -123,7 +123,7 @@ const steps = computed(() => [
 
 <template>
   <div class="ob">
-    <SectionHeading index="08" :eyebrow="tr('console.obs.eyebrow')" :title="tr('console.obs.title')" :description="tr('console.obs.desc')">
+    <SectionHeading :index="c.sectionIndex('console-obs', '08')" :eyebrow="tr('console.obs.eyebrow')" :title="tr('console.obs.title')" :description="tr('console.obs.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="matchesReq.loading.value || snapReq.loading.value" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>

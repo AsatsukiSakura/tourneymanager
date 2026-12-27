@@ -9,6 +9,9 @@ import type {
   BanPick,
   BeatmapInfo,
   BracketResponse,
+  CoachInfo,
+  CoachProposalView,
+  CoachRegistrationView,
   DevAccountView,
   DevLoginResponse,
   DraftBoard,
@@ -17,6 +20,7 @@ import type {
   MatchDetail,
   MatchImportSummary,
   MatchSummary,
+  MyCoachView,
   MyRegistration,
   MyTeams,
   ObsSnapshot,
@@ -25,6 +29,7 @@ import type {
   QualifierImportSummary,
   QualifierScore,
   QualifierSession,
+  RandomAssignResult,
   RegistrationView,
   RosterResponse,
   SeedingResponse,
@@ -39,17 +44,23 @@ import type {
   TournamentSummary,
 } from './types'
 import type {
+  ApplyCoachInput,
+  AssignCoachInput,
   BanPickInput,
   BracketInput,
+  CoachRegisterInput,
+  CoachReviewInput,
   DraftCaptainInput,
   DraftReorderInput,
   DraftTeamInput,
   ForfeitInput,
   GameInput,
   GameReviewInput,
+  InviteCoachInput,
   JoinDecision,
   MappoolInput,
   MatchInput,
+  RandomAssignInput,
   RegistrationInput,
   RegistrationReviewInput,
   ScoreInput,
@@ -143,6 +154,41 @@ export const draft = {
     request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/reset`, { method: 'POST' }),
   finalize: (tournamentId: ApiId) =>
     request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/finalize`, { method: 'POST' }),
+  setPlayingCaptain: (tournamentId: ApiId, captainId: ApiId, osuUserId: number) =>
+    request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/captains/${enc(captainId)}/playing-captain`, {
+      method: 'PUT',
+      body: { osuUserId },
+    }),
+}
+
+/* --------------------------------------------------------------- coaches */
+export const coaches = {
+  register: (tournamentId: ApiId, body: CoachRegisterInput) =>
+    request<CoachRegistrationView>(`/api/tournaments/${enc(tournamentId)}/coaches/registrations`, { method: 'POST', body }),
+  mine: (tournamentId: ApiId, opts: EndpointOptions = {}) =>
+    request<MyCoachView>(`/api/tournaments/${enc(tournamentId)}/coaches/me`, opts),
+  withdrawMine: (tournamentId: ApiId) =>
+    request<CoachRegistrationView>(`/api/tournaments/${enc(tournamentId)}/coaches/me/withdraw`, { method: 'POST' }),
+  list: (tournamentId: ApiId, params: Query = {}, opts: EndpointOptions = {}) =>
+    request<Page<CoachRegistrationView>>(`/api/tournaments/${enc(tournamentId)}/coaches`, withSignal({ query: params }, opts.signal)),
+  review: (tournamentId: ApiId, coachRegId: ApiId, body: CoachReviewInput) =>
+    request<CoachRegistrationView>(`/api/tournaments/${enc(tournamentId)}/coaches/${enc(coachRegId)}/review`, { method: 'POST', body }),
+  randomAssign: (tournamentId: ApiId, body: RandomAssignInput = {}) =>
+    request<RandomAssignResult>(`/api/tournaments/${enc(tournamentId)}/coaches/random-assign`, { method: 'POST', body }),
+  inviteToTeam: (teamId: ApiId, body: InviteCoachInput) =>
+    request<CoachProposalView>(`/api/teams/${enc(teamId)}/coach/invite`, { method: 'POST', body }),
+  applyToTeam: (teamId: ApiId, body: ApplyCoachInput) =>
+    request<CoachProposalView>(`/api/teams/${enc(teamId)}/coach/apply`, { method: 'POST', body }),
+  listProposals: (teamId: ApiId, opts: EndpointOptions = {}) =>
+    request<CoachProposalView[]>(`/api/teams/${enc(teamId)}/coach/proposals`, opts),
+  decideProposal: (teamId: ApiId, proposalId: ApiId, body: { decision: JoinDecision }) =>
+    request<CoachProposalView>(`/api/teams/${enc(teamId)}/coach/proposals/${enc(proposalId)}/review`, { method: 'POST', body }),
+  cancelProposal: (teamId: ApiId, proposalId: ApiId) =>
+    request<CoachProposalView>(`/api/teams/${enc(teamId)}/coach/proposals/${enc(proposalId)}/cancel`, { method: 'POST' }),
+  assignToTeam: (teamId: ApiId, body: AssignCoachInput) =>
+    request<CoachInfo>(`/api/teams/${enc(teamId)}/coach`, { method: 'PUT', body }),
+  unbindFromTeam: (teamId: ApiId) =>
+    request<null>(`/api/teams/${enc(teamId)}/coach`, { method: 'DELETE' }),
 }
 
 /* ----------------------------------------------------------------- teams */

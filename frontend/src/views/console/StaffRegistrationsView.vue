@@ -141,7 +141,7 @@ function outOfRange(row: RegistrationView) {
 <template>
   <div class="rv">
     <SectionHeading
-      index="02"
+      :index="c.sectionIndex('console-registrations', '02')"
       :eyebrow="tr('console.registrations.eyebrow')"
       :title="tr('console.registrations.title')"
       :description="isDraftFormat ? tr('console.registrations.draftDesc') : tr('console.registrations.desc')"

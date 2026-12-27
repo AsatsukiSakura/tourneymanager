@@ -2,6 +2,7 @@ package com.tourneymanager.auth;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.tourneymanager.common.ApiException;
+import com.tourneymanager.coach.CoachRegistrationMapper;
 import com.tourneymanager.config.TourneyProperties;
 import com.tourneymanager.registration.Registration;
 import com.tourneymanager.registration.RegistrationMapper;
@@ -48,6 +49,7 @@ public class TournamentAuthService {
     private final UserService userService;
     private final TournamentStaffRoleMapper staffRoleMapper;
     private final RegistrationMapper registrationMapper;
+    private final CoachRegistrationMapper coachRegistrationMapper;
     private final TeamMemberMapper teamMemberMapper;
     private final TeamMapper teamMapper;
 
@@ -100,7 +102,16 @@ public class TournamentAuthService {
         if (isPlayerInTournament(tournamentId, user.id())) {
             roles.add("PLAYER");
         }
+        if (isCoachInTournament(tournamentId, user.id())) {
+            roles.add("COACH");
+        }
         return roles;
+    }
+
+    public boolean isCoachInTournament(long tournamentId, long userId) {
+        return coachRegistrationMapper.findByTournamentAndUserId(tournamentId, userId)
+                .filter(r -> r.getStatus() == RegistrationStatus.APPROVED)
+                .isPresent();
     }
 
     public boolean isPlayerInTournament(long tournamentId, long userId) {

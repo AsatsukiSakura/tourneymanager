@@ -2,6 +2,10 @@ package com.tourneymanager.team;
 
 import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
+import com.tourneymanager.coach.CoachRegistration;
+import com.tourneymanager.coach.CoachRegistrationMapper;
+import com.tourneymanager.coach.CoachService;
+import com.tourneymanager.coach.TeamCoachProposalMapper;
 import com.tourneymanager.common.ApiException;
 import com.tourneymanager.common.PageResponse;
 import com.tourneymanager.registration.BwsCalculator;
@@ -31,6 +35,8 @@ public class TeamService {
     private final TeamMapper teamMapper;
     private final TeamMemberMapper memberMapper;
     private final TeamJoinRequestMapper joinRequestMapper;
+    private final CoachRegistrationMapper coachRegistrationMapper;
+    private final TeamCoachProposalMapper coachProposalMapper;
     private final EntrantMapper entrantMapper;
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
@@ -64,14 +70,16 @@ public class TeamService {
     }
 
     public record TeamView(long id, long tournamentId, String name, String tag, String description,
-                           long captainOsuUserId, String captainUsername, TeamStatus status, String reviewNote,
+                           long captainOsuUserId, String captainUsername, CoachService.CoachInfo coach,
+                           TeamStatus status, String reviewNote,
                            List<MemberView> members, List<JoinRequestView> joinRequests, String myRole,
                            JoinRequestStatus myJoinRequestStatus, Long entrantId,
                            LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 
     public record TeamSummary(long id, long tournamentId, String name, String tag, String description,
-                              String captainName, TeamStatus status, int memberCount, LocalDateTime createdAt) {
+                              String captainName, CoachService.CoachInfo coach, TeamStatus status,
+                              int memberCount, LocalDateTime createdAt) {
     }
 
     public record InvitationView(long memberId, long teamId, long tournamentId, String teamName, String teamTag,
@@ -113,7 +121,7 @@ public class TeamService {
         List<Team> rows = teamMapper.findPage(tournamentId, statusName, (safePage - 1) * safeSize, safeSize);
         long total = teamMapper.countPage(tournamentId, statusName);
         List<TeamSummary> items = rows.stream().map(t -> new TeamSummary(t.getId(), t.getTournamentId(), t.getName(),
-                t.getTag(), t.getDescription(), captainName(t), t.getStatus(),
+                t.getTag(), t.getDescription(), captainName(t), coachInfo(t), t.getStatus(),
                 (int) memberMapper.countActive(t.getId()), t.getCreatedAt())).toList();
         return PageResponse.of(items, safePage, safeSize, total);
     }
@@ -166,6 +174,7 @@ public class TeamService {
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
         requireRegistrationStage(tournament);
+        ensureNotCoachInTournament(tournamentId, user.getId());
         if (teamMapper.countPage(tournamentId, null) > 0
                 && !memberMapper.findActiveInTournament(tournamentId, user.getId()).isEmpty()) {
             throw ApiException.conflict("ALREADY_IN_TEAM", "你已加入该赛事的其他队伍");
@@ -266,6 +275,10 @@ public class TeamService {
         }
         team.setStatus(TeamStatus.WITHDRAWN);
         teamMapper.updateStatus(team);
+        if (team.getCoachUserId() != null || team.getCoachRegistrationId() != null) {
+            teamMapper.updateCoach(team.getId(), null, null);
+        }
+        coachProposalMapper.cancelOtherPendingForTeam(team.getId(), null);
         entrantMapper.findByTeamId(team.getTournamentId(), team.getId())
                 .ifPresent(e -> entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN"));
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
@@ -288,6 +301,7 @@ public class TeamService {
             throw ApiException.badRequest("INVALID_USER", "不能邀请自己");
         }
         User target = userService.ensureUser(command.osuUserId(), command.username());
+        ensureNotCoachInTournament(team.getTournamentId(), target.getId());
         if (!memberMapper.findActiveInTournament(team.getTournamentId(), target.getId()).isEmpty()) {
             throw ApiException.conflict("ALREADY_IN_TEAM", "该玩家已加入其他队伍");
         }
@@ -326,6 +340,7 @@ public class TeamService {
         requireRegistrationStage(tournament);
         requireEditable(team);
         TeamMember member = requireOwnInvitation(teamId, memberId, user);
+        ensureNotCoachInTournament(tournament.getId(), user.getId());
         ensureCanJoinTeam(team, tournament, user, memberId);
         MemberStats stats = statsFor(user, null, 0);
         member.setUsername(user.getUsername());
@@ -403,6 +418,7 @@ public class TeamService {
         auth.requireNotArchived(tournament);
         requireRegistrationStage(tournament);
         requireTeamFormat(tournament);
+        ensureNotCoachInTournament(tournament.getId(), user.getId());
         if (!team.getStatus().editableByCaptain()) {
             throw ApiException.conflict("TEAM_NOT_RECRUITING", "该队伍当前不接受入队申请");
         }
@@ -505,6 +521,7 @@ public class TeamService {
         if (decision.equals("APPROVE")) {
             User applicant = userMapper.findById(request.getUserId())
                     .orElseThrow(() -> ApiException.notFound("申请人不存在"));
+            ensureNotCoachInTournament(tournament.getId(), applicant.getId());
             TeamMember existing = memberMapper.findByTeamAndUser(teamId, applicant.getId()).orElse(null);
             ensureCanJoinTeam(team, tournament, applicant, existing == null ? null : existing.getId());
             MemberStats stats = statsFor(applicant, null, 0);
@@ -596,13 +613,14 @@ public class TeamService {
         TeamMember ownMembership = viewer == null ? null : memberMapper.findByTeamAndUser(team.getId(), viewer.id()).orElse(null);
         boolean own = ownMembership != null && ownMembership.getStatus() == TeamMemberStatus.ACTIVE;
         boolean invitee = ownMembership != null && ownMembership.getStatus() == TeamMemberStatus.INVITED;
+        boolean boundCoach = viewer != null && team.getCoachUserId() != null && team.getCoachUserId().equals(viewer.id());
         // APPROVED teams are on the public roster and DRAFT teams are publicly recruiting.
         // Submitted-but-undecided teams (PENDING/WAITLISTED/REJECTED/WITHDRAWN) stay private.
         boolean publiclyVisible = team.getStatus() == TeamStatus.APPROVED || team.getStatus() == TeamStatus.DRAFT;
-        if (!publiclyVisible && !privileged && !own && !invitee) {
+        if (!publiclyVisible && !privileged && !own && !invitee && !boundCoach) {
             throw ApiException.notFound("队伍不存在");
         }
-        boolean canSeePending = privileged || captain || own;
+        boolean canSeePending = privileged || captain || own || boundCoach;
         List<MemberView> members = new ArrayList<>();
         for (TeamMember m : memberMapper.findByTeamId(team.getId())) {
             if (m.getStatus() == TeamMemberStatus.REMOVED) {
@@ -622,14 +640,31 @@ public class TeamService {
         String myRole = null;
         if (own || invitee) {
             myRole = ownMembership.getStatus() == TeamMemberStatus.INVITED ? "INVITED" : ownMembership.getMemberRole().name();
+        } else if (boundCoach) {
+            myRole = "COACH";
         }
         Long entrantId = entrantMapper.findByTeamId(team.getTournamentId(), team.getId())
                 .filter(e -> "ACTIVE".equals(e.getStatus())).map(Entrant::getId).orElse(null);
         User captainUser = userMapper.findById(team.getCaptainUserId()).orElse(null);
         return new TeamView(team.getId(), team.getTournamentId(), team.getName(), team.getTag(), team.getDescription(),
-                captainUser == null ? 0 : captainUser.getOsuUserId(), captainName(team), team.getStatus(),
-                (privileged || own) ? team.getReviewNote() : null, members, joinRequests, myRole, myJoinStatus, entrantId,
+                captainUser == null ? 0 : captainUser.getOsuUserId(), captainName(team), coachInfo(team), team.getStatus(),
+                (privileged || own || boundCoach) ? team.getReviewNote() : null, members, joinRequests, myRole, myJoinStatus, entrantId,
                 team.getCreatedAt(), team.getUpdatedAt());
+    }
+
+    private CoachService.CoachInfo coachInfo(Team team) {
+        if (team.getCoachRegistrationId() == null) {
+            return null;
+        }
+        CoachRegistration cr = coachRegistrationMapper.findById(team.getCoachRegistrationId()).orElse(null);
+        return cr == null ? null
+                : new CoachService.CoachInfo(cr.getId(), cr.getOsuUserId(), cr.getUsername(), cr.getRankValue());
+    }
+
+    private void ensureNotCoachInTournament(long tournamentId, long userId) {
+        if (coachRegistrationMapper.findBlocking(tournamentId, userId).isPresent()) {
+            throw ApiException.conflict("ROLE_CONFLICT", "该用户已以教练身份报名本赛事，同一赛事不能同时担任选手和教练");
+        }
     }
 
     private MemberView toMemberView(TeamMember m) {

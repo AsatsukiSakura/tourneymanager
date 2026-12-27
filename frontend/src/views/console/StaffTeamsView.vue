@@ -162,7 +162,7 @@ async function confirmReview({ status: target, note }: ReviewDecision) {
 
 <template>
   <div class="tv">
-    <SectionHeading index="03" :eyebrow="tr('console.teams.eyebrow')" :title="tr('console.teams.title')" :description="tr('console.teams.desc')">
+    <SectionHeading :index="c.sectionIndex('console-teams', '02')" :eyebrow="tr('console.teams.eyebrow')" :title="tr('console.teams.title')" :description="tr('console.teams.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isPremade" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
@@ -226,6 +226,9 @@ async function confirmReview({ status: target, note }: ReviewDecision) {
             <span>
               {{ tr('common.captain') }} <strong>{{ row.captainName || '—' }}</strong>
             </span>
+            <span v-if="row.coach">
+              {{ tr('common.coach') }} <strong>{{ row.coach.username }}</strong>
+            </span>
             <span class="tv__size" :class="`is-${sizeState(row.memberCount ?? 0)}`">
               <TmIcon name="users" :size="14" />
               <span class="tm-num">{{ row.memberCount ?? 0 }} / {{ minSize }}–{{ maxSize }}</span>
@@ -246,6 +249,11 @@ async function confirmReview({ status: target, note }: ReviewDecision) {
               @retry="loadDetail(row.id)"
             />
             <template v-else-if="details[row.id]?.data">
+              <div v-if="details[row.id].data?.coach" class="tv__coach-row">
+                <StatusStamp kind="accent" :label="tr('common.coach')" size="sm" />
+                <span class="tv__mname">{{ details[row.id].data?.coach?.username }}</span>
+                <span v-if="details[row.id].data?.coach?.rank != null" class="tm-num tm-xs tm-muted">#{{ formatNumber(details[row.id].data?.coach?.rank) }}</span>
+              </div>
               <table v-if="!isMobile" class="tm-table tv__members">
                 <thead>
                   <tr>
@@ -439,6 +447,18 @@ async function confirmReview({ status: target, note }: ReviewDecision) {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.tv__coach-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  align-self: flex-start;
 }
 
 .tv__members td,

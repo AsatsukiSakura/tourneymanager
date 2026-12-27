@@ -15,6 +15,8 @@ public class Tournament {
     private Ruleset ruleset;
     private TournamentFormat format;
     private DraftTiming draftTiming;
+    private DraftMode draftMode;
+    private Boolean coachEnabled;
     private TournamentStatus status;
     private LocalDate startDate;
     private String description;

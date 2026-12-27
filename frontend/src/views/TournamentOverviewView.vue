@@ -10,6 +10,7 @@ import {
   RULESET_LABELS,
   STAFF_ROLES,
   bracketTypeLabel,
+  draftModeLabel,
   draftTimingLabel,
   formatLabel,
   seedingMethodLabel,
@@ -63,9 +64,14 @@ const facts = computed(() => {
   ]
   if (isDraftFormat.value) {
     list.push(
-      { k: tr('tournament.overview.factDraftMode'), v: tr('tournament.overview.factDraftModeValue') },
+      { k: tr('tournament.overview.factDraftMode'), v: draftModeLabel(d.draftMode || 'CAPTAIN', tr) },
       { k: tr('tournament.overview.factDraftTiming'), v: draftTimingLabel(d.draftTiming || 'BEFORE_QUALIFIERS', tr) },
     )
+  } else if (isPremade.value) {
+    list.push({
+      k: tr('tournament.overview.factCoachEnabled'),
+      v: d.coachEnabled ? tr('tournament.overview.factCoachOn') : tr('tournament.overview.factCoachOff'),
+    })
   }
   list.push(
     { k: tr('tournament.overview.factStartDate'), v: d.startDate ? formatDate(d.startDate) : tr('common.tbd'), mono: true },

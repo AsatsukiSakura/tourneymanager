@@ -12,6 +12,7 @@ import { confirmAction, toastError, useConsole } from '@/components/console/cons
 import { formatDateTime, formatDecimal, formatNumber, formatSeed } from '@/utils/format'
 import {
   DRAFT_ORDER_SORTS,
+  draftModeLabel,
   draftOrderSortLabel,
   draftTimingLabel,
 } from '@/utils/labels'
@@ -49,11 +50,13 @@ const isLive = computed(() => status.value === 'LIVE')
 const isCompleted = computed(() => status.value === 'COMPLETED')
 const isFinalized = computed(() => status.value === 'FINALIZED')
 const isAfterQualifiers = computed(() => board.value?.draftTiming === 'AFTER_QUALIFIERS')
+const isCoachDraft = computed(() => board.value?.draftMode === 'COACH')
 const stageReady = computed(() => !!board.value?.stageReady)
 const canWrite = computed(() => canManage.value && stageReady.value)
 
 const captains = computed(() => (Array.isArray(board.value?.captains) ? board.value.captains : []))
 const available = computed(() => (Array.isArray(board.value?.availablePlayers) ? board.value.availablePlayers : []))
+const availableCoaches = computed(() => (Array.isArray(board.value?.availableCoaches) ? board.value.availableCoaches : []))
 const picks = computed(() => (Array.isArray(board.value?.picks) ? board.value.picks : []))
 const currentTurn = computed(() => board.value?.currentTurn || null)
 const latestPick = computed(() => (picks.value.length ? picks.value[picks.value.length - 1] : null))
@@ -83,7 +86,12 @@ async function saveRosterSize() {
 }
 
 /* ------------------------------------------------------------ readiness */
-const neededPicks = computed(() => (captains.value.length >= 2 ? captains.value.length * (rosterSize.value - 1) : 0))
+const neededPicks = computed(() => {
+  if (captains.value.length < 2) return 0
+  return isCoachDraft.value
+    ? captains.value.length * rosterSize.value
+    : captains.value.length * (rosterSize.value - 1)
+})
 const checks = computed(() => [
   { ok: stageReady.value, label: tr('draft.console.checkStage') },
   { ok: captains.value.length >= 2, label: tr('draft.console.checkCaptains', { count: captains.value.length }) },
@@ -91,9 +99,15 @@ const checks = computed(() => [
 ])
 const allReady = computed(() => checks.value.every((x) => x.ok))
 
-/* ------------------------------------------------------- appoint captain */
+/* ------------------------------------------------------- appoint captain / coach */
 const appointDlg = reactive({ open: false, saving: false, error: '', fieldErrors: {} as Record<string, string> })
-const appointForm = reactive({ registrationId: null, teamName: '', teamTag: '', teamDescription: '' })
+const appointForm = reactive({
+  registrationId: null as number | null,
+  coachRegistrationId: null as number | null,
+  teamName: '',
+  teamTag: '',
+  teamDescription: '',
+})
 const appointFilter = ref('all')
 
 const appointCandidates = computed(() => {
@@ -108,25 +122,38 @@ const appointFilterOptions = computed(() => [
 
 function openAppoint() {
   appointFilter.value = available.value.some((p) => p.captainVolunteer) ? 'volunteer' : 'all'
-  Object.assign(appointForm, { registrationId: null, teamName: '', teamTag: '', teamDescription: '' })
+  Object.assign(appointForm, { registrationId: null, coachRegistrationId: null, teamName: '', teamTag: '', teamDescription: '' })
   Object.assign(appointDlg, { open: true, saving: false, error: '', fieldErrors: {} as Record<string, string> })
 }
 
 async function submitAppoint() {
   appointDlg.error = ''
   appointDlg.fieldErrors = {}
-  if (!appointForm.registrationId) {
+  if (isCoachDraft.value) {
+    if (!appointForm.coachRegistrationId) {
+      appointDlg.fieldErrors = { coachRegistrationId: tr('draft.console.appointCoachLabel') }
+      return
+    }
+  } else if (!appointForm.registrationId) {
     appointDlg.fieldErrors = { registrationId: tr('draft.console.appointPlayerLabel') }
     return
   }
   appointDlg.saving = true
   try {
-    const res = await draftApi.addCaptain(tid.value, {
-      registrationId: appointForm.registrationId,
-      teamName: appointForm.teamName.trim() || null,
-      teamTag: appointForm.teamTag.trim() || null,
-      teamDescription: appointForm.teamDescription.trim() || '',
-    })
+    const payload = isCoachDraft.value
+      ? {
+          coachRegistrationId: appointForm.coachRegistrationId,
+          teamName: appointForm.teamName.trim() || null,
+          teamTag: appointForm.teamTag.trim() || null,
+          teamDescription: appointForm.teamDescription.trim() || '',
+        }
+      : {
+          registrationId: appointForm.registrationId,
+          teamName: appointForm.teamName.trim() || null,
+          teamTag: appointForm.teamTag.trim() || null,
+          teamDescription: appointForm.teamDescription.trim() || '',
+        }
+    const res = await draftApi.addCaptain(tid.value, payload)
     req.data.value = res
     appointDlg.open = false
     ElMessage.success(tr('draft.console.appointSuccess'))
@@ -197,17 +224,24 @@ async function saveTeam() {
 }
 
 /* --------------------------------------------------------------- reorder */
+const COACH_SORTS: readonly DraftOrderSort[] = ['RANK_ASC', 'RANK_DESC', 'REGISTERED_ASC', 'RANDOM']
 const sortOption = ref<DraftOrderSort | ''>('RANK_ASC')
 const reordering = ref(false)
-const availableSorts = computed(() =>
-  isAfterQualifiers.value
+const availableSorts = computed(() => {
+  if (isCoachDraft.value) return COACH_SORTS
+  return isAfterQualifiers.value
     ? DRAFT_ORDER_SORTS
-    : DRAFT_ORDER_SORTS.filter((k) => !k.startsWith('QUALIFIER_SEED')),
-)
+    : DRAFT_ORDER_SORTS.filter((k) => !k.startsWith('QUALIFIER_SEED'))
+})
 
-watch(isAfterQualifiers, (after) => {
-  if (after) sortOption.value = 'QUALIFIER_SEED_DESC'
-  else sortOption.value = 'RANK_DESC'
+watch([isAfterQualifiers, isCoachDraft], ([after, coach]) => {
+  if (coach) {
+    if (!sortOption.value || !COACH_SORTS.includes(sortOption.value)) sortOption.value = 'RANK_ASC'
+  } else if (after) {
+    sortOption.value = 'QUALIFIER_SEED_DESC'
+  } else {
+    sortOption.value = 'RANK_DESC'
+  }
 }, { immediate: true })
 
 async function moveCaptain(index: number, delta: number) {
@@ -378,10 +412,10 @@ async function overridePick(player: DraftPlayer) {
 <template>
   <div class="dv">
     <SectionHeading
-      index="03"
+      :index="c.sectionIndex('console-draft', '03')"
       :eyebrow="tr('draft.console.eyebrow')"
       :title="tr('draft.console.title')"
-      :description="tr('draft.console.desc')"
+      :description="isCoachDraft ? tr('draft.console.descCoach') : tr('draft.console.desc')"
     >
       <template #actions>
         <TmButton size="sm" variant="secondary" :to="{ name: 'tournament-draft', params: { id: tid } }" icon-right="external">
@@ -419,6 +453,10 @@ async function overridePick(player: DraftPlayer) {
             <StatusStamp type="draft" :status="board.status" size="sm" />
           </div>
           <div class="dv__fig">
+            <span class="tm-eyebrow">MODE</span>
+            <StatusStamp kind="accent" :label="draftModeLabel(board.draftMode, tr)" size="sm" />
+          </div>
+          <div class="dv__fig">
             <span class="tm-eyebrow">TIMING</span>
             <strong>{{ draftTimingLabel(board.draftTiming, tr) }}</strong>
           </div>
@@ -427,7 +465,7 @@ async function overridePick(player: DraftPlayer) {
             <strong class="tm-num">{{ board.picksMade }} / {{ board.totalPicks }}</strong>
           </div>
           <div class="dv__fig">
-            <span class="tm-eyebrow">{{ tr('draft.captainsCount') }}</span>
+            <span class="tm-eyebrow">{{ isCoachDraft ? tr('draft.console.coachCount') : tr('draft.captainsCount') }}</span>
             <strong class="tm-num">{{ captains.length }}</strong>
           </div>
           <div class="dv__fig">
@@ -489,7 +527,7 @@ async function overridePick(player: DraftPlayer) {
 
           <div class="cluster">
             <TmButton v-if="canWrite" variant="primary" icon-left="plus" @click="openAppoint">
-              {{ tr('draft.console.appointCaptain') }}
+              {{ isCoachDraft ? tr('draft.console.appointCoach') : tr('draft.console.appointCaptain') }}
             </TmButton>
             <TmButton
               v-if="canManage"
@@ -565,7 +603,9 @@ async function overridePick(player: DraftPlayer) {
         <section>
           <SectionHeading index="A" :eyebrow="tr('draft.sectionTeamsEyebrow')" :title="tr('draft.sectionTeams')" :level="3" />
           <EmptyState v-if="!captains.length" icon="users" :title="tr('draft.teamsEmpty')" compact>
-            <TmButton v-if="isSetup && canWrite" variant="primary" size="sm" icon-left="plus" @click="openAppoint">{{ tr('draft.console.appointCaptain') }}</TmButton>
+            <TmButton v-if="isSetup && canWrite" variant="primary" size="sm" icon-left="plus" @click="openAppoint">
+              {{ isCoachDraft ? tr('draft.console.appointCoach') : tr('draft.console.appointCaptain') }}
+            </TmButton>
           </EmptyState>
           <div v-else class="panel data-table-wrap">
             <table class="tm-table">
@@ -573,9 +613,10 @@ async function overridePick(player: DraftPlayer) {
                 <tr>
                   <th>#</th>
                   <th>{{ tr('draft.colTeam') }}</th>
-                  <th>{{ tr('draft.captainBadge') }}</th>
+                  <th>{{ isCoachDraft ? tr('draft.coachBadge') : tr('draft.captainBadge') }}</th>
+                  <th v-if="isCoachDraft">{{ tr('draft.console.playingCaptainCol') }}</th>
                   <th class="align-right">{{ tr('draft.colRank') }}</th>
-                  <th v-if="isAfterQualifiers" class="align-right">{{ tr('draft.colSeed') }}</th>
+                  <th v-if="isAfterQualifiers && !isCoachDraft" class="align-right">{{ tr('draft.colSeed') }}</th>
                   <th class="align-right">{{ tr('draft.rosterTarget') }}</th>
                   <th class="align-right">{{ tr('common.actions') }}</th>
                 </tr>
@@ -590,12 +631,16 @@ async function overridePick(player: DraftPlayer) {
                   </td>
                   <td>
                     <span>{{ cap.username }}</span>
-                    <StatusStamp v-if="cap.captainVolunteer" kind="accent" :label="tr('tournament.registration.captainVolunteerBadge')" size="sm" style="margin-left: 6px" />
+                    <StatusStamp v-if="!isCoachDraft && cap.captainVolunteer" kind="accent" :label="tr('tournament.registration.captainVolunteerBadge')" size="sm" style="margin-left: 6px" />
+                  </td>
+                  <td v-if="isCoachDraft">
+                    <span v-if="cap.playingCaptainUsername">{{ cap.playingCaptainUsername }}</span>
+                    <span v-else class="tm-xs tm-muted">{{ tr('draft.noPlayingCaptainYet') }}</span>
                   </td>
                   <td class="align-right tm-num">{{ cap.rank != null ? `#${formatNumber(cap.rank)}` : '—' }}</td>
-                  <td v-if="isAfterQualifiers" class="align-right tm-num">{{ cap.qualifierSeed != null ? formatSeed(cap.qualifierSeed) : '—' }}</td>
+                  <td v-if="isAfterQualifiers && !isCoachDraft" class="align-right tm-num">{{ cap.qualifierSeed != null ? formatSeed(cap.qualifierSeed) : '—' }}</td>
                   <td class="align-right tm-num">
-                    {{ tr('draft.console.teamSizeProgress', { current: cap.members?.length ?? 1, target: board.rosterSize }) }}
+                    {{ tr('draft.console.teamSizeProgress', { current: cap.members?.length ?? 0, target: board.rosterSize }) }}
                   </td>
                   <td class="align-right">
                     <div class="dv__row-actions">
@@ -683,9 +728,9 @@ async function overridePick(player: DraftPlayer) {
                   <td>{{ pk.teamName }}</td>
                   <td>{{ pk.pickedUsername }}</td>
                   <td>
-                    <StatusStamp :kind="pk.staffOverride ? 'warning' : 'accent'" :label="pk.staffOverride ? tr('draft.overrideBadge') : tr('draft.selfPick')" size="sm" />
+                    <StatusStamp :kind="pk.staffOverride ? 'warning' : 'accent'" :label="pk.staffOverride ? tr('draft.overrideBadge') : (isCoachDraft ? tr('draft.coachPick') : tr('draft.selfPick'))" size="sm" />
                   </td>
-                  <td class="align-right tm-num tm-xs">{{ formatDateTime(pk.createdAt) }}</td>
+                  <td class="align-right tm-num tm-xs">{{ formatDateTime(pk.createdAt) }} UTC+8</td>
                 </tr>
               </tbody>
             </table>
@@ -694,12 +739,38 @@ async function overridePick(player: DraftPlayer) {
       </template>
     </template>
 
-    <!-- Appoint Captain Dialog -->
-    <el-dialog v-model="appointDlg.open" :title="tr('draft.console.appointTitle')" :width="isMobile ? '94%' : '500px'" append-to-body>
+    <!-- Appoint Captain / Coach Dialog -->
+    <el-dialog
+      v-model="appointDlg.open"
+      :title="isCoachDraft ? tr('draft.console.appointCoachTitle') : tr('draft.console.appointTitle')"
+      :width="isMobile ? '94%' : '500px'"
+      append-to-body
+    >
       <div class="dv__dlg">
-        <FilterChips v-model="appointFilter" :options="appointFilterOptions" :label="tr('draft.console.appointPlayerLabel')" />
+        <FilterChips v-if="!isCoachDraft" v-model="appointFilter" :options="appointFilterOptions" :label="tr('draft.console.appointPlayerLabel')" />
         <el-form label-position="top" @submit.prevent="submitAppoint">
-          <el-form-item :label="tr('draft.console.appointPlayerLabel')" required :error="appointDlg.fieldErrors.registrationId">
+          <el-form-item
+            v-if="isCoachDraft"
+            :label="tr('draft.console.appointCoachLabel')"
+            required
+            :error="appointDlg.fieldErrors.coachRegistrationId"
+          >
+            <el-select v-model="appointForm.coachRegistrationId" filterable :placeholder="tr('draft.console.appointCoachPlaceholder')" style="width: 100%" :teleported="true">
+              <el-option
+                v-for="coach in availableCoaches"
+                :key="coach.coachRegistrationId"
+                :value="coach.coachRegistrationId"
+                :label="`${coach.username}${coach.rank != null ? ` (#${formatNumber(coach.rank)})` : ''}`"
+              />
+            </el-select>
+            <div v-if="!availableCoaches.length" class="dv__empty-coach">
+              <p class="tm-xs tm-muted">{{ tr('draft.console.appointNoCoach') }}</p>
+              <TmButton size="sm" variant="link" :to="{ name: 'console-coaches', params: { id: tid } }" @click="appointDlg.open = false">
+                {{ tr('draft.console.goToCoaches') }}
+              </TmButton>
+            </div>
+          </el-form-item>
+          <el-form-item v-else :label="tr('draft.console.appointPlayerLabel')" required :error="appointDlg.fieldErrors.registrationId">
             <el-select v-model="appointForm.registrationId" filterable :placeholder="tr('draft.console.appointPlayerPlaceholder')" style="width: 100%" :teleported="true">
               <el-option
                 v-for="p in appointCandidates"
@@ -725,7 +796,9 @@ async function overridePick(player: DraftPlayer) {
       <template #footer>
         <div class="cluster" style="justify-content: flex-end">
           <TmButton variant="ghost" @click="appointDlg.open = false">{{ tr('common.cancel') }}</TmButton>
-          <TmButton variant="primary" :loading="appointDlg.saving" @click="submitAppoint">{{ tr('draft.console.appointCaptain') }}</TmButton>
+          <TmButton variant="primary" :loading="appointDlg.saving" @click="submitAppoint">
+            {{ isCoachDraft ? tr('draft.console.appointCoach') : tr('draft.console.appointCaptain') }}
+          </TmButton>
         </div>
       </template>
     </el-dialog>
@@ -856,6 +929,14 @@ async function overridePick(player: DraftPlayer) {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.dv__empty-coach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .dv__sort-select {

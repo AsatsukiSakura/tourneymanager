@@ -2,6 +2,7 @@ package com.tourneymanager.registration;
 
 import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
+import com.tourneymanager.coach.CoachRegistrationMapper;
 import com.tourneymanager.common.ApiException;
 import com.tourneymanager.common.PageResponse;
 import com.tourneymanager.draft.DraftCaptainMapper;
@@ -9,6 +10,7 @@ import com.tourneymanager.draft.DraftPickMapper;
 import com.tourneymanager.draft.DraftSession;
 import com.tourneymanager.draft.DraftSessionMapper;
 import com.tourneymanager.draft.DraftStatus;
+import com.tourneymanager.tournament.DraftMode;
 import com.tourneymanager.tournament.DraftTiming;
 import com.tourneymanager.tournament.Tournament;
 import com.tourneymanager.tournament.TournamentFormat;
@@ -37,6 +39,7 @@ public class RegistrationService {
     private final DraftSessionMapper draftSessionMapper;
     private final DraftCaptainMapper draftCaptainMapper;
     private final DraftPickMapper draftPickMapper;
+    private final CoachRegistrationMapper coachRegistrationMapper;
 
     public record RegisterCommand(Integer rank, Integer badgeCount, String note, Boolean captainVolunteer) {
     }
@@ -70,6 +73,9 @@ public class RegistrationService {
         if (tournament.getRegistrationClosesAt() != null && now.isAfter(tournament.getRegistrationClosesAt())) {
             throw ApiException.conflict("REGISTRATION_CLOSED", "报名已截止");
         }
+        if (coachRegistrationMapper.findBlocking(tournamentId, user.getId()).isPresent()) {
+            throw ApiException.conflict("ROLE_CONFLICT", "你已提交教练报名，同一赛事不能同时报名选手");
+        }
         int rank = command.rank() != null ? command.rank()
                 : (user.getGlobalRank() != null ? user.getGlobalRank()
                 : throwBadRequest("RANK_REQUIRED", "请填写当前 Rank（或先同步 osu! 档案）"));
@@ -87,6 +93,7 @@ public class RegistrationService {
         BigDecimal bws = BwsCalculator.calculate(rank, badges);
         validateRanges(tournament, rank, bws);
         boolean volunteer = tournament.getFormat() == TournamentFormat.TEAM_DRAFT
+                && tournament.getDraftMode() != DraftMode.COACH
                 && Boolean.TRUE.equals(command.captainVolunteer());
 
         Registration existing = registrationMapper

@@ -177,7 +177,7 @@ function matchLabel(id: number) {
 
 <template>
   <div class="bv">
-    <SectionHeading index="06" :eyebrow="tr('console.bracket.eyebrow')" :title="tr('console.bracket.title')" :description="tr('console.bracket.desc')">
+    <SectionHeading :index="c.sectionIndex('console-bracket', '06')" :eyebrow="tr('console.bracket.eyebrow')" :title="tr('console.bracket.title')" :description="tr('console.bracket.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="bracketReq.loading.value || matchesReq.loading.value" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>

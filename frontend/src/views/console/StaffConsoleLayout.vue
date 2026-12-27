@@ -46,34 +46,15 @@ const canGrantHost = computed(() => roles.value.includes('HOST') || roles.value.
 const isPremade = computed(() => tournament.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => tournament.value?.format === 'TEAM_DRAFT')
 const isTeam = computed(() => isPremade.value || isDraftFormat.value)
+const coachEnabled = computed(() => !!tournament.value?.coachEnabled)
 const isArchived = computed(() => tournament.value?.status === 'ARCHIVED')
-
-provideConsoleContext({
-  id,
-  tournament,
-  loading: req.loading,
-  error: req.error,
-  reload,
-  permissions,
-  roles,
-  can,
-  canGrantHost,
-  isTeam,
-  isPremade,
-  isDraftFormat,
-  isArchived,
-})
-
-const hasAccess = computed(() => can('view'))
-const staffRoleChips = computed(() =>
-  roles.value.filter((r) => r !== 'PLAYER').map((r) => ({ key: r, label: roleLabel(r, t), host: r === 'HOST' || r === 'SUPER_ADMIN' })),
-)
 
 const ITEMS = computed(() => [
   { name: 'console-overview', label: t('console.layout.navOverview'), en: 'OVERVIEW', icon: 'grid', perm: 'view' },
   { name: 'console-registrations', label: t('console.layout.navRegistrations'), en: 'ENTRIES', icon: 'user', perm: 'review', individual: true },
   { name: 'console-draft', label: t('console.layout.navDraft'), en: 'DRAFT', icon: 'users', perm: ['manage', 'view'], draft: true },
   { name: 'console-teams', label: t('console.layout.navTeams'), en: 'TEAMS', icon: 'users', perm: 'review', premade: true },
+  { name: 'console-coaches', label: t('console.layout.navCoaches'), en: 'COACHES', icon: 'flag', perm: ['review', 'manage'], coach: true },
   { name: 'console-stages', label: t('console.layout.navStages'), en: 'STAGES', icon: 'music', perm: 'mappool' },
   { name: 'console-qualifiers', label: t('console.layout.navQualifiers'), en: 'QUALIFIERS', icon: 'target', perm: 'qualifier' },
   { name: 'console-bracket', label: t('console.layout.navBracket'), en: 'BRACKET', icon: 'bracket', perm: ['bracket', 'match'] },
@@ -88,8 +69,42 @@ const navItems = computed(() =>
     if (item.individual && isPremade.value) return false
     if (item.premade && !isPremade.value) return false
     if (item.draft && !isDraftFormat.value) return false
+    if (item.coach && !coachEnabled.value) return false
     return true
   }).map((item, i) => ({ ...item, n: String(i + 1).padStart(2, '0') })),
+)
+
+const navIndexMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {}
+  for (const item of navItems.value) map[item.name] = item.n
+  return map
+})
+
+const sectionIndex = (routeName: string, fallback = '01') => navIndexMap.value[routeName] ?? fallback
+
+provideConsoleContext({
+  id,
+  tournament,
+  loading: req.loading,
+  error: req.error,
+  reload,
+  permissions,
+  roles,
+  can,
+  canGrantHost,
+  isTeam,
+  isPremade,
+  isDraftFormat,
+  coachEnabled,
+  isArchived,
+  sectionIndex,
+})
+
+const hasAccess = computed(() => can('view'))
+const staffRoleChips = computed(() =>
+  roles.value
+    .filter((r) => r !== 'PLAYER' && r !== 'COACH')
+    .map((r) => ({ key: r, label: roleLabel(r, t), host: r === 'HOST' || r === 'SUPER_ADMIN' })),
 )
 
 const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))

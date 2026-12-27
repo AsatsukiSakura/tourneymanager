@@ -68,10 +68,10 @@ public interface TournamentMapper {
     List<Tournament> findMine(long userId);
 
     @Insert("""
-            INSERT INTO tournaments (name, ruleset, format, draft_timing, status, start_date, description,
+            INSERT INTO tournaments (name, ruleset, format, draft_timing, draft_mode, coach_enabled, status, start_date, description,
                 registration_opens_at, registration_closes_at, min_rank, max_rank, min_bws, max_bws,
                 team_min_size, team_max_size, seeding_method, bracket_type, creator_user_id)
-            VALUES (#{name}, #{ruleset}, #{format}, #{draftTiming}, #{status}, #{startDate}, #{description},
+            VALUES (#{name}, #{ruleset}, #{format}, #{draftTiming}, #{draftMode}, COALESCE(#{coachEnabled}, FALSE), #{status}, #{startDate}, #{description},
                 #{registrationOpensAt}, #{registrationClosesAt}, #{minRank}, #{maxRank}, #{minBws}, #{maxBws},
                 #{teamMinSize}, #{teamMaxSize}, #{seedingMethod}, #{bracketType}, #{creatorUserId})
             """)
@@ -81,6 +81,7 @@ public interface TournamentMapper {
     @Update("""
             UPDATE tournaments
             SET name = #{name}, ruleset = #{ruleset}, format = #{format}, draft_timing = #{draftTiming},
+                draft_mode = #{draftMode}, coach_enabled = COALESCE(#{coachEnabled}, FALSE),
                 start_date = #{startDate}, description = #{description}, registration_opens_at = #{registrationOpensAt},
                 registration_closes_at = #{registrationClosesAt}, min_rank = #{minRank}, max_rank = #{maxRank},
                 min_bws = #{minBws}, max_bws = #{maxBws}, team_min_size = #{teamMinSize},

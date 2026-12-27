@@ -41,8 +41,10 @@
 - `Ruleset`: `OSU | TAIKO | CATCH | MANIA`
 - `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT`
 - `DraftTiming`: `BEFORE_QUALIFIERS | AFTER_QUALIFIERS`（仅 `TEAM_DRAFT` 赛事使用，离开 `DRAFT` 阶段后锁定）
+- `DraftMode`: `CAPTAIN | COACH`（仅 `TEAM_DRAFT` 赛事使用，缺省 `CAPTAIN`，离开 `DRAFT` 阶段后锁定）
 - `DraftStatus`: `SETUP | LIVE | COMPLETED | FINALIZED`
-- `DraftOrderSort`: `RANK_ASC | RANK_DESC | BWS_ASC | BWS_DESC | QUALIFIER_SEED_ASC | QUALIFIER_SEED_DESC`
+- `DraftOrderSort`: `RANK_ASC | RANK_DESC | BWS_ASC | BWS_DESC | QUALIFIER_SEED_ASC | QUALIFIER_SEED_DESC | REGISTERED_ASC | RANDOM`（`COACH` 模式仅允许 `RANK_ASC | RANK_DESC | REGISTERED_ASC | RANDOM`）
+- `CoachProposalDirection`: `TEAM_INVITE | COACH_APPLY`
 - `TournamentStatus`: `DRAFT | REGISTRATION | QUALIFIERS | BRACKET | COMPLETED | ARCHIVED`
 - `SeedingMethod`: `Z_SCORE | AVG_RANK | TOTAL_SCORE`
 - `BracketType`: `SINGLE_ELIMINATION | DOUBLE_ELIMINATION`
@@ -135,6 +137,9 @@
   "name": "Winter Star Cup",
   "ruleset": "OSU",
   "format": "SOLO_1V1",
+  "draftTiming": null,
+  "draftMode": null,
+  "coachEnabled": false,
   "startDate": "2026-12-20",
   "description": "welcome",
   "registrationOpensAt": null,
@@ -148,8 +153,9 @@
 ```
 
 - `name` 1–120；`description` ≤2000；`ruleset` 必填；`format` 缺省 `SOLO_1V1`；`TEAM_PREMADE` 的 `teamMinSize` 缺省 2、`teamMaxSize` 缺省 4，范围 2–16 且下限≤上限。
-- `ruleset`/`format` 仅 `DRAFT` 阶段可改；对阵已生成后不可改 `bracketType`（409）。
-- 赛事详情响应在 Summary 基础上增加：`registrationOpensAt`、`registrationClosesAt`、`minRank/maxRank/minBws/maxBws`、`teamMinSize/teamMaxSize`、`seedingMethod`、`bracketType`、`creator:{osuUserId,username,avatarUrl}`、`myRoles:["HOST"|...|"PLAYER"|"SUPER_ADMIN"]`、`myPermissions:["manage","review","mappool","qualifier","bracket","match","staff","view","obs"]`、`updatedAt`。
+- `ruleset`/`format`/`draftTiming`/`draftMode`/`coachEnabled` 仅 `DRAFT` 阶段可改（否则 409 `RULESET_LOCKED` / `FORMAT_LOCKED` / `DRAFT_TIMING_LOCKED` / `DRAFT_MODE_LOCKED` / `COACH_CONFIG_LOCKED`）；对阵已生成后不可改 `bracketType`（409）。
+- `coachEnabled` 派生规则：`SOLO_1V1` 强制 `false`；`TEAM_PREMADE` 可选（缺省 `false`）；`TEAM_DRAFT` 随 `draftMode=COACH` 自动设为 `true`，`CAPTAIN` 为 `false`。
+- 赛事详情/列表响应同时包含 `draftTiming`、`draftMode` 与 `coachEnabled`；详情在 Summary 基础上增加：`registrationOpensAt`、`registrationClosesAt`、`minRank/maxRank/minBws/maxBws`、`teamMinSize/teamMaxSize`、`seedingMethod`、`bracketType`、`creator:{osuUserId,username,avatarUrl}`、`myRoles:["HOST"|...|"PLAYER"|"SUPER_ADMIN"]`、`myPermissions:["manage","review","mappool","qualifier","bracket","match","staff","view","obs"]`、`updatedAt`。
 
 生命周期合法边：
 
@@ -218,7 +224,7 @@
 }
 ```
 
-战队赛的 `entrants[].team` 为 `{id,name,tag,description,members:[{osuUserId,username,rank,bwsScore,role}]}`。
+战队赛的 `entrants[].team` 为 `{id,name,tag,description,coach:CoachInfo|null,members:[{osuUserId,username,rank,bwsScore,role}]}`，其中 `CoachInfo` 为 `{coachRegistrationId,osuUserId,username,rank}`。
 
 ## 5. 自由组队战队赛（TEAM_PREMADE）
 
@@ -248,26 +254,61 @@
 - 成员变更仅在队伍状态为 `DRAFT/PENDING/WAITLISTED/REJECTED` 时允许；`APPROVED` 后锁定。同意入队/接受邀请时校验 `ACTIVE 成员数 < teamMaxSize`。
 - 队伍审核合法边：`PENDING → APPROVED|WAITLISTED|REJECTED|WITHDRAWN`；`WAITLISTED → APPROVED|REJECTED|WITHDRAWN`；`APPROVED → WITHDRAWN`。
 - `APPROVED` 时校验 `teamMinSize ≤ ACTIVE 成员数 ≤ teamMaxSize` 并创建/激活 TEAM entrant。
-- `TeamView`：`{id, tournamentId, name, tag, description, captainOsuUserId, captainUsername, status, reviewNote, members:[{id, osuUserId, username, rank, bwsScore, memberRole, status, captain}], joinRequests: [...]|null, myRole, myJoinRequestStatus, entrantId, createdAt, updatedAt}`。
-- 公开视图不包含 INVITED 成员、joinRequests 与审核备注（`reviewNote` 仅 Staff 与本队成员可见）；`TeamSummary` 为 `{id, tournamentId, name, tag, description, captainName, status, memberCount, createdAt}`。
+- `TeamView`：`{id, tournamentId, name, tag, description, captainOsuUserId, captainUsername, coach:CoachInfo|null, status, reviewNote, members:[{id, osuUserId, username, rank, bwsScore, memberRole, status, captain}], joinRequests: [...]|null, myRole, myJoinRequestStatus, entrantId, createdAt, updatedAt}`。
+- 公开视图不包含 INVITED 成员、joinRequests 与审核备注（`reviewNote` 仅 Staff 与本队成员可见）；`TeamSummary` 为 `{id, tournamentId, name, tag, description, captainName, coach:CoachInfo|null, status, memberCount, createdAt}`。
 - `MyTeams`: `{team: TeamView|null, invitations:[{memberId, teamId, tournamentId, teamName, teamTag, inviterName, invitedAt}], joinRequests:[{requestId, teamId, teamName, status, message, createdAt}]}`。
+
+## 5.2 教练通道与战队教练绑定
+
+仅当赛事 `coachEnabled=true` 时开放；同一赛事内教练与选手/队员身份**双向互斥**（若已有 `PENDING/APPROVED/WAITLISTED` 个人报名、ACTIVE 队伍成员、待处理入队邀请或入队申请，报名教练返回 `409 ROLE_CONFLICT`，反之亦然）。教练报名无 Rank/BWS 限制，且不计入 `teamMinSize`/`teamMaxSize`。
+
+### 教练报名通道
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/tournaments/{id}/coaches/registrations` | 登录 | 提交/重新提交教练报名 `{note?}`（≤500）；201 `CoachRegistrationView`；仅 `REGISTRATION` 且窗口内 |
+| GET | `/api/tournaments/{id}/coaches/me` | 登录 | `MyCoachView`：`{registration, assignedTeam, incomingInvites, outgoingApplications}` |
+| POST | `/api/tournaments/{id}/coaches/me/withdraw` | 登录 | 撤回教练报名（已绑定队伍、已入围选秀或选秀已锁定返回 409 `WITHDRAW_LOCKED`） |
+| GET | `/api/tournaments/{id}/coaches?status=&all=false&page=1&size=20` | 公开仅 `APPROVED`；`status`/`all` 需 `review` | `PageResponse<CoachRegistrationView>` |
+| POST | `/api/tournaments/{id}/coaches/{coachRegId}/review` | HOST/ADMIN/超管（`review`） | `{status, note?}`；`REGISTRATION/QUALIFIERS`；被绑定/入围选秀时不可撤出 `APPROVED`（409 `COACH_IN_USE`） |
+| POST | `/api/tournaments/{id}/coaches/random-assign` | HOST/ADMIN/超管（`manage`） | 可选 `{approvedTeamsOnly?}`；`TEAM_PREMADE` + `coachEnabled`；1 对 1 随机抽签绑定并取消竞争提案，返回 `RandomAssignResult` |
+
+- `CoachRegistrationView`: `{id, tournamentId, osuUserId, username, rank, status, coachNote, reviewNote, reviewedAt, assignedTeamId, assignedTeamName, assignedTeamTag, createdAt, updatedAt}`（公开视图隐藏 `reviewNote`）。
+- `RandomAssignResult`: `{assignedCount, unmatchedTeams, unmatchedCoaches, assignments:[{teamId, teamName, coachRegistrationId, coachOsuUserId, coachUsername}]}`。
+
+### 传统战队赛教练匹配与指派（`TEAM_PREMADE` + `coachEnabled`）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/teams/{teamId}/coach/invite` | 队长 | 邀请已通过且未绑定的教练 `{coachRegistrationId, message?}`；201 `CoachProposalView`（`TEAM_INVITE`） |
+| POST | `/api/teams/{teamId}/coach/apply` | 已通过未绑定教练 | 申请执教队伍 `{message?}`；201 `CoachProposalView`（`COACH_APPLY`） |
+| GET | `/api/teams/{teamId}/coach/proposals` | 队长 / 绑定教练 / `review` Staff | `CoachProposalView[]` |
+| POST | `/api/teams/{teamId}/coach/proposals/{proposalId}/review` | `TEAM_INVITE`：受邀教练；`COACH_APPLY`：队长 | `{decision:"APPROVE"\|"REJECT"}`；`APPROVE` 自动取消同队/同教练其余 `PENDING` 提案 |
+| POST | `/api/teams/{teamId}/coach/proposals/{proposalId}/cancel` | 发起人 | 撤回 `PENDING` 提案 → `CANCELLED` |
+| PUT | `/api/teams/{teamId}/coach` | HOST/ADMIN/超管（`manage`） | 直接指派教练 `{coachRegistrationId}`；`REGISTRATION/QUALIFIERS`；返回 `CoachInfo` |
+| DELETE | `/api/teams/{teamId}/coach` | `manage` Staff（`REGISTRATION/QUALIFIERS`）或队长/绑定教练（`REGISTRATION` 且队伍可编辑） | 解绑教练；204 |
+
+- `CoachProposalView`: `{id, teamId, teamName, teamTag, coachRegistrationId, coachOsuUserId, coachUsername, direction, message, status, createdAt, decidedAt}`。
 
 ## 5.5 蛇形选秀战队赛（TEAM_DRAFT）
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments/{id}/draft` | 公开（非草稿） | 返回 `BoardView`（匿名隐藏 `playerNote`） |
+| GET | `/api/tournaments/{id}/draft` | 公开（非草稿） | 返回 `BoardView`（含 `draftMode`、`availableCoaches`；匿名隐藏 `playerNote`） |
 | PUT | `/api/tournaments/{id}/draft/config` | HOST/ADMIN/超管 | `{rosterSize}`（仅 `SETUP`） |
-| POST | `/api/tournaments/{id}/draft/captains` | HOST/ADMIN/超管 | `{registrationId, teamName?, teamTag?, teamDescription?}`（仅 `SETUP`），自动创建草稿战队 |
-| PATCH | `/api/tournaments/{id}/draft/captains/{captainId}` | 对应队长 / HOST / ADMIN | `{teamName, teamTag?, teamDescription?}`（`FINALIZED` 前可用） |
-| DELETE | `/api/tournaments/{id}/draft/captains/{captainId}` | HOST/ADMIN/超管 | 移除队长及其草稿队并重排顺位（仅 `SETUP`） |
-| PUT | `/api/tournaments/{id}/draft/order` | HOST/ADMIN/超管 | `{captainIds?}` 或 `{sortBy?}`（仅 `SETUP`） |
-| POST | `/api/tournaments/{id}/draft/start` | HOST/ADMIN/超管 | `SETUP → LIVE`（校验 ≥2 队长且候选池人数充足） |
-| POST | `/api/tournaments/{id}/draft/picks` | 当轮队长 / HOST / ADMIN | `{registrationId}`；管理员非本轮操作标记 `staffOverride=true` |
-| POST | `/api/tournaments/{id}/draft/picks/undo` | HOST/ADMIN/超管 | 撤销上一手（`LIVE`/`COMPLETED`），状态回到 `LIVE` |
+| POST | `/api/tournaments/{id}/draft/captains` | HOST/ADMIN/超管 | `CAPTAIN` 模式：`{registrationId, ...}`；`COACH` 模式：`{coachRegistrationId, teamName?, teamTag?, teamDescription?}`（仅 `SETUP`），自动创建草稿战队 |
+| PUT | `/api/tournaments/{id}/draft/captains/{captainId}/playing-captain` | 对应教练 / HOST / ADMIN | `{osuUserId}`（仅 `COACH` 模式且 `FINALIZED` 前）；切换队内场上队长（首签自动成为场上队长，教练始终不占参赛席位） |
+| PATCH | `/api/tournaments/{id}/draft/captains/{captainId}` | 对应队长或教练 / HOST / ADMIN | `{teamName, teamTag?, teamDescription?}`（`FINALIZED` 前可用） |
+| DELETE | `/api/tournaments/{id}/draft/captains/{captainId}` | HOST/ADMIN/超管 | 移除队长/教练及其草稿队并重排顺位（仅 `SETUP`） |
+| PUT | `/api/tournaments/{id}/draft/order` | HOST/ADMIN/超管 | `{captainIds?}` 或 `{sortBy?}`（仅 `SETUP`；`COACH` 模式禁用 `BWS_*` 与 `QUALIFIER_SEED_*`，返回 400 `INVALID_SORT`） |
+| POST | `/api/tournaments/{id}/draft/start` | HOST/ADMIN/超管 | `SETUP → LIVE`（校验 ≥2 队长/教练且候选池人数充足） |
+| POST | `/api/tournaments/{id}/draft/picks` | 当轮队长/教练 / HOST / ADMIN | `{registrationId}`；管理员非本轮操作标记 `staffOverride=true` |
+| POST | `/api/tournaments/{id}/draft/picks/undo` | HOST/ADMIN/超管 | 撤销上一手（`LIVE`/`COMPLETED`），状态回到 `LIVE`（`COACH` 模式撤回首签时自动恢复占位或顺延场上队长） |
 | POST | `/api/tournaments/{id}/draft/complete` | HOST/ADMIN/超管 | 提前结束（`LIVE → COMPLETED`，校验每队已满足最低人数） |
-| POST | `/api/tournaments/{id}/draft/reset` | HOST/ADMIN/超管 | 清空选人并回到 `SETUP`（保留队长名单与队名） |
-| POST | `/api/tournaments/{id}/draft/finalize` | HOST/ADMIN/超管 | `COMPLETED → FINALIZED`；锁定成队并创建 `TEAM` entrant（`AFTER_QUALIFIERS` 自动计算战队种子并退休 `PLAYER` entrant） |
+| POST | `/api/tournaments/{id}/draft/reset` | HOST/ADMIN/超管 | 清空选人并回到 `SETUP`（保留队长/教练名单与队名） |
+| POST | `/api/tournaments/{id}/draft/finalize` | HOST/ADMIN/超管 | `COMPLETED → FINALIZED`；锁定成队并创建 `TEAM` entrant（保留教练绑定与场上队长；`AFTER_QUALIFIERS` 自动按参赛成员平均个人种子计算战队种子并退休 `PLAYER` entrant） |
+
+- `BoardView` 新增 `draftMode` 与 `availableCoaches`；`CaptainView` 新增 `coachRegistrationId`、`coachRole`、`playingCaptainOsuUserId`、`playingCaptainUsername`（`COACH` 模式下 `registrationId` 为 null，`totalPicks = 教练数 × rosterSize`）。
 
 ## 6. 赛段、图池与 osu! 谱面元数据
 

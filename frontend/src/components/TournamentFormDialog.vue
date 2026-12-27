@@ -9,10 +9,12 @@ import { ElMessage } from 'element-plus'
 import { tournaments as tournamentsApi, errorMessage, toApiError } from '@/api'
 import {
   BRACKET_TYPES,
+  DRAFT_MODES,
   DRAFT_TIMINGS,
   RULESET_LABELS,
   SEEDING_METHODS,
   bracketTypeLabel,
+  draftModeLabel,
   draftTimingLabel,
   formatLabel,
   seedingMethodLabel,
@@ -48,6 +50,8 @@ function blank(): TournamentForm {
     ruleset: 'OSU',
     format: 'SOLO_1V1',
     draftTiming: 'BEFORE_QUALIFIERS',
+    draftMode: 'CAPTAIN',
+    coachEnabled: false,
     startDate: '',
     description: '',
     registrationOpensAt: '',
@@ -115,6 +119,10 @@ function payload(): TournamentInput {
     ruleset: form.ruleset,
     format: form.format,
     draftTiming: isDraftFormat.value ? form.draftTiming : null,
+    draftMode: isDraftFormat.value ? form.draftMode : null,
+    coachEnabled: form.format === 'TEAM_PREMADE'
+      ? Boolean(form.coachEnabled)
+      : (isDraftFormat.value && form.draftMode === 'COACH'),
     startDate: nullable(form.startDate),
     description: nullable(form.description?.trim()),
     registrationOpensAt: nullable(form.registrationOpensAt),
@@ -212,6 +220,20 @@ async function submit() {
           <p class="tm-xs tm-muted" style="margin-top: 4px">
             {{ form.draftTiming === 'AFTER_QUALIFIERS' ? tr('tournament.form.draftTimingAfterHint') : tr('tournament.form.draftTimingBeforeHint') }}
           </p>
+        </el-form-item>
+        <el-form-item v-if="isDraftFormat" :label="tr('tournament.form.draftMode')" :error="fieldErrors.draftMode">
+          <el-select v-model="form.draftMode" :disabled="!isDraft">
+            <el-option v-for="key in DRAFT_MODES" :key="key" :label="draftModeLabel(key, tr)" :value="key" />
+          </el-select>
+          <p class="tm-xs tm-muted" style="margin-top: 4px">
+            {{ form.draftMode === 'COACH' ? tr('tournament.form.draftModeCoachHint') : tr('tournament.form.draftModeCaptainHint') }}
+          </p>
+        </el-form-item>
+        <el-form-item v-if="form.format === 'TEAM_PREMADE'" :label="tr('tournament.form.coachEnabled')" :error="fieldErrors.coachEnabled">
+          <div class="tfd__switch-field">
+            <el-switch v-model="form.coachEnabled" :disabled="!isDraft" />
+            <p class="tm-xs tm-muted">{{ tr('tournament.form.coachEnabledHint') }}</p>
+          </div>
         </el-form-item>
         <el-form-item :label="tr('tournament.form.startDate')" :error="fieldErrors.startDate">
           <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" :placeholder="tr('common.pickDate')" style="width: 100%" />
@@ -329,6 +351,13 @@ async function submit() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.tfd__switch-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 @media (max-width: 560px) {

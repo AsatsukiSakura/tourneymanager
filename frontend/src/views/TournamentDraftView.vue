@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DraftPlayer, DraftCaptain } from '@/api/types'
+import type { DraftMember, DraftPlayer, DraftCaptain } from '@/api/types'
 import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,8 +13,8 @@ import { useTournamentContext } from '@/composables/tournamentContext'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, toastError } from '@/components/console/consoleContext'
-import { formatDateTime, formatDecimal, formatNumber, formatSeed } from '@/utils/format'
-import { OSU_USER_URL, draftTimingLabel } from '@/utils/labels'
+import { formatDateTime, formatDecimal, formatNumber, formatSeed, hasCjk } from '@/utils/format'
+import { OSU_USER_URL, draftModeLabel, draftTimingLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -68,6 +68,7 @@ const available = computed(() => (Array.isArray(board.value?.availablePlayers) ?
 const schedule = computed(() => (Array.isArray(board.value?.schedule) ? board.value.schedule : []))
 const canSeeNotes = computed(() => !!(board.value?.canManage || board.value?.isCaptain))
 const isAfterQualifiers = computed(() => board.value?.draftTiming === 'AFTER_QUALIFIERS')
+const isCoachDraft = computed(() => board.value?.draftMode === 'COACH')
 
 const scheduleRounds = computed(() => {
   const map = new Map()
@@ -195,9 +196,35 @@ async function saveTeam() {
   }
 }
 
+/* --------------------------------------------------- playing captain */
+const settingCapKey = ref('')
+
+async function setPlayingCaptain(cap: DraftCaptain, member: DraftMember) {
+  const tournament = t.value
+  if (!tournament || !isCoachDraft.value || !canEditCaptain(cap) || settingCapKey.value) return
+  const ok = await confirmAction(
+    tr('draft.setPlayingCaptainConfirm', { name: member.username, team: cap.teamName }),
+    tr('draft.setPlayingCaptainTitle'),
+    { confirmText: tr('draft.setPlayingCaptain'), type: 'info' },
+  )
+  if (!ok) return
+  settingCapKey.value = `${cap.id}-${member.osuUserId}`
+  try {
+    const res = await draftApi.setPlayingCaptain(tournament.id, cap.id, member.osuUserId)
+    req.data.value = res
+    ElMessage.success(tr('draft.setPlayingCaptainSuccess', { name: member.username }))
+  } catch (error) {
+    toastError(error, tr('common.operationFailed'))
+    load()
+  } finally {
+    settingCapKey.value = ''
+  }
+}
+
 function openSlotsCount(cap: DraftCaptain) {
   const target = board.value?.rosterSize ?? 2
-  const current = Array.isArray(cap.members) ? cap.members.length : 1
+  const defaultCurrent = isCoachDraft.value ? 0 : 1
+  const current = Array.isArray(cap.members) ? cap.members.length : defaultCurrent
   return Math.max(0, target - current)
 }
 </script>
@@ -221,6 +248,7 @@ function openSlotsCount(cap: DraftCaptain) {
           <div class="dr__hero-top">
             <div class="cluster">
               <StatusStamp type="draft" :status="board.status" size="lg" />
+              <span class="dr__mode tm-num">{{ draftModeLabel(board.draftMode, tr) }}</span>
               <span class="dr__timing tm-num">{{ draftTimingLabel(board.draftTiming, tr) }}</span>
               <span v-if="isLive" class="dr__poll tm-xs">
                 <span class="dr__poll-dot" aria-hidden="true" />
@@ -249,10 +277,10 @@ function openSlotsCount(cap: DraftCaptain) {
                 <p class="tm-eyebrow dr__hero-eyebrow">{{ tr('draft.onTheClock') }}</p>
                 <div class="dr__clock-team">
                   <span v-if="currentTurn.teamTag" class="dr__clock-tag tm-num">{{ currentTurn.teamTag }}</span>
-                  <h2 class="dr__clock-name break-anywhere">{{ currentTurn.teamName }}</h2>
+                  <h2 class="dr__clock-name break-anywhere" :class="{ 'has-cjk': hasCjk(currentTurn.teamName) }">{{ currentTurn.teamName }}</h2>
                 </div>
                 <p class="dr__clock-sub">
-                  <span>{{ tr('common.captain') }} <strong>{{ currentTurn.captainUsername }}</strong></span>
+                  <span>{{ isCoachDraft ? tr('common.coach') : tr('common.captain') }} <strong>{{ currentTurn.captainUsername }}</strong></span>
                   <span class="dr__clock-sep" aria-hidden="true">·</span>
                   <span class="tm-num">{{ tr('draft.roundPick', { round: currentTurn.roundNumber, pickInRound: currentTurn.pickInRound }) }}</span>
                   <span class="dr__clock-sep" aria-hidden="true">·</span>
@@ -268,15 +296,16 @@ function openSlotsCount(cap: DraftCaptain) {
             <template v-else-if="board.status === 'SETUP'">
               <div class="dr__clock">
                 <p class="tm-eyebrow dr__hero-eyebrow">SETUP</p>
-                <h2 class="dr__clock-name">{{ tr('draft.waitingStartTitle') }}</h2>
+                <h2 class="dr__clock-name" :class="{ 'has-cjk': hasCjk(tr('draft.waitingStartTitle')) }">{{ tr('draft.waitingStartTitle') }}</h2>
                 <p class="dr__clock-sub">{{ tr('draft.waitingStartDesc') }}</p>
+                <p class="dr__clock-mode tm-xs">{{ isCoachDraft ? tr('draft.draftModeCoachDesc') : tr('draft.draftModeCaptainDesc') }}</p>
               </div>
             </template>
 
             <template v-else-if="board.status === 'COMPLETED'">
               <div class="dr__clock">
                 <p class="tm-eyebrow dr__hero-eyebrow">COMPLETED</p>
-                <h2 class="dr__clock-name">{{ tr('draft.completedTitle') }}</h2>
+                <h2 class="dr__clock-name" :class="{ 'has-cjk': hasCjk(tr('draft.completedTitle')) }">{{ tr('draft.completedTitle') }}</h2>
                 <p class="dr__clock-sub">{{ tr('draft.completedDesc') }}</p>
               </div>
             </template>
@@ -284,7 +313,7 @@ function openSlotsCount(cap: DraftCaptain) {
             <template v-else>
               <div class="dr__clock">
                 <p class="tm-eyebrow dr__hero-eyebrow">FINALIZED</p>
-                <h2 class="dr__clock-name">{{ tr('draft.finalizedTitle') }}</h2>
+                <h2 class="dr__clock-name" :class="{ 'has-cjk': hasCjk(tr('draft.finalizedTitle')) }">{{ tr('draft.finalizedTitle') }}</h2>
                 <p class="dr__clock-sub">{{ tr('draft.finalizedDesc') }}</p>
               </div>
             </template>
@@ -293,7 +322,7 @@ function openSlotsCount(cap: DraftCaptain) {
           <dl class="dr__stats">
             <div><dt>{{ tr('draft.progress') }}</dt><dd class="tm-num">{{ board.picksMade }} / {{ board.totalPicks }}</dd></div>
             <div><dt>{{ tr('draft.rosterTarget') }}</dt><dd class="tm-num">{{ tr('draft.rosterUnit', { n: board.rosterSize }) }}</dd></div>
-            <div><dt>{{ tr('draft.captainsCount') }}</dt><dd class="tm-num">{{ captains.length }}</dd></div>
+            <div><dt>{{ isCoachDraft ? tr('draft.console.coachCount') : tr('draft.captainsCount') }}</dt><dd class="tm-num">{{ captains.length }}</dd></div>
             <div><dt>{{ tr('draft.poolRemaining') }}</dt><dd class="tm-num">{{ board.availablePoolCount }}</dd></div>
           </dl>
         </section>
@@ -301,9 +330,16 @@ function openSlotsCount(cap: DraftCaptain) {
         <!-- Turn highlight banner -->
         <div v-if="canPickNow && currentTurn" class="dr__banner" :class="{ 'is-override': isOverridePick }" role="status">
           <TmIcon :name="isOverridePick ? 'shield' : 'star'" :size="18" />
-          <div>
-            <strong>{{ isOverridePick ? tr('draft.staffTurnTitle') : tr('draft.yourTurnTitle') }}</strong>
-            <p class="tm-sm">
+          <div class="dr__banner-body">
+            <div class="dr__banner-head">
+              <strong>{{ isOverridePick ? tr('draft.staffTurnTitle') : tr('draft.yourTurnTitle') }}</strong>
+              <StatusStamp
+                :kind="isOverridePick ? 'warning' : 'signal'"
+                :label="isOverridePick ? tr('draft.overrideBadge') : tr('draft.slotCurrent')"
+                size="sm"
+              />
+            </div>
+            <p class="tm-sm" :class="{ 'tm-secondary': !isOverridePick }">
               {{ isOverridePick
                 ? tr('draft.staffTurnDesc', { team: currentTurn.teamName, captain: currentTurn.captainUsername })
                 : tr('draft.yourTurnDesc', { team: currentTurn.teamName }) }}
@@ -375,6 +411,22 @@ function openSlotsCount(cap: DraftCaptain) {
               </div>
               <p v-if="cap.teamDescription" class="tm-xs tm-secondary dr__team-desc">{{ cap.teamDescription }}</p>
 
+              <div v-if="isCoachDraft" class="dr__coach-row">
+                <UserAvatar :name="cap.username" :size="24" />
+                <div class="dr__member-info">
+                  <a
+                    v-if="OSU_USER_URL(cap.osuUserId)"
+                    :href="OSU_USER_URL(cap.osuUserId) ?? undefined"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="dr__member-name dr__coach-link"
+                  >{{ cap.username }}</a>
+                  <span v-else class="dr__member-name">{{ cap.username }}</span>
+                  <span v-if="cap.rank != null" class="tm-xs tm-muted tm-num">#{{ formatNumber(cap.rank) }}</span>
+                </div>
+                <StatusStamp kind="accent" :label="tr('draft.coachBadge')" size="sm" />
+              </div>
+
               <ul class="dr__members">
                 <li v-for="m in cap.members" :key="m.osuUserId" class="dr__member" :class="{ 'is-cap': m.role === 'CAPTAIN' }">
                   <UserAvatar :name="m.username" :size="26" />
@@ -386,10 +438,25 @@ function openSlotsCount(cap: DraftCaptain) {
                     </span>
                   </div>
                   <div class="dr__member-tags">
-                    <StatusStamp v-if="m.role === 'CAPTAIN'" kind="accent" :label="tr('draft.captainBadge')" size="sm" />
+                    <StatusStamp
+                      v-if="m.role === 'CAPTAIN'"
+                      kind="accent"
+                      :label="isCoachDraft ? tr('draft.playingCaptainBadge') : tr('draft.captainBadge')"
+                      size="sm"
+                    />
                     <template v-else>
                       <span v-if="m.pickNumber != null" class="dr__pbadge tm-num">P{{ m.pickNumber }}</span>
                       <StatusStamp v-if="m.staffOverride" kind="warning" :label="tr('draft.overrideBadge')" size="sm" />
+                      <TmButton
+                        v-if="isCoachDraft && canEditCaptain(cap)"
+                        size="sm"
+                        variant="ghost"
+                        :loading="settingCapKey === `${cap.id}-${m.osuUserId}`"
+                        :disabled="!!settingCapKey"
+                        @click="setPlayingCaptain(cap, m)"
+                      >
+                        {{ tr('draft.setPlayingCaptain') }}
+                      </TmButton>
                     </template>
                   </div>
                 </li>
@@ -398,6 +465,9 @@ function openSlotsCount(cap: DraftCaptain) {
                   <span class="tm-xs tm-muted">{{ tr('draft.emptySlot') }}</span>
                 </li>
               </ul>
+              <p v-if="isCoachDraft && cap.members.length && !cap.members.some((m) => m.role === 'CAPTAIN')" class="tm-xs tm-muted">
+                {{ tr('draft.noPlayingCaptainYet') }}
+              </p>
             </li>
           </ul>
         </section>
@@ -524,11 +594,11 @@ function openSlotsCount(cap: DraftCaptain) {
                   <td>
                     <StatusStamp
                       :kind="pk.staffOverride ? 'warning' : 'accent'"
-                      :label="pk.staffOverride ? tr('draft.overrideBadge') : tr('draft.selfPick')"
+                      :label="pk.staffOverride ? tr('draft.overrideBadge') : (isCoachDraft ? tr('draft.coachPick') : tr('draft.selfPick'))"
                       size="sm"
                     />
                   </td>
-                  <td class="align-right tm-num tm-xs">{{ formatDateTime(pk.createdAt) }}</td>
+                  <td class="align-right tm-num tm-xs">{{ formatDateTime(pk.createdAt) }} UTC+8</td>
                 </tr>
               </tbody>
             </table>
@@ -584,6 +654,16 @@ function openSlotsCount(cap: DraftCaptain) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.dr__mode {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: var(--radius-stamp);
+  background: rgba(243, 241, 234, 0.08);
+  border: 1px solid var(--obs-line);
+  color: var(--obs-text);
 }
 
 .dr__timing {
@@ -654,10 +734,15 @@ function openSlotsCount(cap: DraftCaptain) {
 }
 
 .dr__clock-name {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.5rem);
   font-weight: 800;
-  line-height: 1.05;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.dr__clock-name.has-cjk {
+  letter-spacing: normal;
 }
 
 .dr__clock-sub {
@@ -668,6 +753,10 @@ function openSlotsCount(cap: DraftCaptain) {
   font-size: 0.9375rem;
   color: var(--obs-text);
   opacity: 0.86;
+}
+
+.dr__clock-mode {
+  color: var(--obs-muted);
 }
 
 .dr__clock-sep {
@@ -726,25 +815,42 @@ function openSlotsCount(cap: DraftCaptain) {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 14px 18px 14px 20px;
   border-radius: var(--radius-panel);
-  background: var(--signal);
-  color: var(--text-on-signal);
-  border: 1px solid var(--text-on-signal);
-  box-shadow: 4px 4px 0 var(--obs-plate-solid);
+  background: var(--signal-soft);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--signal-strong);
 }
 
-:global([data-theme='dark']) .dr__banner,
-:global(html.dark) .dr__banner {
-  box-shadow: none;
-  border-color: var(--signal-strong);
+.dr__banner > .tm-icon {
+  color: var(--signal-text);
+  margin-top: 2px;
+}
+
+.dr__banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dr__banner-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .dr__banner.is-override {
   background: var(--warning-bg);
   color: var(--warning-text);
   border-color: var(--warning-border);
-  box-shadow: none;
+  border-left: 4px solid var(--warning);
+}
+
+.dr__banner.is-override > .tm-icon {
+  color: var(--warning-text);
 }
 
 /* Snake Order Rail */
@@ -802,12 +908,10 @@ function openSlotsCount(cap: DraftCaptain) {
   border-radius: 0;
   background: var(--signal);
   color: var(--text-on-signal);
-  box-shadow: 4px 4px 0 var(--obs-plate-solid);
 }
 
 :global([data-theme='dark']) .dr__slot.is-current,
 :global(html.dark) .dr__slot.is-current {
-  box-shadow: none;
   border-color: var(--signal-strong);
 }
 
@@ -915,6 +1019,24 @@ function openSlotsCount(cap: DraftCaptain) {
   overflow-wrap: anywhere;
 }
 
+.dr__coach-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+
+.dr__coach-link {
+  color: var(--text);
+}
+
+.dr__coach-link:hover {
+  color: var(--accent-text);
+}
+
 .dr__members {
   display: flex;
   flex-direction: column;
@@ -923,8 +1045,9 @@ function openSlotsCount(cap: DraftCaptain) {
 
 .dr__member {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 7px 10px;
   border-radius: var(--radius-control);
   background: var(--surface-2);
@@ -968,6 +1091,7 @@ function openSlotsCount(cap: DraftCaptain) {
 
 .dr__member-tags {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   flex: none;

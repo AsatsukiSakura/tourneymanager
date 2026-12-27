@@ -26,6 +26,8 @@ const route = useRoute()
 const t = computed(() => ctx?.detail.value || null)
 const isPremade = computed(() => t.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
+const isCoachDraft = computed(() => isDraftFormat.value && t.value?.draftMode === 'COACH')
+const coachEnabled = computed(() => !!t.value?.coachEnabled)
 
 const mine = useAsync((id: ApiId, signal: AbortSignal) => registrationsApi.mine(id, { signal }))
 const registration = computed(() => mine.data.value?.registration || null)
@@ -106,7 +108,7 @@ async function submit() {
     const res = await registrationsApi.register(t.value.id, {
       rank,
       badgeCount: Math.trunc(badgeCount),
-      captainVolunteer: isDraftFormat.value ? Boolean(form.captainVolunteer) : false,
+      captainVolunteer: isDraftFormat.value && !isCoachDraft.value ? Boolean(form.captainVolunteer) : false,
       note: form.note.trim() || null,
     })
     mine.data.value = { registration: res }
@@ -202,7 +204,7 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
                 <p class="reg__name">{{ registration.username }}</p>
                 <p class="tm-xs tm-muted tm-num">osu! #{{ registration.osuUserId }}</p>
               </div>
-              <StatusStamp v-if="isDraftFormat && registration.captainVolunteer" kind="signal" :label="tr('tournament.registration.captainVolunteerBadge')" size="sm" />
+              <StatusStamp v-if="isDraftFormat && !isCoachDraft && registration.captainVolunteer" kind="signal" :label="tr('tournament.registration.captainVolunteerBadge')" size="sm" />
               <StatusStamp type="registration" :status="registration.status" size="lg" />
             </div>
             <p class="reg__status-text">{{ statusCopy[registration.status] || '' }}</p>
@@ -241,7 +243,7 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
               <ul v-if="eligibilityIssues.length" class="reg__issues" role="status">
                 <li v-for="i in eligibilityIssues" :key="i"><TmIcon name="alert" :size="14" /> {{ i }}</li>
               </ul>
-              <el-form-item v-if="isDraftFormat" :label="tr('tournament.registration.captainVolunteerLabel')">
+              <el-form-item v-if="isDraftFormat && !isCoachDraft" :label="tr('tournament.registration.captainVolunteerLabel')">
                 <div>
                   <el-checkbox v-model="form.captainVolunteer">{{ tr('tournament.registration.captainVolunteerLabel') }}</el-checkbox>
                   <p class="tm-xs tm-muted" style="margin-top: 2px">{{ tr('tournament.registration.captainVolunteerHint') }}</p>
@@ -282,6 +284,17 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
           <li><span class="tm-num">02</span><div><strong>{{ tr('tournament.registration.step2Title') }}</strong><p>{{ tr('tournament.registration.step2Desc') }}</p></div></li>
           <li><span class="tm-num">03</span><div><strong>{{ tr('tournament.registration.step3Title') }}</strong><p>{{ tr('tournament.registration.step3Desc') }}</p></div></li>
         </ol>
+      </section>
+      <section v-if="coachEnabled" class="panel panel--pad reg__coach">
+        <div class="reg__coach-head">
+          <TmIcon name="flag" :size="18" class="reg__coach-icon" />
+          <p class="tm-eyebrow">{{ tr('tournament.registration.coachChannelTitle') }}</p>
+        </div>
+        <p class="tm-sm tm-secondary">{{ tr('tournament.registration.coachChannelDesc') }}</p>
+        <p class="tm-xs tm-muted">{{ tr('tournament.registration.mutualExclusionHint') }}</p>
+        <TmButton variant="secondary" size="sm" block :to="{ name: 'tournament-coaches', params: { id: String(t.id) } }" icon-right="arrowRight">
+          {{ tr('tournament.registration.goToCoaches') }}
+        </TmButton>
       </section>
       <section v-if="t.registrationOpensAt || t.registrationClosesAt" class="panel panel--pad reg__window">
         <p class="tm-eyebrow">{{ tr('tournament.registration.windowEyebrow') }}</p>
@@ -490,6 +503,24 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.reg__coach {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+}
+
+.reg__coach-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reg__coach-icon {
+  color: var(--accent-text);
 }
 
 @media (max-width: 1023px) {

@@ -32,6 +32,12 @@ export const DRAFT_TIMING_LABEL_KEYS = {
   AFTER_QUALIFIERS: 'labels.draftTiming.AFTER_QUALIFIERS',
 }
 
+export const DRAFT_MODES = ['CAPTAIN', 'COACH'] as const
+export const DRAFT_MODE_LABEL_KEYS = {
+  CAPTAIN: 'labels.draftMode.CAPTAIN',
+  COACH: 'labels.draftMode.COACH',
+}
+
 export const DRAFT_STATUSES = ['SETUP', 'LIVE', 'COMPLETED', 'FINALIZED'] as const
 export const DRAFT_STATUS_LABEL_KEYS = {
   SETUP: 'labels.draftStatus.SETUP',
@@ -53,6 +59,8 @@ export const DRAFT_ORDER_SORTS = [
   'BWS_DESC',
   'QUALIFIER_SEED_ASC',
   'QUALIFIER_SEED_DESC',
+  'REGISTERED_ASC',
+  'RANDOM',
 ] as const
 export const DRAFT_ORDER_SORT_LABEL_KEYS = {
   RANK_ASC: 'labels.draftOrderSort.RANK_ASC',
@@ -61,6 +69,8 @@ export const DRAFT_ORDER_SORT_LABEL_KEYS = {
   BWS_DESC: 'labels.draftOrderSort.BWS_DESC',
   QUALIFIER_SEED_ASC: 'labels.draftOrderSort.QUALIFIER_SEED_ASC',
   QUALIFIER_SEED_DESC: 'labels.draftOrderSort.QUALIFIER_SEED_DESC',
+  REGISTERED_ASC: 'labels.draftOrderSort.REGISTERED_ASC',
+  RANDOM: 'labels.draftOrderSort.RANDOM',
 }
 
 export const TOURNAMENT_STATUSES = ['DRAFT', 'REGISTRATION', 'QUALIFIERS', 'BRACKET', 'COMPLETED', 'ARCHIVED'] as const
@@ -238,6 +248,7 @@ export const BAN_PICK_PHASE_LABEL_KEYS = {
 
 export const ROLE_LABEL_KEYS = {
   ...STAFF_ROLE_LABEL_KEYS,
+  COACH: 'labels.role.COACH',
   PLAYER: 'labels.role.PLAYER',
   SUPER_ADMIN: 'labels.role.SUPER_ADMIN',
 }
@@ -257,6 +268,7 @@ export function labelOf(map: Record<string, string> | null, key: LabelKey, fallb
 export const formatLabel = (key: LabelKey, tFn: Translate = t) => labelOf(FORMAT_LABEL_KEYS, key, '—', tFn)
 export const formatShortLabel = (key: LabelKey, tFn: Translate = t) => labelOf(FORMAT_SHORT_KEYS, key, '', tFn)
 export const draftTimingLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_TIMING_LABEL_KEYS, key, '—', tFn)
+export const draftModeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_MODE_LABEL_KEYS, key, '—', tFn)
 export const draftStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_STATUS_LABEL_KEYS, key, '—', tFn)
 export const draftOrderSortLabel = (key: LabelKey, tFn: Translate = t) => labelOf(DRAFT_ORDER_SORT_LABEL_KEYS, key, '—', tFn)
 export const tournamentStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(TOURNAMENT_STATUS_LABEL_KEYS, key, '—', tFn)

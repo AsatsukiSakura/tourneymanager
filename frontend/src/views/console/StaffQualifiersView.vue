@@ -254,7 +254,7 @@ function refresh() {
 
 <template>
   <div class="qv">
-    <SectionHeading index="05" :eyebrow="tr('console.qualifiers.eyebrow')" :title="tr('console.qualifiers.title')" :description="tr('console.qualifiers.desc')">
+    <SectionHeading :index="c.sectionIndex('console-qualifiers', '05')" :eyebrow="tr('console.qualifiers.eyebrow')" :title="tr('console.qualifiers.title')" :description="tr('console.qualifiers.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="sessionsReq.loading.value || stagesReq.loading.value" @click="refresh">{{ tr('common.refresh') }}</TmButton>
         <TmButton v-if="canQualifier && qStage" size="sm" variant="primary" icon-left="plus" @click="openCreate">{{ tr('console.qualifiers.newSession') }}</TmButton>

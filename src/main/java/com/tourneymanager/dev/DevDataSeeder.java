@@ -6,6 +6,8 @@ import com.tourneymanager.bracket.BracketSection;
 import com.tourneymanager.bracket.BracketService;
 import com.tourneymanager.bracket.GameStatus;
 import com.tourneymanager.bracket.MatchStatus;
+import com.tourneymanager.coach.CoachRegistration;
+import com.tourneymanager.coach.CoachRegistrationMapper;
 import com.tourneymanager.config.TourneyProperties;
 import com.tourneymanager.draft.DraftService;
 import com.tourneymanager.draft.DraftSession;
@@ -81,10 +83,12 @@ public class DevDataSeeder {
     private final TeamJoinRequestMapper joinRequestMapper;
     private final DraftService draftService;
     private final DraftSessionMapper draftSessionMapper;
+    private final CoachRegistrationMapper coachRegistrationMapper;
 
-    private static final Map<Long, Integer> PLAYER_RANKS = Map.of(
-            2001L, 1180, 2002L, 2450, 2003L, 3320, 2004L, 4105,
-            2005L, 5210, 2006L, 6730, 2007L, 8020, 2008L, 9540);
+    private static final Map<Long, Integer> PLAYER_RANKS = Map.ofEntries(
+            Map.entry(2001L, 1180), Map.entry(2002L, 2450), Map.entry(2003L, 3320), Map.entry(2004L, 4105),
+            Map.entry(2005L, 5210), Map.entry(2006L, 6730), Map.entry(2007L, 8020), Map.entry(2008L, 9540),
+            Map.entry(3001L, 420), Map.entry(3002L, 890), Map.entry(3003L, 1560));
 
     @EventListener(ApplicationReadyEvent.class)
     public void seed() {
@@ -119,6 +123,7 @@ public class DevDataSeeder {
         seedSoloCup(users, host);
         seedTeamClash(users, host);
         seedDraftCup(users, host);
+        seedCoachDraftCup(users, host);
         seedArchivedEvent(host);
         log.info("Dev demo data seeded");
     }
@@ -287,6 +292,7 @@ public class DevDataSeeder {
         t.setSeedingMethod(SeedingMethod.AVG_RANK);
         t.setBracketType(BracketType.SINGLE_ELIMINATION);
         t.setStatus(TournamentStatus.REGISTRATION);
+        t.setCoachEnabled(true);
         tournamentMapper.insert(t);
         grantDemoStaff(t.getId(), users, host);
 
@@ -304,6 +310,15 @@ public class DevDataSeeder {
         entrant.setDisplayName(comet.getName());
         entrant.setStatus("ACTIVE");
         entrantMapper.insert(entrant);
+
+        // Seed coaches: CoachRen approved & bound to Comet Club, CoachKira approved unbound, CoachSaki pending.
+        CoachRegistration coachRen = seedCoachRegistration(t.getId(), users.get(3001L), host.getId(),
+                RegistrationStatus.APPROVED, "多年 OWC 战术复盘与图池 BP 经验。");
+        teamMapper.updateCoach(comet.getId(), users.get(3001L).getId(), coachRen.getId());
+        seedCoachRegistration(t.getId(), users.get(3002L), host.getId(),
+                RegistrationStatus.APPROVED, "擅长带新人战队，擅长 HD/HR 赛前训练。");
+        seedCoachRegistration(t.getId(), users.get(3003L), host.getId(),
+                RegistrationStatus.PENDING, "申请担任教练，周末晚均可带队。");
 
         Team aurora = team(t.getId(), "Aurora Line", "AUR", users.get(2001L), TeamStatus.PENDING);
         addMember(aurora, users.get(2001L), TeamMemberRole.CAPTAIN, TeamMemberStatus.ACTIVE, null);
@@ -326,6 +341,8 @@ public class DevDataSeeder {
     private void seedDraftCup(Map<Long, User> users, User host) {
         Tournament t = baseTournament("Summer Snake Draft 2026", Ruleset.OSU, TournamentFormat.TEAM_DRAFT, host);
         t.setDraftTiming(DraftTiming.AFTER_QUALIFIERS);
+        t.setDraftMode(DraftMode.CAPTAIN);
+        t.setCoachEnabled(false);
         t.setDescription("""
                 蛇形选秀演示赛事（资格赛后选秀）：8 名选手先打个人资格赛定级，再由队长按蛇形顺位挑选队友成队（2–3 人）。
                 当前选秀进行中（LIVE），第 1 顺位 Solar Flare 已完成选人，轮到第 2 顺位 Cobalt Pulse（Haru / 2002）选人。
@@ -417,15 +434,94 @@ public class DevDataSeeder {
         qualifierService.generateSeedingUnchecked(t, qualifiers.getId(), SeedingMethod.Z_SCORE);
 
         draftService.addCaptainUnchecked(t, new DraftService.AddCaptainCommand(
-                regByOsuId.get(2001L).getId(), "Solar Flare", "SLR", "演示选秀战队 #1"), host.getId());
+                regByOsuId.get(2001L).getId(), null, "Solar Flare", "SLR", "演示选秀战队 #1"), host.getId());
         draftService.addCaptainUnchecked(t, new DraftService.AddCaptainCommand(
-                regByOsuId.get(2002L).getId(), "Cobalt Pulse", "CBP", "演示选秀战队 #2"), host.getId());
+                regByOsuId.get(2002L).getId(), null, "Cobalt Pulse", "CBP", "演示选秀战队 #2"), host.getId());
         DraftSession draftSession = draftSessionMapper.findByTournamentId(t.getId()).orElseThrow();
         draftSession.setRosterSize(3);
         draftSessionMapper.update(draftSession);
         draftService.startUnchecked(t);
-        // Pick #1 completed by captain 2001; Pick #2 is on the clock for captain 2002 (Haru).
+        // Pick #1 completed by captain 2001; Pick #2 is on the clock for captain 2002 (KuroHane).
         draftService.makePickUnchecked(t, regByOsuId.get(2003L).getId(), users.get(2001L).getId(), false);
+    }
+
+    private void seedCoachDraftCup(Map<Long, User> users, User host) {
+        Tournament t = baseTournament("Autumn Coach Draft 2026", Ruleset.OSU, TournamentFormat.TEAM_DRAFT, host);
+        t.setDraftTiming(DraftTiming.BEFORE_QUALIFIERS);
+        t.setDraftMode(DraftMode.COACH);
+        t.setCoachEnabled(true);
+        t.setDescription("""
+                教练选秀演示赛事（资格赛前选秀）：2 位非参赛教练 CoachRen / CoachKira 按蛇形顺位从 6 名选手中组建 3 人战队。
+                当前选秀进行中（LIVE），CoachRen 已完成第 1 顺位选人（AoiSora 自动设为场上队长），轮到 CoachKira（3002）选人。
+                """.strip());
+        t.setStartDate(LocalDate.of(2027, 9, 18));
+        t.setTeamMinSize(2);
+        t.setTeamMaxSize(3);
+        t.setMinRank(1);
+        t.setMaxRank(20000);
+        t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setBracketType(BracketType.SINGLE_ELIMINATION);
+        t.setStatus(TournamentStatus.REGISTRATION);
+        tournamentMapper.insert(t);
+        grantDemoStaff(t.getId(), users, host);
+
+        Map<Long, Registration> regByOsuId = new LinkedHashMap<>();
+        for (long osuId = 2001; osuId <= 2006; osuId++) {
+            User player = users.get(osuId);
+            Registration reg = new Registration();
+            reg.setTournamentId(t.getId());
+            reg.setUserId(player.getId());
+            reg.setOsuUserId(osuId);
+            reg.setUsername(player.getUsername());
+            reg.setRankValue(PLAYER_RANKS.get(osuId));
+            reg.setBadgeCount(osuId == 2001 ? 1 : 0);
+            reg.setBwsScore(BwsCalculator.calculate(reg.getRankValue(), reg.getBadgeCount()));
+            reg.setStatus(RegistrationStatus.PENDING);
+            reg.setCaptainVolunteer(false);
+            reg.setPlayerNote(osuId % 2 == 0 ? "主打 HD/FM，配合度高。" : "主打 NM/HR，稳定性佳。");
+            registrationMapper.insert(reg);
+            reg.setStatus(RegistrationStatus.APPROVED);
+            reg.setReviewNote("演示数据：自动通过");
+            reg.setReviewedByUserId(host.getId());
+            registrationMapper.review(reg);
+            regByOsuId.put(osuId, reg);
+        }
+
+        CoachRegistration coachRenReg = seedCoachRegistration(t.getId(), users.get(3001L), host.getId(),
+                RegistrationStatus.APPROVED, "注重基本功与临场 BP。");
+        CoachRegistration coachKiraReg = seedCoachRegistration(t.getId(), users.get(3002L), host.getId(),
+                RegistrationStatus.APPROVED, "偏爱均衡型阵容与节奏图储备。");
+
+        draftService.addCaptainUnchecked(t, new DraftService.AddCaptainCommand(
+                null, coachRenReg.getId(), "Crimson Tactics", "CRM", "演示教练选秀战队 #1"), host.getId());
+        draftService.addCaptainUnchecked(t, new DraftService.AddCaptainCommand(
+                null, coachKiraReg.getId(), "Emerald Mind", "EMR", "演示教练选秀战队 #2"), host.getId());
+        DraftSession draftSession = draftSessionMapper.findByTournamentId(t.getId()).orElseThrow();
+        draftSession.setRosterSize(3);
+        draftSessionMapper.update(draftSession);
+        draftService.startUnchecked(t);
+        // Pick #1 completed by CoachRen (3001) picking AoiSora (2001) as playing captain; Pick #2 on the clock for CoachKira (3002).
+        draftService.makePickUnchecked(t, regByOsuId.get(2001L).getId(), users.get(3001L).getId(), false);
+    }
+
+    private CoachRegistration seedCoachRegistration(long tournamentId, User coachUser, long hostId,
+                                                    RegistrationStatus status, String note) {
+        CoachRegistration reg = new CoachRegistration();
+        reg.setTournamentId(tournamentId);
+        reg.setUserId(coachUser.getId());
+        reg.setOsuUserId(coachUser.getOsuUserId());
+        reg.setUsername(coachUser.getUsername());
+        reg.setRankValue(PLAYER_RANKS.get(coachUser.getOsuUserId()));
+        reg.setCoachNote(note);
+        reg.setStatus(RegistrationStatus.PENDING);
+        coachRegistrationMapper.insert(reg);
+        if (status != RegistrationStatus.PENDING) {
+            reg.setStatus(status);
+            reg.setReviewNote("演示数据：自动通过");
+            reg.setReviewedByUserId(hostId);
+            coachRegistrationMapper.review(reg);
+        }
+        return reg;
     }
 
     private void seedArchivedEvent(User host) {
@@ -450,6 +546,7 @@ public class DevDataSeeder {
         t.setDescription("");
         t.setSeedingMethod(SeedingMethod.Z_SCORE);
         t.setBracketType(BracketType.SINGLE_ELIMINATION);
+        t.setCoachEnabled(false);
         t.setCreatorUserId(host.getId());
         return t;
     }

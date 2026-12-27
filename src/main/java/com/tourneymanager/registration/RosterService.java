@@ -1,5 +1,8 @@
 package com.tourneymanager.registration;
 
+import com.tourneymanager.coach.CoachRegistration;
+import com.tourneymanager.coach.CoachRegistrationMapper;
+import com.tourneymanager.coach.CoachService;
 import com.tourneymanager.common.ApiException;
 import com.tourneymanager.team.Team;
 import com.tourneymanager.team.TeamMapper;
@@ -24,12 +27,14 @@ public class RosterService {
     private final RegistrationMapper registrationMapper;
     private final TeamMapper teamMapper;
     private final TeamMemberMapper teamMemberMapper;
+    private final CoachRegistrationMapper coachRegistrationMapper;
     private final TournamentService tournamentService;
 
     public record MemberView(long osuUserId, String username, Integer rank, BigDecimal bwsScore, String role) {
     }
 
-    public record TeamInfo(long id, String name, String tag, String description, List<MemberView> members) {
+    public record TeamInfo(long id, String name, String tag, String description,
+                           CoachService.CoachInfo coach, List<MemberView> members) {
     }
 
     public record RosterEntry(long entrantId, Integer seed, String kind, String displayName, Long osuUserId,
@@ -66,7 +71,14 @@ public class RosterService {
                         .map(m -> new MemberView(m.getOsuUserId(), m.getUsername(), m.getRankValue(),
                                 m.getBwsScore(), m.getMemberRole().name()))
                         .toList();
-                TeamInfo info = new TeamInfo(team.getId(), team.getName(), team.getTag(), team.getDescription(), members);
+                CoachService.CoachInfo coachInfo = null;
+                if (team.getCoachRegistrationId() != null) {
+                    CoachRegistration cr = coachRegistrationMapper.findById(team.getCoachRegistrationId()).orElse(null);
+                    if (cr != null) {
+                        coachInfo = new CoachService.CoachInfo(cr.getId(), cr.getOsuUserId(), cr.getUsername(), cr.getRankValue());
+                    }
+                }
+                TeamInfo info = new TeamInfo(team.getId(), team.getName(), team.getTag(), team.getDescription(), coachInfo, members);
                 entries.add(new RosterEntry(entrant.getId(), entrant.getSeedValue(), "TEAM",
                         entrant.getDisplayName(), null, null, null, info));
             }

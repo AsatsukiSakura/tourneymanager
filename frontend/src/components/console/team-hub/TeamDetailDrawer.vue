@@ -126,6 +126,16 @@ async function join() {
         <span v-if="team.tag" class="td__tag tm-num">{{ team.tag }}</span>
         <StatusStamp type="team" :status="team.status" size="sm" />
         <span class="tm-xs tm-muted">{{ t('team.drawer.captainLabel') }} <strong>{{ team.captainUsername || '—' }}</strong></span>
+        <span v-if="team.coach" class="td__coach tm-xs tm-muted">
+          <StatusStamp kind="accent" :label="t('common.coach')" size="sm" />
+          <a
+            v-if="OSU_USER_URL(team.coach.osuUserId)"
+            :href="OSU_USER_URL(team.coach.osuUserId) ?? undefined"
+            target="_blank"
+            rel="noopener noreferrer"
+          ><strong>{{ team.coach.username }}</strong></a>
+          <strong v-else>{{ team.coach.username }}</strong>
+        </span>
       </div>
       <p v-if="team.description" class="td__desc">{{ team.description }}</p>
 
@@ -192,6 +202,20 @@ async function join() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
+}
+
+.td__coach {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.td__coach a {
+  color: var(--text);
+}
+
+.td__coach a:hover {
+  color: var(--accent-text);
 }
 
 .td__tag {

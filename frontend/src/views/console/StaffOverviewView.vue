@@ -25,6 +25,7 @@ import { formatDate, formatDateTime, formatDecimal, formatNumber } from '@/utils
 import {
   TOURNAMENT_STATUSES,
   bracketTypeLabel,
+  draftModeLabel,
   draftTimingLabel,
   formatLabel,
   seedingMethodLabel,
@@ -265,6 +266,9 @@ const shortcuts = computed(() => {
   if (c.isDraftFormat.value && (c.can('manage') || c.can('view'))) {
     list.push({ name: 'console-draft', label: tr('console.layout.navDraft'), icon: 'users', text: tr('console.overview.scDraft') })
   }
+  if (c.coachEnabled.value && (c.can('review') || c.can('manage'))) {
+    list.push({ name: 'console-coaches', label: tr('console.layout.navCoaches'), icon: 'flag', text: tr('console.overview.scCoaches') })
+  }
   if (c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
   if (c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
   if (c.can('bracket') || c.can('match'))
@@ -286,7 +290,12 @@ const configRows = computed(() => {
     [tr('tournament.overview.eligBws'), d.minBws != null || d.maxBws != null ? `${formatDecimal(d.minBws, 2, '0')} – ${formatDecimal(d.maxBws, 2, '∞')}` : tr('common.unlimited')],
   ]
   if (c.isTeam.value) rows.push([tr('tournament.overview.eligTeamSize'), `${d.teamMinSize ?? 2} – ${d.teamMaxSize ?? 4}`])
-  if (c.isDraftFormat.value) rows.push([tr('console.overview.configDraftTiming'), draftTimingLabel(d.draftTiming || 'BEFORE_QUALIFIERS', tr)])
+  if (c.isDraftFormat.value) {
+    rows.push([tr('console.overview.configDraftMode'), draftModeLabel(d.draftMode || 'CAPTAIN', tr)])
+    rows.push([tr('console.overview.configDraftTiming'), draftTimingLabel(d.draftTiming || 'BEFORE_QUALIFIERS', tr)])
+  } else if (c.isPremade.value) {
+    rows.push([tr('console.overview.configCoachEnabled'), d.coachEnabled ? tr('tournament.overview.factCoachOn') : tr('tournament.overview.factCoachOff')])
+  }
   rows.push([tr('tournament.overview.factSeeding'), seedingMethodLabel(d.seedingMethod, tr)])
   rows.push([tr('console.overview.configBracketType'), bracketTypeLabel(d.bracketType, tr)])
   rows.push([tr('console.overview.configLastUpdated'), formatDateTime(d.updatedAt)])
@@ -306,7 +315,7 @@ watch(() => t.value?.status, (s, prev) => {
 
 <template>
   <div v-if="t" class="ov">
-    <SectionHeading index="01" :eyebrow="tr('console.overview.eyebrow')" :title="tr('console.overview.title')" :description="tr('console.overview.desc')">
+    <SectionHeading :index="c.sectionIndex('console-overview', '01')" :eyebrow="tr('console.overview.eyebrow')" :title="tr('console.overview.title')" :description="tr('console.overview.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="statsLoading" @click="refresh">{{ tr('common.refresh') }}</TmButton>
       </template>

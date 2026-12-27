@@ -1,6 +1,7 @@
 package com.tourneymanager;
 
 import com.tourneymanager.draft.SnakeDraftPlan;
+import com.tourneymanager.tournament.DraftMode;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -17,6 +18,25 @@ class SnakeDraftPlanTest {
         assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::draftOrder).containsExactly(1, 2, 2, 1);
         assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::roundNumber).containsExactly(1, 1, 2, 2);
         assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::reversedRound).containsExactly(false, false, true, true);
+    }
+
+    @Test
+    void twoCoachesRosterThreePicksFullSixAcrossThreeSnakeRounds() {
+        assertThat(SnakeDraftPlan.picksPerTeam(3, DraftMode.COACH)).isEqualTo(3);
+        assertThat(SnakeDraftPlan.totalPicks(2, 3, DraftMode.COACH)).isEqualTo(6);
+        List<SnakeDraftPlan.PickSlot> schedule = SnakeDraftPlan.schedule(2, 3, DraftMode.COACH);
+        assertThat(schedule).hasSize(6);
+        assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::draftOrder).containsExactly(1, 2, 2, 1, 1, 2);
+        assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::roundNumber).containsExactly(1, 1, 2, 2, 3, 3);
+        assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::reversedRound)
+                .containsExactly(false, false, true, true, false, false);
+    }
+
+    @Test
+    void threeCoachesRosterTwoProducesSixPicks() {
+        assertThat(SnakeDraftPlan.totalPicks(3, 2, DraftMode.COACH)).isEqualTo(6);
+        List<SnakeDraftPlan.PickSlot> schedule = SnakeDraftPlan.schedule(3, 2, DraftMode.COACH);
+        assertThat(schedule).extracting(SnakeDraftPlan.PickSlot::draftOrder).containsExactly(1, 2, 3, 3, 2, 1);
     }
 
     @Test

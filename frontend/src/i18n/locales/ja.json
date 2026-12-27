@@ -97,7 +97,8 @@
     "usernameOptional": "ユーザー名（任意）",
     "sideA": "Side A",
     "sideB": "Side B",
-    "tbdFull": "未定 TBD"
+    "tbdFull": "未定 TBD",
+    "coach": "コーチ"
   },
   "a11y": {
     "skipToMain": "メインコンテンツへスキップ",
@@ -134,7 +135,9 @@
     "obs": "OBS Overlay",
     "notFound": "ページが見つかりません",
     "tournamentDraft": "ドラフトボード",
-    "consoleDraft": "管理 · ドラフト"
+    "consoleDraft": "管理 · ドラフト",
+    "tournamentCoaches": "コーチ",
+    "consoleCoaches": "管理台 · コーチ"
   },
   "nav": {
     "homeAria": "Tourney Manager ホーム",
@@ -193,7 +196,8 @@
       "STREAMER": "配信",
       "COMMENTATOR": "実況・解説",
       "PLAYER": "プレイヤー",
-      "SUPER_ADMIN": "スーパー管理者"
+      "SUPER_ADMIN": "スーパー管理者",
+      "COACH": "コーチ"
     },
     "registrationStatus": {
       "PENDING": "審査待ち",
@@ -287,7 +291,13 @@
       "BWS_ASC": "BWS 昇順（強豪優先）",
       "BWS_DESC": "BWS 降順（下位優先）",
       "QUALIFIER_SEED_ASC": "予選シード昇順（#1 優先）",
-      "QUALIFIER_SEED_DESC": "予選シード降順（下位優先）"
+      "QUALIFIER_SEED_DESC": "予選シード降順（下位優先）",
+      "REGISTERED_ASC": "登録日時順（早い順）",
+      "RANDOM": "ランダム"
+    },
+    "draftMode": {
+      "CAPTAIN": "キャプテンドラフト（選手兼任）",
+      "COACH": "コーチドラフト（コーチ非出場）"
     }
   },
   "errors": {
@@ -582,7 +592,12 @@
       "savedToast": "大会設定を保存しました",
       "draftTiming": "ドラフト時期",
       "draftTimingBeforeHint": "エントリー審査 → スネークドラフト → チーム予選 → 本戦",
-      "draftTimingAfterHint": "エントリー審査 → 個人予選 → スネークドラフト → 本戦"
+      "draftTimingAfterHint": "エントリー審査 → 個人予選 → スネークドラフト → 本戦",
+      "draftMode": "ドラフト方式 Draft Mode",
+      "draftModeCaptainHint": "キャプテン自身がチーム枠を占め、試合に出場します。",
+      "draftModeCoachHint": "コーチは非出場リーダーとして指名を行い、人数上限に含まれず、コーチ枠が自動的に有効になります。",
+      "coachEnabled": "コーチ機能を有効化",
+      "coachEnabledHint": "有効にすると、プリメイドチーム戦でコーチ登録・招待/申請・手動割当・ランダム抽選が利用できます。"
     },
     "layout": {
       "notFoundTitle": "大会が見つからないか非公開です",
@@ -611,7 +626,9 @@
       "ctaFinalBracket": "最終ブラケット",
       "tabDraft": "ドラフト",
       "ctaDraftReg": "エントリー",
-      "ctaDraftBoard": "ドラフト"
+      "ctaDraftBoard": "ドラフト",
+      "tabCoaches": "コーチ",
+      "ctaCoachChannel": "コーチ枠"
     },
     "lifecycle": {
       "aria": "大会進行状況",
@@ -691,7 +708,12 @@
       "statDraftTeams": "ドラフトチーム",
       "nextOpenDraftText": "個人エントリーを行い、希望者はキャプテン立候補にチェックできます。",
       "nextDraftQualText": "スネークドラフトでチームを編成中です。ドラフトボードで指名順、チーム構成、候補プールを確認できます。",
-      "nextOpenDraftLabel": "エントリーへ"
+      "nextOpenDraftLabel": "エントリーへ",
+      "factDraftModeCaptain": "キャプテンドラフト",
+      "factDraftModeCoach": "コーチドラフト",
+      "factCoachEnabled": "コーチ機能",
+      "factCoachOn": "有効",
+      "factCoachOff": "無効"
     },
     "registration": {
       "eyebrow": "エントリー ENTRY",
@@ -765,7 +787,11 @@
       "draftStep2AfterDesc": "承認後に個人予選でシードを決め、その後スネークドラフトを行います。",
       "draftStep3Title": "チーム確定・本戦",
       "draftStep3Desc": "ドラフト確定後、正式チームとして登録されます。",
-      "draftStatusApproved": "承認されドラフトプールに入りました。「ドラフト」タブで状況を確認してください。"
+      "draftStatusApproved": "承認されドラフトプールに入りました。「ドラフト」タブで状況を確認してください。",
+      "coachChannelTitle": "コーチとして参加しますか？",
+      "coachChannelDesc": "この大会はランク・BWS制限なしの専用コーチ枠があります。選手登録とは排他です。",
+      "goToCoaches": "コーチページへ",
+      "mutualExclusionHint": "注意：同じ大会で選手とコーチの両方に登録することはできません。"
     },
     "roster": {
       "eyebrow": "ロスター ROSTER",
@@ -1114,7 +1140,8 @@
       "navBracket": "ブラケット",
       "navRoles": "スタッフ",
       "navObs": "OBS 配信",
-      "navDraft": "ドラフト管理"
+      "navDraft": "ドラフト管理",
+      "navCoaches": "コーチ"
     },
     "reviewDialog": {
       "approvedTitle": "承認",
@@ -1206,7 +1233,10 @@
       "scRoles": "スタッフロールの確認と割り当て。",
       "scObs": "オーバーレイ URL のコピーとプレビュー。",
       "scDraft": "キャプテン指名、指名順調整、代理指名・取消、チーム確定を行います。",
-      "configDraftTiming": "ドラフト時期"
+      "configDraftTiming": "ドラフト時期",
+      "configDraftMode": "ドラフト方式",
+      "configCoachEnabled": "コーチ機能",
+      "scCoaches": "コーチ登録の審査、手動割当、ランダム抽選割当を行います。"
     },
     "registrations": {
       "eyebrow": "エントリー審査 ENTRIES",
@@ -1985,6 +2015,7 @@
     "sectionLogEyebrow": "PICK LOG",
     "logEmpty": "指名履歴はまだありません。",
     "selfPick": "本人指名",
+    "coachPick": "コーチ指名",
     "colPickNo": "順位",
     "colTeam": "チーム",
     "colPicked": "指名先",
@@ -1998,6 +2029,7 @@
       "eyebrow": "DRAFT CONSOLE",
       "title": "スネークドラフト管理",
       "desc": "キャプテン指名、指名順調整、開始・代理指名・取消、チーム確定を行います。",
+      "descCoach": "承認済みコーチの指名、蛇行順の調整、指名進行、ゲーム内キャプテン管理、チーム確定を行います。",
       "noPermTitle": "ホスト / 管理者専用",
       "noPermDesc": "進行は閲覧可能ですが、操作には HOST または ADMIN 権限が必要です。",
       "rosterSizeLabel": "目標チーム人数",
@@ -2055,7 +2087,140 @@
       "viewPublicBoard": "公開ボード",
       "moveUpAria": "上へ移動",
       "moveDownAria": "下へ移動",
-      "teamSizeProgress": "{current} / {target} 名"
+      "teamSizeProgress": "{current} / {target} 名",
+      "appointCoach": "コーチ指名",
+      "appointCoachTitle": "承認済みコーチ一覧から指名",
+      "appointCoachLabel": "コーチ",
+      "appointCoachPlaceholder": "承認済みコーチを選択",
+      "appointNoCoach": "利用可能なコーチがいません。先にコーチ管理で承認してください。",
+      "goToCoaches": "コーチ管理",
+      "coachCount": "コーチ",
+      "playingCaptainCol": "出場キャプテン"
+    },
+    "coachBadge": "コーチ",
+    "playingCaptainBadge": "出場キャプテン",
+    "setPlayingCaptain": "出場キャプテンに設定",
+    "setPlayingCaptainConfirm": "「{name}」を「{team}」の出場キャプテンに設定しますか？",
+    "setPlayingCaptainTitle": "出場キャプテン設定",
+    "setPlayingCaptainSuccess": "出場キャプテンを更新しました",
+    "coachPoolEmpty": "承認済みのコーチ候補がいません。",
+    "noPlayingCaptainYet": "出場キャプテン未定",
+    "draftModeCoachDesc": "非出場のコーチがスネーク順で全員を指名します。1巡目の指名が自動的に出場キャプテンになります。",
+    "draftModeCaptainDesc": "奇数・偶数巡で交互に（1→K→K→1）キャプテンがメンバーを指名します。"
+  },
+  "coach": {
+    "eyebrow": "コーチ COACHES",
+    "title": "コーチページ",
+    "desc": "コーチは非出場枠でランク・BWS制限はありません。承認後、チームとマッチングまたはドラフト指名を行います。",
+    "disabledTitle": "コーチ機能は無効です",
+    "disabledDesc": "主催者はこの大会でコーチ機能またはコーチドラフトを有効にしていません。",
+    "goToOverview": "概要へ戻る",
+    "roleBadge": "コーチ",
+    "unbound": "未割当",
+    "boundTeam": "担当チーム",
+    "poolEyebrow": "コーチ一覧 COACH POOL",
+    "poolTitle": "承認済みコーチ",
+    "poolEmpty": "承認済みコーチはまだいません。",
+    "poolCount": "全 {count} 名",
+    "colCoach": "コーチ",
+    "colNote": "自己紹介・備考",
+    "colTeam": "担当チーム",
+    "colStatus": "状態",
+    "colAction": "操作",
+    "registerEyebrow": "コーチ登録 REGISTER",
+    "registerTitle": "この大会のコーチに登録",
+    "registerNoteLabel": "指導経験・備考（任意）",
+    "registerNotePlaceholder": "指導経験、得意モード、活動可能時間など",
+    "registerSubmit": "コーチ登録を送信",
+    "registerResubmit": "コーチ登録を再送信",
+    "registerSuccess": "コーチ登録を送信しました（審査待ち）",
+    "withdrawBtn": "辞退する",
+    "withdrawConfirm": "コーチ登録を辞退しますか？未割当であれば再登録できます。",
+    "withdrawTitle": "コーチ登録の辞退",
+    "withdrawSuccess": "コーチ登録を辞退しました",
+    "gateTitle": "ログインしてコーチ登録",
+    "gateDesc": "osu! アカウントでログインすると、コーチ申請や招待管理ができます。",
+    "statusPending": "送信済み。スタッフの審査をお待ちください。",
+    "statusApproved": "審査を通過し、公式コーチとして承認されました！",
+    "statusWaitlisted": "補欠リストに登録されました。",
+    "statusRejected": "今回は承認されませんでした。",
+    "statusWithdrawn": "コーチ登録を辞退しました。",
+    "inviteBtn": "コーチ招待",
+    "inviteTitle": "コーチをチームに招待",
+    "inviteMessageLabel": "メッセージ（任意）",
+    "inviteMessagePlaceholder": "チームの目標や活動予定など",
+    "inviteSuccess": "コーチ招待を送信しました",
+    "applyBtn": "コーチ申請",
+    "applyTitle": "このチームのコーチに申請",
+    "applyMessageLabel": "メッセージ（任意）",
+    "applyMessagePlaceholder": "キャプテンへ指導経験などを伝えてください",
+    "applySuccess": "コーチ申請を送信しました",
+    "browseTeamsEyebrow": "チーム一覧 TEAMS",
+    "browseTeamsTitle": "チームへコーチ申請",
+    "browseTeamsEmpty": "現在申請可能なチームはありません。",
+    "incomingInvitesEyebrow": "届いたチーム招待",
+    "outgoingAppsEyebrow": "送信したコーチ申請",
+    "teamIncomingAppsEyebrow": "届いたコーチ申請",
+    "teamOutgoingInvitesEyebrow": "送信済みのコーチ招待",
+    "noProposals": "保留中の招待や申請はありません。",
+    "approveBtn": "承認",
+    "rejectBtn": "拒否",
+    "cancelBtn": "取消",
+    "proposalApproved": "承認して紐付けを完了しました",
+    "proposalRejected": "リクエストを拒否しました",
+    "proposalCancelled": "リクエストを取り消しました",
+    "unbindBtn": "コーチ解除",
+    "unbindConfirm": "このチームとコーチの紐付けを解除しますか？",
+    "unbindTitle": "コーチ解除",
+    "unbindSuccess": "コーチを解除しました",
+    "directionInvite": "チーム招待",
+    "directionApply": "コーチ申請",
+    "myTeamCoachEyebrow": "チームコーチ COACH",
+    "noCoachYet": "コーチ未割当",
+    "findCoachBtn": "コーチ一覧へ",
+    "howEyebrow": "参加の流れ",
+    "premadeStep1Title": "コーチ登録を送信",
+    "premadeStep1Desc": "専用チャンネルから申請できます。選手の Rank / BWS 制限は対象外です。",
+    "premadeStep2Title": "運営の審査を待つ",
+    "premadeStep2Desc": "承認されると本大会の公開コーチプールに掲載されます。",
+    "premadeStep3Title": "マッチングまたは割当",
+    "premadeStep3Desc": "チームへの申請、キャプテン招待の承認、または運営による手動／ランダム割当で参加します。",
+    "draftStep1Title": "コーチ登録を送信",
+    "draftStep1Desc": "専用チャンネルから申請できます。選手の Rank / BWS 制限は対象外です。",
+    "draftStep2Title": "担当チームの指名待ち",
+    "draftStep2Desc": "承認後、運営がドラフト管理画面で担当チームを割り当てます。",
+    "draftStep3Title": "蛇行ドラフトを進行",
+    "draftStep3Desc": "順番に全選手を指名します。1巡目指名が既定でゲーム内キャプテンになります（確定前に変更可）。",
+    "rulesEyebrow": "役割と重複禁止ルール",
+    "rulesDesc": "コーチは非出場枠のためチーム人数に含まれません。同一大会で選手とコーチの両方には登録できません。",
+    "console": {
+      "eyebrow": "コーチ管理 COACHES",
+      "title": "コーチ審査・割当",
+      "desc": "コーチ登録を審査し、チームへの手動割当やランダム抽選割当を実行します。",
+      "descDraft": "コーチ登録を審査します。承認済みコーチはドラフト管理画面でチームに指名できます。",
+      "noPermTitle": "管理権限がありません",
+      "noPermDesc": "コーチ管理には HOST または ADMIN 権限が必要です。",
+      "reviewTab": "登録審査",
+      "assignTab": "チーム割当",
+      "emptyPending": "審査待ちのコーチ登録はありません。",
+      "emptyOther": "該当するコーチ記録はありません。",
+      "reviewedToast": "コーチ {name} を「{status}」に設定しました",
+      "reviewFailed": "コーチ審査に失敗しました",
+      "assignTitle": "手動割当",
+      "assignDesc": "コーチ未割当のチームに、空いている承認済みコーチを割り当てます。",
+      "assignSelectPlaceholder": "空きコーチを選択",
+      "assignBtn": "割当",
+      "assignSuccess": "コーチをチームに割り当てました",
+      "randomBtn": "ランダム抽選割当",
+      "randomTitle": "コーチをランダム割当",
+      "randomConfirm": "未割当のチームと空き承認済みコーチを1対1でランダムに組み合わせます。続行しますか？",
+      "randomApprovedOnly": "承認済み（APPROVED）チームのみ対象",
+      "randomSummary": "コーチ未割当 {teams} チーム · 空きコーチ {coaches} 名",
+      "randomDone": "ランダム割当完了：{count} 組を紐付けました（未割当チーム {unmatchedTeams}、残りコーチ {unmatchedCoaches}）",
+      "randomEmpty": "対象となる未割当チームまたは空きコーチがいません。",
+      "noFreeCoaches": "空きコーチなし",
+      "colTeamStatus": "チーム状態",
+      "colAssignedCoach": "担当コーチ"
     }
   }
 }

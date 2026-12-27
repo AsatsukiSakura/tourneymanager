@@ -15,6 +15,8 @@ public class Team {
     private String tag;
     private String description;
     private Long captainUserId;
+    private Long coachUserId;
+    private Long coachRegistrationId;
     private TeamStatus status;
     private String reviewNote;
     private Long reviewedByUserId;

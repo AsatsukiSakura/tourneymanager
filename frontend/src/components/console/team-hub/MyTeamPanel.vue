@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type { PropType } from 'vue'
-import type { TournamentDetail, TeamView } from '@/api/types'
+import type { CoachProposalView, TournamentDetail, TeamView, TeamMember, JoinRequestView } from '@/api/types'
 import type { JoinDecision } from '@/api/inputs'
-import type { TeamMember, JoinRequestView } from '@/api/types'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { teams as teamsApi } from '@/api'
+import { coaches as coachesApi, teams as teamsApi } from '@/api'
 import { errorMessage, toApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useIsMobile } from '@/composables/useMediaQuery'
@@ -66,6 +65,70 @@ const canEdit = computed(() => isCaptain.value && editable.value && !archived.va
 const canInvite = computed(() => isCaptain.value && editable.value && regOpen.value)
 const full = computed(() => active.value.length >= maxSize.value)
 
+/* --------------------------------------------------------------- coach */
+const coachProposals = ref<CoachProposalView[]>([])
+const incomingCoachApps = computed(() =>
+  coachProposals.value.filter((p) => p.direction === 'COACH_APPLY' && p.status === 'PENDING'),
+)
+const outgoingCoachInvites = computed(() =>
+  coachProposals.value.filter((p) => p.direction === 'TEAM_INVITE' && p.status === 'PENDING'),
+)
+
+async function loadCoachProposals() {
+  if (!t.value.coachEnabled || !isCaptain.value || !team.value.id) {
+    coachProposals.value = []
+    return
+  }
+  try {
+    const data = await coachesApi.listProposals(team.value.id)
+    coachProposals.value = Array.isArray(data) ? data : []
+  } catch {
+    coachProposals.value = []
+  }
+}
+
+watch(
+  () => `${team.value.id}|${t.value.coachEnabled}|${isCaptain.value}|${team.value.coach?.coachRegistrationId ?? ''}|${team.value.updatedAt ?? ''}`,
+  () => {
+    loadCoachProposals()
+  },
+  { immediate: true },
+)
+
+async function unbindCoach() {
+  if (!team.value.coach) return
+  const ok = await confirmAction(
+    tr('coach.unbindConfirm', { name: team.value.coach.username }),
+    tr('coach.unbindTitle'),
+    { confirmText: tr('coach.unbindBtn'), type: 'warning' },
+  )
+  if (!ok) return
+  await run(
+    'coach-unbind',
+    () => coachesApi.unbindFromTeam(team.value.id),
+    tr('coach.unbindSuccess'),
+    tr('common.operationFailed'),
+  )
+}
+
+function decideCoachProposal(p: CoachProposalView, decision: JoinDecision) {
+  run(
+    `cp-${p.id}`,
+    () => coachesApi.decideProposal(team.value.id, p.id, { decision }),
+    decision === 'APPROVE' ? tr('coach.proposalApproved') : tr('coach.proposalRejected'),
+    tr('common.operationFailed'),
+  )
+}
+
+function cancelCoachProposal(p: CoachProposalView) {
+  run(
+    `cp-cancel-${p.id}`,
+    () => coachesApi.cancelProposal(team.value.id, p.id),
+    tr('coach.proposalCancelled'),
+    tr('common.operationFailed'),
+  )
+}
+
 const shareUrl = computed(() =>
   typeof window !== 'undefined' ? `${window.location.origin}/tournaments/${t.value.id}/teams?team=${team.value.id}` : '',
 )
@@ -91,6 +154,7 @@ async function run(key: string, fn: () => Promise<unknown>, success: string, fal
   } finally {
     busy.value = ''
     emit('changed')
+    loadCoachProposals()
   }
 }
 
@@ -262,6 +326,104 @@ async function saveEdit() {
         </TmButton>
       </li>
     </ul>
+
+    <!-- Coach block -->
+    <div v-if="t.coachEnabled" class="mt__block mt__coach">
+      <p class="tm-eyebrow">{{ tr('coach.myTeamCoachEyebrow') }}</p>
+      <div v-if="team.coach" class="mt__coach-card">
+        <span class="mt__mono mt__coach-mono tm-num" aria-hidden="true">{{ String(team.coach.username || '?').slice(0, 2).toUpperCase() }}</span>
+        <div class="mt__mname">
+          <a
+            v-if="OSU_USER_URL(team.coach.osuUserId)"
+            :href="OSU_USER_URL(team.coach.osuUserId) ?? undefined"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="break-anywhere"
+          >{{ team.coach.username }}</a>
+          <span v-else class="break-anywhere">{{ team.coach.username }}</span>
+          <span class="tm-xs tm-muted">
+            {{ tr('common.coach') }}
+            <template v-if="team.coach.rank != null"> · <span class="tm-num">#{{ formatNumber(team.coach.rank) }}</span></template>
+          </span>
+        </div>
+        <StatusStamp kind="accent" :label="tr('coach.roleBadge')" size="sm" />
+        <TmButton
+          v-if="isCaptain && editable && regOpen"
+          size="sm"
+          variant="ghost"
+          :loading="busy === 'coach-unbind'"
+          :disabled="!!busy"
+          @click="unbindCoach"
+        >
+          {{ tr('coach.unbindBtn') }}
+        </TmButton>
+      </div>
+      <template v-else>
+        <div class="mt__coach-empty">
+          <span class="tm-sm tm-muted">{{ tr('coach.noCoachYet') }}</span>
+          <TmButton
+            v-if="isCaptain && regOpen"
+            size="sm"
+            variant="secondary"
+            :to="{ name: 'tournament-coaches', params: { id: String(t.id) } }"
+            icon-right="arrowRight"
+          >
+            {{ tr('coach.findCoachBtn') }}
+          </TmButton>
+        </div>
+
+        <div v-if="isCaptain && incomingCoachApps.length" class="mt__coach-proposals">
+          <p class="tm-eyebrow">{{ tr('coach.teamIncomingAppsEyebrow') }} <span class="mt__count tm-num">{{ incomingCoachApps.length }}</span></p>
+          <ul class="mt__requests">
+            <li v-for="p in incomingCoachApps" :key="p.id" class="mt__request">
+              <div class="mt__req-main">
+                <strong class="break-anywhere">{{ p.coachUsername }}</strong>
+                <span class="tm-xs tm-muted tm-num">#{{ p.coachOsuUserId }} · {{ formatDateTime(p.createdAt) }} UTC+8</span>
+                <p v-if="p.message" class="mt__req-msg">“{{ p.message }}”</p>
+              </div>
+              <div class="mt__req-actions">
+                <TmButton
+                  size="sm"
+                  variant="primary"
+                  :disabled="!editable || !regOpen || !!busy"
+                  :loading="busy === `cp-${p.id}`"
+                  @click="decideCoachProposal(p, 'APPROVE')"
+                >
+                  {{ tr('coach.approveBtn') }}
+                </TmButton>
+                <TmButton size="sm" variant="ghost" :disabled="!!busy" @click="decideCoachProposal(p, 'REJECT')">
+                  {{ tr('coach.rejectBtn') }}
+                </TmButton>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="isCaptain && outgoingCoachInvites.length" class="mt__coach-proposals">
+          <p class="tm-eyebrow">{{ tr('coach.teamOutgoingInvitesEyebrow') }}</p>
+          <ul class="mt__requests">
+            <li v-for="p in outgoingCoachInvites" :key="p.id" class="mt__request">
+              <div class="mt__req-main">
+                <strong class="break-anywhere">{{ p.coachUsername }}</strong>
+                <span class="tm-xs tm-muted tm-num">#{{ p.coachOsuUserId }} · {{ formatDateTime(p.createdAt) }} UTC+8</span>
+                <p v-if="p.message" class="mt__req-msg">“{{ p.message }}”</p>
+              </div>
+              <div class="mt__req-actions">
+                <TmButton
+                  size="sm"
+                  variant="ghost"
+                  :loading="busy === `cp-cancel-${p.id}`"
+                  :disabled="!!busy"
+                  @click="cancelCoachProposal(p)"
+                >
+                  {{ tr('coach.cancelBtn') }}
+                </TmButton>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </template>
+    </div>
 
     <!-- Captain: join requests -->
     <div v-if="isCaptain && (pendingRequests.length || pastRequests.length)" class="mt__block">
@@ -556,6 +718,49 @@ async function saveEdit() {
   flex-direction: column;
   gap: 10px;
   padding-top: 4px;
+}
+
+.mt__coach {
+  border-top: 1px dashed var(--border-strong);
+  padding-top: 12px;
+}
+
+.mt__coach-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.mt__coach-card .mt__mname {
+  flex: 1 1 140px;
+}
+
+.mt__coach-mono {
+  background: var(--surface-inverse);
+  color: var(--text-inverse);
+}
+
+.mt__coach-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+}
+
+.mt__coach-proposals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .mt__count {

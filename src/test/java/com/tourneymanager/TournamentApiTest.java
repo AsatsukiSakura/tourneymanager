@@ -273,6 +273,39 @@ class TournamentApiTest extends ApiTestBase {
     }
 
     @Test
+    void draftModeAndCoachEnabledDefaultsAutoEnableAndLockAfterDraft() throws Exception {
+        String host = login(113L);
+        long captainDraftId = createTournament(host, "\"format\":\"TEAM_DRAFT\",\"draftTiming\":\"BEFORE_QUALIFIERS\"");
+        get("/api/tournaments/" + captainDraftId, host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draftMode").value("CAPTAIN"))
+                .andExpect(jsonPath("$.coachEnabled").value(false));
+
+        long coachDraftId = createTournament(host,
+                "\"format\":\"TEAM_DRAFT\",\"draftTiming\":\"BEFORE_QUALIFIERS\",\"draftMode\":\"COACH\",\"coachEnabled\":false");
+        get("/api/tournaments/" + coachDraftId, host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.draftMode").value("COACH"))
+                .andExpect(jsonPath("$.coachEnabled").value(true));
+
+        setStatus(coachDraftId, host, "REGISTRATION");
+        put("/api/tournaments/" + coachDraftId, host,
+                "{\"name\":\"Locked\",\"ruleset\":\"OSU\",\"format\":\"TEAM_DRAFT\",\"draftMode\":\"CAPTAIN\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DRAFT_MODE_LOCKED"));
+
+        long premadeId = createTournament(host, "\"format\":\"TEAM_PREMADE\",\"coachEnabled\":true");
+        get("/api/tournaments/" + premadeId, host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coachEnabled").value(true));
+        setStatus(premadeId, host, "REGISTRATION");
+        put("/api/tournaments/" + premadeId, host,
+                "{\"name\":\"Locked Premade\",\"ruleset\":\"OSU\",\"format\":\"TEAM_PREMADE\",\"coachEnabled\":false}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COACH_CONFIG_LOCKED"));
+    }
+
+    @Test
     void missingResourcesReturnNotFoundWithStructuredError() throws Exception {
         get("/api/tournaments/999999", null).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))

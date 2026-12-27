@@ -1,5 +1,6 @@
 package com.tourneymanager;
 
+import com.tourneymanager.coach.*;
 import com.tourneymanager.draft.*;
 import com.tourneymanager.mappool.*;
 import com.tourneymanager.registration.BwsCalculator;
@@ -35,11 +36,13 @@ class MigrationAndMapperTest extends ApiTestBase {
     @Autowired DraftSessionMapper draftSessionMapper;
     @Autowired DraftCaptainMapper draftCaptainMapper;
     @Autowired DraftPickMapper draftPickMapper;
+    @Autowired CoachRegistrationMapper coachRegistrationMapper;
+    @Autowired TeamCoachProposalMapper teamCoachProposalMapper;
 
     @Test
     void flywayAppliedInitialMigration() {
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -236,6 +239,101 @@ class MigrationAndMapperTest extends ApiTestBase {
         badRoster.setRosterSize(1);
         badRoster.setCurrentPickNumber(1);
         assertThatThrownBy(() -> draftSessionMapper.insert(badRoster)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void coachTablesAndCoachDraftCaptainPersistWithConstraints() {
+        User host = userService.ensureUser(5020L, "CoachHost");
+        User coachUser = userService.ensureUser(5021L, "CoachOne");
+        Tournament t = new Tournament();
+        t.setName("Coach Mapper Cup");
+        t.setRuleset(Ruleset.OSU);
+        t.setFormat(TournamentFormat.TEAM_DRAFT);
+        t.setDraftTiming(DraftTiming.BEFORE_QUALIFIERS);
+        t.setDraftMode(DraftMode.COACH);
+        t.setCoachEnabled(true);
+        t.setStatus(TournamentStatus.REGISTRATION);
+        t.setDescription("");
+        t.setTeamMinSize(2);
+        t.setTeamMaxSize(3);
+        t.setSeedingMethod(SeedingMethod.Z_SCORE);
+        t.setBracketType(BracketType.SINGLE_ELIMINATION);
+        t.setCreatorUserId(host.getId());
+        tournamentMapper.insert(t);
+        Tournament loaded = tournamentMapper.findById(t.getId()).orElseThrow();
+        assertThat(loaded.getDraftMode()).isEqualTo(DraftMode.COACH);
+        assertThat(loaded.getCoachEnabled()).isTrue();
+
+        CoachRegistration coachReg = new CoachRegistration();
+        coachReg.setTournamentId(t.getId());
+        coachReg.setUserId(coachUser.getId());
+        coachReg.setOsuUserId(coachUser.getOsuUserId());
+        coachReg.setUsername(coachUser.getUsername());
+        coachReg.setRankValue(null);
+        coachReg.setCoachNote("Experienced coach");
+        coachReg.setStatus(RegistrationStatus.PENDING);
+        coachRegistrationMapper.insert(coachReg);
+        assertThat(coachReg.getId()).isNotNull();
+        assertThatThrownBy(() -> coachRegistrationMapper.insert(coachReg)).isInstanceOf(DuplicateKeyException.class);
+
+        Team team = new Team();
+        team.setTournamentId(t.getId());
+        team.setName("Coach Team");
+        team.setNameKey("coach team");
+        team.setDescription("");
+        team.setCaptainUserId(coachUser.getId());
+        team.setCoachUserId(coachUser.getId());
+        team.setCoachRegistrationId(coachReg.getId());
+        team.setStatus(TeamStatus.DRAFT);
+        teamMapper.insert(team);
+
+        TeamCoachProposal proposal = new TeamCoachProposal();
+        proposal.setTournamentId(t.getId());
+        proposal.setTeamId(team.getId());
+        proposal.setCoachRegistrationId(coachReg.getId());
+        proposal.setCoachUserId(coachUser.getId());
+        proposal.setCoachOsuUserId(coachUser.getOsuUserId());
+        proposal.setCoachUsername(coachUser.getUsername());
+        proposal.setDirection(CoachProposalDirection.COACH_APPLY);
+        proposal.setInitiatedByUserId(coachUser.getId());
+        proposal.setMessage("Happy to coach");
+        proposal.setStatus(JoinRequestStatus.PENDING);
+        teamCoachProposalMapper.insert(proposal);
+        assertThat(teamCoachProposalMapper.findByTeamId(team.getId())).hasSize(1);
+
+        DraftSession session = new DraftSession();
+        session.setTournamentId(t.getId());
+        session.setStatus(DraftStatus.SETUP);
+        session.setRosterSize(3);
+        session.setCurrentPickNumber(1);
+        draftSessionMapper.insert(session);
+
+        // registration_id is nullable when coach_registration_id is present.
+        DraftCaptain coachCaptain = new DraftCaptain();
+        coachCaptain.setSessionId(session.getId());
+        coachCaptain.setTournamentId(t.getId());
+        coachCaptain.setTeamId(team.getId());
+        coachCaptain.setRegistrationId(null);
+        coachCaptain.setCoachRegistrationId(coachReg.getId());
+        coachCaptain.setUserId(coachUser.getId());
+        coachCaptain.setOsuUserId(coachUser.getOsuUserId());
+        coachCaptain.setUsername(coachUser.getUsername());
+        coachCaptain.setDraftOrder(1);
+        draftCaptainMapper.insert(coachCaptain);
+        assertThat(draftCaptainMapper.findBySessionAndCoachRegistration(session.getId(), coachReg.getId())).isPresent();
+
+        // Check constraint rejects row with both registration_id and coach_registration_id null.
+        DraftCaptain bad = new DraftCaptain();
+        bad.setSessionId(session.getId());
+        bad.setTournamentId(t.getId());
+        bad.setTeamId(team.getId());
+        bad.setRegistrationId(null);
+        bad.setCoachRegistrationId(null);
+        bad.setUserId(host.getId());
+        bad.setOsuUserId(host.getOsuUserId());
+        bad.setUsername(host.getUsername());
+        bad.setDraftOrder(2);
+        assertThatThrownBy(() -> draftCaptainMapper.insert(bad)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     private static Registration registration(long tournamentId, User player) {

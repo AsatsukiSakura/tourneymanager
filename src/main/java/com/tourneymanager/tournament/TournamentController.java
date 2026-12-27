@@ -85,6 +85,8 @@ public class TournamentController {
             @NotNull(message = "请选择游戏模式") Ruleset ruleset,
             TournamentFormat format,
             DraftTiming draftTiming,
+            DraftMode draftMode,
+            Boolean coachEnabled,
             LocalDate startDate,
             @Size(max = 2000, message = "赛事简介不能超过 2000 个字符") String description,
             LocalDateTime registrationOpensAt,
@@ -103,8 +105,8 @@ public class TournamentController {
         }
 
         public TournamentService.CreateCommand toCommand() {
-            return new TournamentService.CreateCommand(name, ruleset, format, draftTiming, startDate, description,
-                    registrationOpensAt, registrationClosesAt, minRank, maxRank, minBws, maxBws,
+            return new TournamentService.CreateCommand(name, ruleset, format, draftTiming, draftMode, coachEnabled,
+                    startDate, description, registrationOpensAt, registrationClosesAt, minRank, maxRank, minBws, maxBws,
                     teamMinSize, teamMaxSize, seedingMethod, bracketType);
         }
     }

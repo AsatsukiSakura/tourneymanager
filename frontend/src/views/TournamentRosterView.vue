@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDecimal, formatNumber, formatSeed } from '@/utils/format'
 import { OSU_USER_URL } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
+import StatusStamp from '@/components/StatusStamp.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
@@ -40,7 +41,7 @@ const rows = computed(() => {
   let list = entrants.value
   if (q) {
     list = list.filter((e) => {
-      const hay = [e.displayName, e.team?.name, e.team?.tag, ...(e.team?.members || []).map((m) => m.username)]
+      const hay = [e.displayName, e.team?.name, e.team?.tag, e.team?.coach?.username, ...(e.team?.members || []).map((m) => m.username)]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -147,6 +148,18 @@ function isMine(e: RosterEntry) {
             <tr v-if="isTeam && expanded.has(e.entrantId)" class="ros__members-row">
               <td :colspan="4">
                 <p v-if="e.team?.description" class="ros__desc">{{ e.team.description }}</p>
+                <div v-if="e.team?.coach" class="ros__coach">
+                  <StatusStamp kind="accent" :label="tr('common.coach')" size="sm" />
+                  <a
+                    v-if="OSU_USER_URL(e.team.coach.osuUserId)"
+                    :href="OSU_USER_URL(e.team.coach.osuUserId) ?? undefined"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="ros__mname"
+                  >{{ e.team.coach.username }}</a>
+                  <span v-else class="ros__mname">{{ e.team.coach.username }}</span>
+                  <span v-if="e.team.coach.rank != null" class="tm-num tm-xs tm-muted">#{{ formatNumber(e.team.coach.rank) }}</span>
+                </div>
                 <ul class="ros__members">
                   <li v-for="m in e.team?.members || []" :key="m.osuUserId" class="ros__member">
                     <span class="ros__mname">{{ m.username || `#${m.osuUserId}` }}</span>
@@ -254,6 +267,23 @@ function isMine(e: RosterEntry) {
   font-size: 0.8125rem;
   color: var(--text-secondary);
   margin-bottom: 8px;
+}
+
+.ros__coach {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.8125rem;
+}
+
+.ros__coach a {
+  color: var(--text);
+}
+
+.ros__coach a:hover {
+  color: var(--accent-text);
 }
 
 .ros__members {

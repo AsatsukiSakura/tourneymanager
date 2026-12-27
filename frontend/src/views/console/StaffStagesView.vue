@@ -191,7 +191,7 @@ function editorTo(stage: StageView) {
 
 <template>
   <div class="sv">
-    <SectionHeading index="04" :eyebrow="t('console.stages.eyebrow')" :title="t('console.stages.title')" :description="t('console.stages.desc')">
+    <SectionHeading :index="c.sectionIndex('console-stages', '04')" :eyebrow="t('console.stages.eyebrow')" :title="t('console.stages.title')" :description="t('console.stages.desc')">
       <template #actions>
         <TmButton size="sm" icon-left="refresh" :loading="req.loading.value" @click="load">{{ t('common.refresh') }}</TmButton>
         <TmButton v-if="canEdit" size="sm" variant="primary" icon-left="plus" @click="openCreate">{{ t('console.stages.addStage') }}</TmButton>

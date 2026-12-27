@@ -20,9 +20,17 @@ public interface DraftCaptainMapper {
     Optional<DraftCaptain> findBySessionAndRegistration(@Param("sessionId") long sessionId,
                                                         @Param("registrationId") long registrationId);
 
+    @Select("SELECT * FROM draft_captains WHERE session_id = #{sessionId} AND coach_registration_id = #{coachRegistrationId}")
+    Optional<DraftCaptain> findBySessionAndCoachRegistration(@Param("sessionId") long sessionId,
+                                                             @Param("coachRegistrationId") long coachRegistrationId);
+
     @Select("SELECT * FROM draft_captains WHERE tournament_id = #{tournamentId} AND registration_id = #{registrationId}")
     Optional<DraftCaptain> findByTournamentAndRegistration(@Param("tournamentId") long tournamentId,
                                                            @Param("registrationId") long registrationId);
+
+    @Select("SELECT * FROM draft_captains WHERE tournament_id = #{tournamentId} AND coach_registration_id = #{coachRegistrationId}")
+    Optional<DraftCaptain> findByTournamentAndCoachRegistration(@Param("tournamentId") long tournamentId,
+                                                                @Param("coachRegistrationId") long coachRegistrationId);
 
     @Select("SELECT * FROM draft_captains WHERE tournament_id = #{tournamentId} AND user_id = #{userId}")
     Optional<DraftCaptain> findByTournamentAndUser(@Param("tournamentId") long tournamentId,
@@ -32,10 +40,10 @@ public interface DraftCaptainMapper {
     int maxDraftOrder(long sessionId);
 
     @Insert("""
-            INSERT INTO draft_captains (session_id, tournament_id, team_id, registration_id, user_id,
-                                        osu_user_id, username, draft_order)
-            VALUES (#{sessionId}, #{tournamentId}, #{teamId}, #{registrationId}, #{userId},
-                    #{osuUserId}, #{username}, #{draftOrder})
+            INSERT INTO draft_captains (session_id, tournament_id, team_id, registration_id, coach_registration_id,
+                                        user_id, osu_user_id, username, draft_order)
+            VALUES (#{sessionId}, #{tournamentId}, #{teamId}, #{registrationId}, #{coachRegistrationId},
+                    #{userId}, #{osuUserId}, #{username}, #{draftOrder})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(DraftCaptain captain);

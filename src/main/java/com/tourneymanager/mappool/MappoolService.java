@@ -13,6 +13,8 @@ import com.tourneymanager.tournament.TournamentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -31,6 +33,7 @@ public class MappoolService {
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
     private final OsuApiClient osuApiClient;
+    private final TransactionTemplate transactions;
 
     public record StageCommand(String name, StageType type, Integer sortOrder) {
     }
@@ -189,45 +192,97 @@ public class MappoolService {
         return toMappoolView(mappoolMapper.findById(mappoolId).orElseThrow(), stage);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public SlotView addSlot(long mappoolId, SlotCommand command) {
-        Mappool pool = requirePool(mappoolId);
-        Stage stage = requireStage(pool.getStageId());
-        Tournament tournament = tournamentService.requireEntity(stage.getTournamentId());
-        auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_MAPPOOL);
-        auth.requireNotArchived(tournament);
-        MappoolSlot slot = new MappoolSlot();
-        slot.setMappoolId(mappoolId);
-        applySlot(slot, command, null);
-        slotMapper.insert(slot);
-        return toSlotView(slotMapper.findById(slot.getId()).orElseThrow());
+        return saveSlot(mappoolId, null, command);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public SlotView updateSlot(long slotId, SlotCommand command) {
-        MappoolSlot existing = requireSlot(slotId);
-        Mappool pool = requirePool(existing.getMappoolId());
+        return saveSlot(null, slotId, command);
+    }
+
+    private SlotView saveSlot(Long poolId, Long slotId, SlotCommand command) {
+        Stage stage = transactions.execute(status -> {
+            Stage authorized = checkSlotAccess(poolId, slotId);
+            if (slotId != null) checkIdentityChange(requireSlot(slotId), command);
+            return authorized;
+        });
+        BeatmapInfo info = fetchMissingMetadata(command);
+        return transactions.execute(status -> {
+            Tournament tournament = tournamentService.lockTournament(stage.getTournamentId());
+            MappoolSlot slot = slotId == null ? new MappoolSlot() : lockSlot(slotId);
+            Stage current = checkSlotAccess(poolId, slotId);
+            if (!current.getId().equals(stage.getId())) {
+                throw ApiException.conflict("STAGE_CHANGED", "图池所属赛段已变更");
+            }
+            if (slotId == null) {
+                slot.setMappoolId(poolId);
+            } else {
+                checkIdentityChange(slot, command);
+            }
+            SlotCategory previous = slot.getCategory();
+            applySlot(slot, command, slotId, info);
+            if (stage.getType() == StageType.QUALIFIERS && previous != command.category()) {
+                tournamentService.invalidateSeeding(tournament);
+            }
+            if (slotId == null) slotMapper.insert(slot);
+            else slotMapper.update(slot);
+            return toSlotView(requireSlot(slot.getId()));
+        });
+    }
+
+    private Stage checkSlotAccess(Long poolId, Long slotId) {
+        Mappool pool = requirePool(slotId == null ? poolId : requireSlot(slotId).getMappoolId());
         Stage stage = requireStage(pool.getStageId());
         Tournament tournament = tournamentService.requireEntity(stage.getTournamentId());
         auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_MAPPOOL);
         auth.requireNotArchived(tournament);
-        applySlot(existing, command, existing.getId());
-        slotMapper.update(existing);
-        return toSlotView(slotMapper.findById(slotId).orElseThrow());
+        return stage;
     }
 
-    @Transactional
+    private MappoolSlot lockSlot(long slotId) {
+        return slotMapper.lockById(slotId).orElseThrow(() -> ApiException.notFound("图池槽位不存在"));
+    }
+
+    private void checkIdentityChange(MappoolSlot slot, SlotCommand command) {
+        if (slot.getCategory() != command.category() || !slot.getBeatmapId().equals(command.beatmapId())) {
+            requireUnused(slot.getId());
+        }
+    }
+
+    private void requireUnused(long slotId) {
+        if (slotMapper.referenced(slotId)) {
+            throw ApiException.conflict("SLOT_IN_USE", "槽位已有成绩或选禁记录，不能删除、更换谱面或类别");
+        }
+    }
+
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void deleteSlot(long slotId) {
-        MappoolSlot slot = requireSlot(slotId);
-        Mappool pool = requirePool(slot.getMappoolId());
-        Stage stage = requireStage(pool.getStageId());
-        Tournament tournament = tournamentService.requireEntity(stage.getTournamentId());
-        auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_MAPPOOL);
-        auth.requireNotArchived(tournament);
-        slotMapper.delete(slotId);
+        Stage stage = transactions.execute(status -> checkSlotAccess(null, slotId));
+        transactions.executeWithoutResult(status -> {
+            Tournament tournament = tournamentService.lockTournament(stage.getTournamentId());
+            lockSlot(slotId);
+            checkSlotAccess(null, slotId);
+            requireUnused(slotId);
+            if (stage.getType() == StageType.QUALIFIERS) tournamentService.invalidateSeeding(tournament);
+            slotMapper.delete(slotId);
+        });
     }
 
-    private void applySlot(MappoolSlot slot, SlotCommand command, Long existingId) {
+    private BeatmapInfo fetchMissingMetadata(SlotCommand command) {
+        if (command.beatmapId() == null || command.beatmapId() <= 0
+                || (trimToNull(command.artist()) != null && trimToNull(command.title()) != null
+                    && trimToNull(command.version()) != null)) return null;
+        try {
+            return osuApiClient.getBeatmap(command.beatmapId());
+        } catch (OsuApiException ex) {
+            throw new ApiException(ex.toApiException().status(), ex.toApiException().code(),
+                    ex.toApiException().getMessage() + "；请手工填写谱面艺术家、标题与难度名");
+        }
+    }
+
+    private void applySlot(MappoolSlot slot, SlotCommand command, Long existingId, BeatmapInfo info) {
         if (command.category() == null) {
             throw ApiException.badRequest("INVALID_CATEGORY", "请选择槽位类别");
         }
@@ -266,14 +321,7 @@ public class MappoolService {
         Integer totalLength = command.totalLength();
         BigDecimal bpm = command.bpm();
 
-        if (artist == null || title == null || version == null) {
-            BeatmapInfo info;
-            try {
-                info = osuApiClient.getBeatmap(command.beatmapId());
-            } catch (OsuApiException ex) {
-                throw new ApiException(ex.toApiException().status(), ex.toApiException().code(),
-                        ex.toApiException().getMessage() + "；请手工填写谱面艺术家、标题与难度名");
-            }
+        if (info != null) {
             if (artist == null) {
                 artist = info.artist();
             }

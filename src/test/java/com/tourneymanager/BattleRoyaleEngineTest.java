@@ -126,4 +126,39 @@ class BattleRoyaleEngineTest {
         m.setApproved(true);
         return m;
     }
+
+    @Test
+    void everyPresetReservesFixedMapsUntilTheFinale() {
+        BrConfig cfg = new BrConfig();
+        for (BrFlowPreset preset : BrFlowPreset.values()) {
+            for (int n = 2; n <= 15; n++) {
+                var plans = BrShrinkFlowTable.plan(preset, n);
+                for (int seed = 0; seed < 32; seed++) {
+                    Random random = new Random(seed);
+                    List<BrRoomMap> maps = new ArrayList<>();
+                    for (int i = 1; i <= n + 5; i++) {
+                        maps.add(makeMap(i, i <= plans.size() ? BrMapSource.HOST_FIXED : BrMapSource.SELF_PICK, i == 1));
+                    }
+                    Set<Long> seen = new HashSet<>();
+                    for (var plan : plans) {
+                        List<BrRoomGame> games = new ArrayList<>();
+                        boolean fixed = false;
+                        for (int i = 1; i <= plan.gamesCount(); i++) {
+                            var choices = BrMapDrawer.candidates(cfg, plan, i, plans.size() - plan.roundNumber(), maps, games);
+                            BrRoomMap map = choices.get(random.nextInt(choices.size()));
+                            assertThat(seen.add(map.getId())).isTrue();
+                            assertThat(map.getIsFinale()).isEqualTo(plan.finalRound() && i == plan.gamesCount());
+                            fixed |= map.getSource() == BrMapSource.HOST_FIXED;
+                            map.setPlayedGameIndex(seen.size());
+                            BrRoomGame game = new BrRoomGame();
+                            game.setMapId(map.getId());
+                            game.setStatus(BrGameStatus.COMPLETED);
+                            games.add(game);
+                        }
+                        assertThat(fixed).isTrue();
+                    }
+                }
+            }
+        }
+    }
 }

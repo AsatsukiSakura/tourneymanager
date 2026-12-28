@@ -7,6 +7,20 @@ import java.util.Optional;
 
 @Mapper
 public interface MappoolSlotMapper {
+    @Select("SELECT * FROM mappool_slots WHERE id = #{id} FOR UPDATE")
+    Optional<MappoolSlot> lockById(long id);
+
+    @Select("SELECT * FROM mappool_slots WHERE mappool_id = #{id} ORDER BY id FOR UPDATE")
+    List<MappoolSlot> lockByPool(long id);
+
+    @Select("""
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM qualifier_scores WHERE slot_id = #{id})
+                OR EXISTS (SELECT 1 FROM match_games WHERE slot_id = #{id})
+                OR EXISTS (SELECT 1 FROM match_banpicks WHERE slot_id = #{id})
+                THEN 1 ELSE 0 END
+            """)
+    boolean referenced(long id);
+
     @Select("SELECT * FROM mappool_slots WHERE id = #{id}")
     Optional<MappoolSlot> findById(long id);
 

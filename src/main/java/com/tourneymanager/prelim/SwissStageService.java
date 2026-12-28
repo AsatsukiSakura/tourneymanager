@@ -6,9 +6,6 @@ import com.tourneymanager.bracket.BracketMatchMapper;
 import com.tourneymanager.bracket.BracketSection;
 import com.tourneymanager.bracket.MatchStatus;
 import com.tourneymanager.common.ApiException;
-import com.tourneymanager.draft.DraftSession;
-import com.tourneymanager.draft.DraftSessionMapper;
-import com.tourneymanager.draft.DraftStatus;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.Stage;
@@ -23,7 +20,9 @@ import com.tourneymanager.tournament.TournamentService;
 import com.tourneymanager.tournament.TournamentStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -40,9 +39,11 @@ public class SwissStageService {
     private final StageMapper stageMapper;
     private final MappoolMapper mappoolMapper;
     private final EntrantMapper entrantMapper;
-    private final DraftSessionMapper draftSessionMapper;
+    private final PrelimRoster roster;
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
+    private final TransactionTemplate transactions;
+    private final SwissRoundCalculator roundCalculator;
 
     // ---------------------------------------------------------------- records
 
@@ -165,8 +166,10 @@ public class SwissStageService {
 
         int currentRound = Math.max(cfg.getCurrentRound(), maxRound);
         boolean allMatchesDone = !matches.isEmpty() && completed == matches.size();
-        boolean stageDone = isStageCompleted(cfg, currentRound, allMatchesDone, computed);
-        boolean canPairNext = !entries.isEmpty() && currentRound > 0 && allMatchesDone && !stageDone;
+        boolean stageDone = SwissRoundCalculator.isStageCompleted(cfg, currentRound, allMatchesDone, computed);
+        boolean rosterValid = PrelimRoster.matches(entries.stream().map(SwissEntry::getEntrantId).toList(),
+                roster.eligibleEntrants(tournament));
+        boolean canPairNext = rosterValid && !entries.isEmpty() && currentRound > 0 && allMatchesDone && !stageDone;
         PrelimStageStatus effectiveStatus = matches.isEmpty()
                 ? PrelimStageStatus.SETUP
                 : (stageDone ? PrelimStageStatus.COMPLETED : PrelimStageStatus.LIVE);
@@ -175,7 +178,7 @@ public class SwissStageService {
                 tournamentId, effectiveStatus, cfg.getMode(), cfg.getTotalRounds(),
                 cfg.getWinsToAdvance(), cfg.getLossesToEliminate(), cfg.getBestOf(),
                 cfg.getAdvanceWbCount(), cfg.getAdvanceLbCount(), cfg.getPool1UntilRound(),
-                currentRound, matches.size(), completed, canPairNext, stageDone, anyTies,
+                currentRound, matches.size(), completed, canPairNext, stageDone && rosterValid && !QualificationTie.crossesBoundary(computed), anyTies,
                 standings, buckets, roundViews
         );
     }
@@ -188,12 +191,16 @@ public class SwissStageService {
         if (entries.isEmpty() || matches.isEmpty()) {
             throw ApiException.conflict("SWISS_NOT_READY", "瑞士轮尚未开始");
         }
+        requireValidRoster(tournamentService.requireEntity(tournamentId), entries);
         long completed = matches.stream().filter(m -> m.getStatus().terminal()).count();
         boolean allDone = completed == matches.size();
         List<SwissStandingsCalculator.SwissStandingRow> computed = SwissStandingsCalculator.compute(cfg, entries, matches);
         int maxRound = matches.stream().mapToInt(BracketMatch::getRoundNumber).max().orElse(0);
-        if (!isStageCompleted(cfg, Math.max(cfg.getCurrentRound(), maxRound), allDone, computed)) {
+        if (!SwissRoundCalculator.isStageCompleted(cfg, Math.max(cfg.getCurrentRound(), maxRound), allDone, computed)) {
             throw ApiException.conflict("SWISS_NOT_COMPLETED", "瑞士轮尚未结束，无法生成淘汰赛对阵");
+        }
+        if (QualificationTie.crossesBoundary(computed)) {
+            throw ApiException.conflict("UNRESOLVED_QUALIFICATION_TIE", "晋级分区之间存在未决同分，请先设置破平顺位");
         }
         List<Long> wb = new ArrayList<>();
         List<Long> lb = new ArrayList<>();
@@ -218,72 +225,112 @@ public class SwissStageService {
         return board(tournament.getId());
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public SwissBoardView start(long tournamentId) {
-        Tournament tournament = requireWritableTournament(tournamentId);
-        if (tournament.getStatus() != TournamentStatus.QUALIFIERS && tournament.getStatus() != TournamentStatus.BRACKET) {
-            throw ApiException.conflict("INVALID_TOURNAMENT_STATUS", "请在资格赛或淘汰赛阶段启动瑞士轮");
-        }
-        startUnchecked(tournament);
-        return board(tournamentId);
+        generateRound(tournamentId, RoundAction.START, Access.STAFF);
+        return transactions.execute(status -> board(tournamentId));
     }
 
-    @Transactional
-    public void startUnchecked(Tournament tournament) {
-        long tournamentId = tournament.getId();
-        ensurePrelimEnabled(tournament);
-        if (matchMapper.countBySection(tournamentId, BracketSection.SWISS.name()) > 0) {
-            throw ApiException.conflict("SWISS_ALREADY_STARTED", "瑞士轮已启动");
-        }
-        List<Entrant> eligible = eligibleEntrants(tournament);
-        if (eligible.size() < 4) {
-            throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "瑞士轮至少需要 4 名/支已通过的参赛者");
-        }
-        SwissStageConfig cfg = getOrCreateConfig(tournamentId);
-        entryMapper.deleteByTournament(tournamentId);
-        for (int i = 0; i < eligible.size(); i++) {
-            SwissEntry e = new SwissEntry();
-            e.setTournamentId(tournamentId);
-            e.setEntrantId(eligible.get(i).getId());
-            e.setInitialSeed(i + 1);
-            entryMapper.insert(e);
-        }
-        pairRoundInternal(tournamentId, cfg, 1);
-    }
-
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public SwissBoardView pairNextRound(long tournamentId) {
-        Tournament tournament = requireWritableTournament(tournamentId);
-        pairNextRoundUnchecked(tournament);
-        return board(tournamentId);
+        generateRound(tournamentId, RoundAction.NEXT, Access.STAFF);
+        return transactions.execute(status -> board(tournamentId));
     }
 
-    @Transactional
+    /** Internal demo seeding uses the same field limits and pairing rules. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void startUnchecked(Tournament tournament) {
+        generateRound(tournament.getId(), RoundAction.START, Access.DEMO);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void pairNextRoundUnchecked(Tournament tournament) {
-        long tournamentId = tournament.getId();
+        generateRound(tournament.getId(), RoundAction.NEXT, Access.DEMO);
+    }
+
+    private enum RoundAction { START, NEXT }
+    private enum Access { STAFF, DEMO }
+
+    private record RoundSnapshot(TournamentStatus phase, SwissStageConfig config, List<SwissEntry> entries,
+                                 List<BracketMatch> history, int roundNumber) {}
+
+    private void generateRound(long tournamentId, RoundAction action, Access access) {
+        RoundSnapshot input = transactions.execute(status ->
+                snapshot(tournamentService.requireEntity(tournamentId), action, access));
+        List<SwissPlanner.PlannedSwissMatch> planned = roundCalculator.calculate(
+                input.config(), input.roundNumber(), input.entries(), input.history());
+
+        transactions.executeWithoutResult(status -> {
+            // Take the parent lock before the first ordinary read, including permission checks.
+            Tournament locked = tournamentService.lockTournament(tournamentId);
+            RoundSnapshot current = snapshot(locked, action, access);
+            if (!input.equals(current)) {
+                throw ApiException.conflict("SWISS_PAIRING_CHANGED", "配对期间赛程、成绩或顺位已变化，请刷新后重试");
+            }
+            if (current.config().getId() == null) configMapper.insert(current.config());
+            if (action == RoundAction.START) {
+                entryMapper.deleteByTournament(tournamentId);
+                current.entries().forEach(entryMapper::insert);
+            }
+            persistRound(tournamentId, current.config(), current.roundNumber(), planned);
+        });
+    }
+
+    private RoundSnapshot snapshot(Tournament tournament, RoundAction action, Access access) {
+        long id = tournament.getId();
+        if (access == Access.STAFF) auth.requirePermission(id, TournamentAuthService.PERM_BRACKET);
+        auth.requireNotArchived(tournament);
+        tournamentService.requireCurrentSeeding(tournament);
         ensurePrelimEnabled(tournament);
-        SwissStageConfig cfg = getOrCreateConfig(tournamentId);
-        List<BracketMatch> existing = matchMapper.findBySection(tournamentId, BracketSection.SWISS.name());
-        if (existing.isEmpty()) {
+        if (tournament.getStatus() != TournamentStatus.QUALIFIERS && tournament.getStatus() != TournamentStatus.BRACKET) {
+            throw ApiException.conflict("INVALID_TOURNAMENT_STATUS", "请在资格赛或淘汰赛阶段进行瑞士轮配对");
+        }
+        SwissStageConfig config = configMapper.findByTournamentId(id).orElseGet(() -> defaultConfig(id));
+        List<BracketMatch> history = matchMapper.findBySection(id, BracketSection.SWISS.name());
+        if (action == RoundAction.START) {
+            if (!history.isEmpty()) throw ApiException.conflict("SWISS_ALREADY_STARTED", "瑞士轮已启动");
+            List<Entrant> eligible = roster.eligibleEntrants(tournament);
+            requireFieldSize(eligible.size());
+            List<SwissEntry> entries = new ArrayList<>();
+            for (Entrant entrant : eligible) {
+                SwissEntry entry = new SwissEntry();
+                entry.setTournamentId(id);
+                entry.setEntrantId(entrant.getId());
+                entry.setInitialSeed(entries.size() + 1);
+                entries.add(entry);
+            }
+            return new RoundSnapshot(tournament.getStatus(), config, entries, history, 1);
+        }
+        if (history.isEmpty()) {
             throw ApiException.conflict("SWISS_NOT_STARTED", "请先启动瑞士轮第 1 轮");
         }
-        long unfinished = existing.stream().filter(m -> !m.getStatus().terminal()).count();
+        long unfinished = history.stream().filter(m -> !m.getStatus().terminal()).count();
         if (unfinished > 0) {
             throw ApiException.conflict("SWISS_ROUND_IN_PROGRESS", "当前轮次仍有 " + unfinished + " 场比赛未结束，不能生成下一轮");
         }
-        List<SwissEntry> entries = entryMapper.findByTournament(tournamentId);
-        List<SwissStandingsCalculator.SwissStandingRow> computed = SwissStandingsCalculator.compute(cfg, entries, existing);
-        int maxRound = existing.stream().mapToInt(BracketMatch::getRoundNumber).max().orElse(0);
-        if (isStageCompleted(cfg, Math.max(cfg.getCurrentRound(), maxRound), true, computed)) {
-            throw ApiException.conflict("SWISS_COMPLETED", "瑞士轮已全部结束");
+        List<SwissEntry> entries = entryMapper.findByTournament(id);
+        requireFieldSize(entries.size());
+        requireValidRoster(tournament, entries);
+        int lastRound = history.stream().mapToInt(BracketMatch::getRoundNumber).max().orElseThrow();
+        int nextRound = Math.max(config.getCurrentRound(), lastRound) + 1;
+        return new RoundSnapshot(tournament.getStatus(), config, entries, history, nextRound);
+    }
+
+    private static void requireFieldSize(int size) {
+        if (size < 4) {
+            throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "瑞士轮至少需要 4 名/支已通过的参赛者");
         }
-        int nextRound = Math.max(cfg.getCurrentRound(), maxRound) + 1;
-        pairRoundInternal(tournamentId, cfg, nextRound);
+        if (size > SwissPlanner.MAX_ENTRANTS) {
+            throw ApiException.conflict("TOO_MANY_ENTRANTS", "瑞士轮最多支持 " + SwissPlanner.MAX_ENTRANTS + " 个参赛席位");
+        }
     }
 
     @Transactional
     public SwissBoardView updateTiebreak(long tournamentId, List<TiebreakItem> items) {
         requireWritableTournament(tournamentId);
+        if (matchMapper.countKnockoutByTournament(tournamentId) > 0) {
+            throw ApiException.conflict("BRACKET_EXISTS", "已生成淘汰赛对阵，不能修改破平顺位");
+        }
         if (items == null || items.isEmpty()) {
             throw ApiException.badRequest("INVALID_TIEBREAK", "请提供同分顺位");
         }
@@ -325,14 +372,8 @@ public class SwissStageService {
 
     // --------------------------------------------------------------- helpers
 
-    private void pairRoundInternal(long tournamentId, SwissStageConfig cfg, int roundNumber) {
-        List<SwissEntry> entries = entryMapper.findByTournament(tournamentId);
-        List<BracketMatch> prior = matchMapper.findBySection(tournamentId, BracketSection.SWISS.name());
-        List<SwissStandingsCalculator.SwissStandingRow> standings = SwissStandingsCalculator.compute(cfg, entries, prior);
-        List<SwissPlanner.PlannedSwissMatch> planned = SwissPlanner.pairRound(cfg, roundNumber, standings, prior);
-        if (planned.isEmpty()) {
-            throw ApiException.conflict("SWISS_COMPLETED", "没有可继续配对的参赛者");
-        }
+    private void persistRound(long tournamentId, SwissStageConfig cfg, int roundNumber,
+                              List<SwissPlanner.PlannedSwissMatch> planned) {
         Stage stage = roundNumber <= cfg.getPool1UntilRound()
                 ? ensureStage(tournamentId, StageType.SWISS_1, "Swiss Pool 1")
                 : ensureStage(tournamentId, StageType.SWISS_2, "Swiss Pool 2");
@@ -358,7 +399,7 @@ public class SwissStageService {
                 match.setNotes("轮空自动获胜");
             } else {
                 match.setStatus(MatchStatus.SCHEDULED);
-                match.setNotes("");
+                match.setNotes(pm.rematch() ? "在轮空限制下无法为全轮安排新对手，本场允许重赛" : "");
             }
             matchMapper.insert(match);
         }
@@ -367,16 +408,6 @@ public class SwissStageService {
         configMapper.update(cfg);
     }
 
-    private static boolean isStageCompleted(SwissStageConfig cfg, int currentRound, boolean allMatchesDone,
-                                            List<SwissStandingsCalculator.SwissStandingRow> computed) {
-        if (!allMatchesDone || computed.isEmpty() || currentRound <= 0) {
-            return false;
-        }
-        if (cfg.getMode() == SwissMode.WIN_LOSS_BUCKET) {
-            return computed.stream().noneMatch(r -> r.status() == SwissEntrantStatus.ACTIVE);
-        }
-        return currentRound >= cfg.getTotalRounds();
-    }
 
     private static SwissStageConfig defaultConfig(long tournamentId) {
         SwissStageConfig cfg = new SwissStageConfig();
@@ -460,7 +491,8 @@ public class SwissStageService {
     }
 
     private Tournament requireWritableTournament(long tournamentId) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
+        tournamentService.requireCurrentSeeding(tournament);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_BRACKET);
         auth.requireNotArchived(tournament);
         ensurePrelimEnabled(tournament);
@@ -476,18 +508,8 @@ public class SwissStageService {
         }
     }
 
-    private List<Entrant> eligibleEntrants(Tournament tournament) {
-        List<Entrant> entrants = new ArrayList<>(entrantMapper.findActiveByTournament(tournament.getId()));
-        if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
-            DraftSession draftSession = draftSessionMapper.findByTournamentId(tournament.getId()).orElse(null);
-            if (draftSession == null || draftSession.getStatus() != DraftStatus.FINALIZED) {
-                return List.of();
-            }
-            entrants.removeIf(e -> !"TEAM".equals(e.getKind()));
-        }
-        entrants.sort(Comparator.comparing((Entrant e) -> e.getSeedValue() == null ? Integer.MAX_VALUE : e.getSeedValue())
-                .thenComparing(Entrant::getId));
-        return entrants;
+    private void requireValidRoster(Tournament tournament, List<SwissEntry> entries) {
+        roster.requireUnchanged(tournament, entries.stream().map(SwissEntry::getEntrantId).toList());
     }
 
     private Map<Long, Entrant> entrantIndex(long tournamentId) {

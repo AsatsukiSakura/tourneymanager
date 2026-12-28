@@ -29,6 +29,12 @@ class TeamDraftApiTest extends ApiTestBase {
         return regId;
     }
 
+    private void assertBracketBlocked(long id, String host) throws Exception {
+        post("/api/tournaments/" + id + "/status", host, "{\"status\":\"BRACKET\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_NOT_FINALIZED"));
+        get("/api/tournaments/" + id, host).andExpect(jsonPath("$.status").value("QUALIFIERS"));
+    }
+
     @Test
     void beforeQualifiersFullSnakeDraftFlow() throws Exception {
         String host = login(600L);
@@ -60,6 +66,9 @@ class TeamDraftApiTest extends ApiTestBase {
         JsonNode anonBoard = body(get("/api/tournaments/" + id + "/draft", null).andExpect(status().isOk()));
         assertThat(anonBoard.get("availablePlayers").get(0).get("playerNote").isNull()).isTrue();
         assertThat(anonBoard.get("status").asText()).isEqualTo("SETUP");
+
+        setStatus(id, host, "QUALIFIERS");
+        assertBracketBlocked(id, host); // No session
 
         // Appoint 2 captains (initially player 0 and player 1).
         JsonNode afterCap1 = body(post("/api/tournaments/" + id + "/draft/captains", host,
@@ -98,12 +107,16 @@ class TeamDraftApiTest extends ApiTestBase {
         put("/api/tournaments/" + id + "/draft/config", host, "{\"rosterSize\":3}")
                 .andExpect(status().isOk());
 
+        assertBracketBlocked(id, host); // SETUP
+
         // Start draft -> LIVE, Pick #1 = cap1 (tokens[0]).
         post("/api/tournaments/" + id + "/draft/start", host, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("LIVE"))
                 .andExpect(jsonPath("$.totalPicks").value(4))
                 .andExpect(jsonPath("$.currentTurn.captainId").value(cap1Id));
+
+        assertBracketBlocked(id, host); // LIVE
 
         // Early complete blocked before minSize=2 reached.
         post("/api/tournaments/" + id + "/draft/complete", host, null)
@@ -154,6 +167,8 @@ class TeamDraftApiTest extends ApiTestBase {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
+        assertBracketBlocked(id, host); // COMPLETED
+
         // Finalize -> FINALIZED, 2 TEAM entrants with null seeds, roster returns TEAM entries.
         post("/api/tournaments/" + id + "/draft/finalize", host, null)
                 .andExpect(status().isOk())
@@ -167,8 +182,7 @@ class TeamDraftApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.entrants[0].kind").value("TEAM"))
                 .andExpect(jsonPath("$.entrants[0].team.members.length()").value(3));
 
-        // Can now move to QUALIFIERS -> BRACKET and generate bracket.
-        setStatus(id, host, "QUALIFIERS");
+        // The finalized roster unlocks bracket generation.
         setStatus(id, host, "BRACKET");
         post("/api/tournaments/" + id + "/bracket/generate", host, "{\"bracketType\":\"SINGLE_ELIMINATION\",\"bestOf\":5}")
                 .andExpect(status().isOk())
@@ -260,6 +274,10 @@ class TeamDraftApiTest extends ApiTestBase {
         JsonNode finalized = body(post("/api/tournaments/" + id + "/draft/finalize", host, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FINALIZED")));
+        patch("/api/qualifier-sessions/" + sessionId, host, java.util.Map.of("status", "VOID"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_FINALIZED"));
+        patch("/api/qualifier-sessions/" + sessionId, host, java.util.Map.of("name", "Corrected"))
+                .andExpect(status().isOk());
         assertThat(finalized.at("/captains/0/teamSeed").asInt()).isEqualTo(1);
         assertThat(finalized.at("/captains/1/teamSeed").asInt()).isEqualTo(2);
 

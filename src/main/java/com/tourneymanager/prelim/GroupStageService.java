@@ -8,9 +8,6 @@ import com.tourneymanager.bracket.MatchGame;
 import com.tourneymanager.bracket.MatchGameMapper;
 import com.tourneymanager.bracket.MatchStatus;
 import com.tourneymanager.common.ApiException;
-import com.tourneymanager.draft.DraftSession;
-import com.tourneymanager.draft.DraftSessionMapper;
-import com.tourneymanager.draft.DraftStatus;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.Stage;
@@ -43,7 +40,7 @@ public class GroupStageService {
     private final StageMapper stageMapper;
     private final MappoolMapper mappoolMapper;
     private final EntrantMapper entrantMapper;
-    private final DraftSessionMapper draftSessionMapper;
+    private final PrelimRoster roster;
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
 
@@ -102,7 +99,7 @@ public class GroupStageService {
                 .orElseGet(() -> defaultConfig(tournamentId));
         List<GroupEntry> entries = entryMapper.findByTournament(tournamentId);
         List<BracketMatch> matches = matchMapper.findBySection(tournamentId, BracketSection.GROUP.name());
-        List<MatchGame> activeGames = loadActiveGames(matches);
+        List<MatchGame> activeGames = gameMapper.findActiveGroupGames(tournamentId);
 
         Map<Long, Entrant> entrantById = entrantIndex(tournamentId);
         Map<Long, Stage> stageById = new HashMap<>();
@@ -156,13 +153,17 @@ public class GroupStageService {
 
         Set<Long> assignedIds = new HashSet<>();
         entries.forEach(e -> assignedIds.add(e.getEntrantId()));
-        List<EntrantBrief> unassigned = eligibleEntrants(tournament).stream()
+        List<Entrant> eligible = roster.eligibleEntrants(tournament);
+        List<EntrantBrief> unassigned = eligible.stream()
                 .filter(e -> !assignedIds.contains(e.getId()))
                 .map(GroupStageService::toBrief)
                 .toList();
 
         PrelimStageStatus effectiveStatus = resolveStatus(matches.size(), completed);
-        boolean ready = !matches.isEmpty() && completed == matches.size();
+        boolean ready = !matches.isEmpty() && completed == matches.size()
+                && computed.values().stream().noneMatch(QualificationTie::crossesBoundary)
+                && unassigned.isEmpty() && eligible.size() == entries.size()
+                && validGroupSizes(config.getGroupCount(), entries.stream().map(GroupEntry::getGroupCode).toList());
         return new GroupBoardView(
                 tournamentId, effectiveStatus, config.getGroupCount(), config.getBestOf(),
                 config.getWinPoints(), config.getCloseWinPoints(), config.getCloseLossPoints(), config.getLossPoints(),
@@ -184,11 +185,15 @@ public class GroupStageService {
             throw ApiException.conflict("GROUPS_NOT_COMPLETED", "仍有 " + unfinished + " 场小组赛未完成，无法生成淘汰赛对阵");
         }
         List<GroupEntry> entries = entryMapper.findByTournament(tournamentId);
-        List<MatchGame> activeGames = loadActiveGames(matches);
+        requireValidGroups(tournament, config, entries);
+        List<MatchGame> activeGames = gameMapper.findActiveGroupGames(tournamentId);
         Map<Long, Entrant> entrantById = entrantIndex(tournamentId);
         Map<String, List<GroupStandingsCalculator.GroupStandingRow>> standings =
                 GroupStandingsCalculator.compute(config, entries, matches, activeGames);
 
+        if (standings.values().stream().anyMatch(QualificationTie::crossesBoundary)) {
+            throw ApiException.conflict("UNRESOLVED_QUALIFICATION_TIE", "晋级分区之间存在未决同分，请先设置破平顺位");
+        }
         List<GroupStandingsCalculator.GroupStandingRow> wbRows = new ArrayList<>();
         List<GroupStandingsCalculator.GroupStandingRow> lbRows = new ArrayList<>();
         for (List<GroupStandingsCalculator.GroupStandingRow> rows : standings.values()) {
@@ -246,7 +251,7 @@ public class GroupStageService {
             throw ApiException.conflict("GROUPS_LOCKED", "小组赛对阵已生成，请先重置后再重新分组");
         }
         GroupStageConfig cfg = getOrCreateConfig(tournamentId);
-        List<Entrant> eligible = eligibleEntrants(tournament);
+        List<Entrant> eligible = roster.eligibleEntrants(tournament);
         if (eligible.size() < cfg.getGroupCount() * 2) {
             throw ApiException.conflict("NOT_ENOUGH_ENTRANTS",
                     "当前参赛者 " + eligible.size() + " 人/队，不足以满足 " + cfg.getGroupCount() + " 组每组至少 2 人/队");
@@ -263,6 +268,9 @@ public class GroupStageService {
             Set<String> seenSlots = new HashSet<>();
             planned = new ArrayList<>();
             for (ManualAssignmentItem item : command.assignments()) {
+                if (item == null) {
+                    throw ApiException.badRequest("INVALID_ASSIGNMENT", "手动分组名单不能包含空项");
+                }
                 String code = normalizeGroupCode(item.groupCode());
                 if (item.slotNumber() < 1) {
                     throw ApiException.badRequest("INVALID_SLOT", "签位编号必须 >= 1");
@@ -285,6 +293,10 @@ public class GroupStageService {
                     mode,
                     new Random()
             );
+        }
+        if (planned.size() != eligible.size()
+                || !validGroupSizes(cfg.getGroupCount(), planned.stream().map(GroupStagePlanner.Assignment::groupCode).toList())) {
+            throw ApiException.badRequest("INVALID_ASSIGNMENT", "须分配全部参赛者，组数与配置一致且每组至少 2 人/队");
         }
         entryMapper.deleteByTournament(tournamentId);
         for (GroupStagePlanner.Assignment a : planned) {
@@ -320,6 +332,7 @@ public class GroupStageService {
             assignUnchecked(tournament, new AssignCommand(GroupAssignMode.SNAKE_SEED, null));
             entries = entryMapper.findByTournament(tournamentId);
         }
+        requireValidGroups(tournament, cfg, entries);
         List<GroupStagePlanner.PlannedGroupMatch> planned = GroupStagePlanner.planRoundRobin(entries, cfg.getDualMappoolMode());
         if (planned.isEmpty()) {
             throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "没有足够的小组成员生成循环赛对阵");
@@ -354,6 +367,9 @@ public class GroupStageService {
     @Transactional
     public GroupBoardView updateTiebreak(long tournamentId, List<TiebreakItem> items) {
         requireWritableTournament(tournamentId);
+        if (matchMapper.countKnockoutByTournament(tournamentId) > 0) {
+            throw ApiException.conflict("BRACKET_EXISTS", "已生成淘汰赛对阵，不能修改破平顺位");
+        }
         if (items == null || items.isEmpty()) {
             throw ApiException.badRequest("INVALID_TIEBREAK", "请提供同分抽签顺位");
         }
@@ -478,7 +494,8 @@ public class GroupStageService {
     }
 
     private Tournament requireWritableTournament(long tournamentId) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
+        tournamentService.requireCurrentSeeding(tournament);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_BRACKET);
         auth.requireNotArchived(tournament);
         ensurePrelimEnabled(tournament);
@@ -494,29 +511,19 @@ public class GroupStageService {
         }
     }
 
-    private List<Entrant> eligibleEntrants(Tournament tournament) {
-        List<Entrant> entrants = new ArrayList<>(entrantMapper.findActiveByTournament(tournament.getId()));
-        if (tournament.getFormat() == TournamentFormat.TEAM_DRAFT) {
-            DraftSession draftSession = draftSessionMapper.findByTournamentId(tournament.getId()).orElse(null);
-            if (draftSession == null || draftSession.getStatus() != DraftStatus.FINALIZED) {
-                return List.of();
-            }
-            entrants.removeIf(e -> !"TEAM".equals(e.getKind()));
-        }
-        entrants.sort(Comparator.comparing((Entrant e) -> e.getSeedValue() == null ? Integer.MAX_VALUE : e.getSeedValue())
-                .thenComparing(Entrant::getId));
-        return entrants;
+    private static boolean validGroupSizes(int expectedGroups, List<String> codes) {
+        Map<String, Integer> sizes = new HashMap<>();
+        codes.forEach(code -> sizes.merge(code, 1, Integer::sum));
+        return sizes.size() == expectedGroups && sizes.values().stream().allMatch(size -> size >= 2);
     }
 
-    private List<MatchGame> loadActiveGames(List<BracketMatch> matches) {
-        List<MatchGame> all = new ArrayList<>();
-        for (BracketMatch m : matches) {
-            if (m.getStatus().terminal()) {
-                all.addAll(gameMapper.findByMatchId(m.getId()));
-            }
+    private void requireValidGroups(Tournament tournament, GroupStageConfig config, List<GroupEntry> entries) {
+        if (!validGroupSizes(config.getGroupCount(), entries.stream().map(GroupEntry::getGroupCode).toList())) {
+            throw ApiException.conflict("INVALID_ASSIGNMENT", "组数与配置不一致或有分组不足 2 人/队，请重新分组");
         }
-        return all;
+        roster.requireUnchanged(tournament, entries.stream().map(GroupEntry::getEntrantId).toList());
     }
+
 
     private Map<Long, Entrant> entrantIndex(long tournamentId) {
         Map<Long, Entrant> map = new LinkedHashMap<>();

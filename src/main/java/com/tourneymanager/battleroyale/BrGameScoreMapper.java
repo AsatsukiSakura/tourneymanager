@@ -6,6 +6,12 @@ import java.util.List;
 
 @Mapper
 public interface BrGameScoreMapper {
+    @Select("""
+            SELECT s.* FROM br_game_scores s JOIN br_room_games g ON s.game_id = g.id
+            WHERE g.room_id = #{id} ORDER BY s.game_id, s.rank_position, s.id
+            """)
+    List<BrGameScore> findByRoom(long id);
+
     @Select("SELECT * FROM br_game_scores WHERE game_id = #{gameId} ORDER BY rank_position ASC, id ASC")
     List<BrGameScore> findByGame(long gameId);
 

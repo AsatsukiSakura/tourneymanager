@@ -63,21 +63,21 @@ public interface RegistrationMapper {
                 username = #{username}, captain_volunteer = COALESCE(#{captainVolunteer}, FALSE), player_note = #{playerNote},
                 status = 'PENDING', review_note = '', reviewed_by_user_id = NULL, reviewed_at = NULL,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = #{id}
+            WHERE id = #{id} AND status = #{status}
             """)
     int reapply(Registration registration);
 
     @Update("""
             UPDATE registrations
-            SET status = #{status}, review_note = #{reviewNote},
-                reviewed_by_user_id = #{reviewedByUserId}, reviewed_at = CURRENT_TIMESTAMP,
+            SET status = #{reg.status}, review_note = #{reg.reviewNote},
+                reviewed_by_user_id = #{reg.reviewedByUserId}, reviewed_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = #{id}
+            WHERE id = #{reg.id} AND status = #{expected}
             """)
-    int review(Registration registration);
+    int review(@Param("reg") Registration registration, @Param("expected") RegistrationStatus expected);
 
     @Update("""
-            UPDATE registrations SET status = 'WITHDRAWN', updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+            UPDATE registrations SET status = 'WITHDRAWN', updated_at = CURRENT_TIMESTAMP WHERE id = #{id} AND status = #{expected}
             """)
-    int withdraw(long id);
+    int withdraw(@Param("id") long id, @Param("expected") RegistrationStatus expected);
 }

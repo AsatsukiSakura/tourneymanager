@@ -448,6 +448,11 @@ public class DraftService {
         if (captains.size() < 2) {
             throw ApiException.conflict("NOT_ENOUGH_CAPTAINS", "至少需要指定 2 位队长才能开始选秀");
         }
+        for (int i = 0; i < captains.size(); i++) {
+            if (captains.get(i).getDraftOrder() != i + 1) {
+                throw ApiException.conflict("INVALID_DRAFT_ORDER", "队长顺位必须连续且不重复，请重新排序");
+            }
+        }
         int min = minTeamSize(tournament);
         int max = maxTeamSize(tournament);
         if (session.getRosterSize() < min || session.getRosterSize() > max) {
@@ -710,6 +715,7 @@ public class DraftService {
     @Transactional
     public BoardView finalizeDraft(long tournamentId) {
         Tournament tournament = requireManageReady(tournamentId);
+        tournamentService.requireCurrentSeeding(tournament);
         AuthUser reviewer = auth.requireAuthUser();
         DraftSession session = sessionMapper.findByTournamentId(tournamentId)
                 .orElseThrow(() -> ApiException.notFound("选秀会话尚未初始化"));
@@ -819,8 +825,19 @@ public class DraftService {
                 .filter(r -> r.getStatus() == RegistrationStatus.APPROVED)
                 .sorted(Comparator.comparingInt(DraftService::rankOf).thenComparing(Registration::getId))
                 .toList();
-        Map<Long, Integer> seedByReg = qualifierSeedByRegistration(tournamentId);
-        Map<Long, Integer> seedByUser = qualifierSeedByUserId(tournamentId);
+        Map<Long, Integer> seedByReg = new HashMap<>();
+        Map<Long, Integer> seedByUser = new HashMap<>();
+        Map<Long, Entrant> entrantsByTeam = new HashMap<>();
+        for (Entrant entrant : entrantMapper.findByTournament(tournamentId)) {
+            if (entrant.getTeamId() != null && "ACTIVE".equals(entrant.getStatus())) {
+                entrantsByTeam.put(entrant.getTeamId(), entrant);
+            }
+            if ("PLAYER".equals(entrant.getKind()) && entrant.getRegistrationId() != null && entrant.getSeedValue() != null) {
+                seedByReg.put(entrant.getRegistrationId(), entrant.getSeedValue());
+                Registration registration = regById.get(entrant.getRegistrationId());
+                if (registration != null) seedByUser.put(registration.getUserId(), entrant.getSeedValue());
+            }
+        }
         Map<Long, DraftPick> pickByReg = new HashMap<>();
         Map<Long, DraftPick> pickByUser = new HashMap<>();
         for (DraftPick p : picks) {
@@ -848,19 +865,17 @@ public class DraftService {
 
         Map<Long, DraftCaptain> captainByOrder = new HashMap<>();
         Map<Long, Team> teamById = new HashMap<>();
+        teamMapper.findByTournament(tournamentId).forEach(team -> teamById.put(team.getId(), team));
+        var membersByTeam = memberMapper.findActiveByTournament(tournamentId).stream()
+                .collect(java.util.stream.Collectors.groupingBy(TeamMember::getTeamId));
         List<CaptainView> captainViews = new ArrayList<>();
         for (DraftCaptain c : captains) {
             captainByOrder.put((long) c.getDraftOrder(), c);
-            Team team = teamMapper.findById(c.getTeamId()).orElse(null);
-            if (team != null) {
-                teamById.put(team.getId(), team);
-            }
+            Team team = teamById.get(c.getTeamId());
             Registration reg = c.getRegistrationId() == null ? null : regById.get(c.getRegistrationId());
             CoachRegistration coachReg = c.getCoachRegistrationId() == null ? null : coachById.get(c.getCoachRegistrationId());
-            Entrant entrant = entrantMapper.findByTeamId(tournamentId, c.getTeamId())
-                    .filter(e -> "ACTIVE".equals(e.getStatus()))
-                    .orElse(null);
-            List<TeamMember> activeMembers = memberMapper.findActiveByTeamId(c.getTeamId());
+            Entrant entrant = entrantsByTeam.get(c.getTeamId());
+            List<TeamMember> activeMembers = membersByTeam.getOrDefault(c.getTeamId(), List.of());
             TeamMember playingCap = activeMembers.stream()
                     .filter(m -> m.getMemberRole() == TeamMemberRole.CAPTAIN)
                     .findFirst().orElse(null);
@@ -924,13 +939,20 @@ public class DraftService {
         int totalPicks = captains.size() >= 2 && rosterSize >= 2
                 ? SnakeDraftPlan.totalPicks(captains.size(), rosterSize, mode)
                 : 0;
+        Set<Long> userIds = new HashSet<>();
+        for (DraftPick pick : picks) {
+            userIds.add(pick.getCaptainUserId());
+            userIds.add(pick.getPickedByUserId());
+        }
+        Map<Long, User> pickUsers = new HashMap<>();
+        if (!userIds.isEmpty()) userMapper.findByIds(userIds).forEach(user -> pickUsers.put(user.getId(), user));
         List<PickView> pickViews = new ArrayList<>();
         Map<Integer, DraftPick> pickByNum = new HashMap<>();
         for (DraftPick p : picks) {
             pickByNum.put(p.getPickNumber(), p);
             Team team = teamById.get(p.getTeamId());
-            User captainUser = userMapper.findById(p.getCaptainUserId()).orElse(null);
-            User pickedBy = userMapper.findById(p.getPickedByUserId()).orElse(null);
+            User captainUser = pickUsers.get(p.getCaptainUserId());
+            User pickedBy = pickUsers.get(p.getPickedByUserId());
             Registration reg = regById.get(p.getRegistrationId());
             boolean reversed = p.getRoundNumber() % 2 == 0;
             pickViews.add(new PickView(
@@ -1034,7 +1056,7 @@ public class DraftService {
     }
 
     private Tournament requireDraftTournament(long tournamentId) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         requireDraftFormat(tournament);
         return tournament;
     }

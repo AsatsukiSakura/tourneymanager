@@ -27,10 +27,15 @@ public final class OsuStubServer implements AutoCloseable {
         }
     }
 
-    public record RecordedRequest(String method, String path, String authorization, String body) {
+    public record RecordedRequest(String method, String path, String authorization, String body, String query) {
     }
 
     private final HttpServer server;
+    private volatile java.util.function.Consumer<String> beforeReply = path -> {};
+
+    public void beforeReply(java.util.function.Consumer<String> action) {
+        beforeReply = action;
+    }
     private final Map<String, Deque<StubResponse>> queued = new ConcurrentHashMap<>();
     private final Map<String, StubResponse> defaults = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> hits = new ConcurrentHashMap<>();
@@ -51,6 +56,7 @@ public final class OsuStubServer implements AutoCloseable {
     }
 
     public void reset() {
+        beforeReply = path -> {};
         queued.clear();
         defaults.clear();
         hits.clear();
@@ -81,8 +87,9 @@ public final class OsuStubServer implements AutoCloseable {
             body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         requests.add(new RecordedRequest(exchange.getRequestMethod(), path,
-                exchange.getRequestHeaders().getFirst("Authorization"), body));
+                exchange.getRequestHeaders().getFirst("Authorization"), body, exchange.getRequestURI().getQuery()));
         hits.computeIfAbsent(path, k -> new AtomicInteger()).incrementAndGet();
+        beforeReply.accept(path);
         StubResponse response;
         Deque<StubResponse> queue = queued.get(path);
         synchronized (this) {

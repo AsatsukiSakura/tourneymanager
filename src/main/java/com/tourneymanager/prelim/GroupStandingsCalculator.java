@@ -17,7 +17,7 @@ public final class GroupStandingsCalculator {
     public record GroupStandingRow(long entrantId, String groupCode, int slotNumber, int rank, int matchesPlayed,
                                    int wins, int losses, int closeWins, int closeLosses, int points,
                                    int mapsWon, int mapsLost, int mapDiff, QualificationZone zone,
-                                   Integer tiebreakOrder, boolean tied, String tiebreakReason) {
+                                   Integer tiebreakOrder, Long tieGroup, String tiebreakReason) implements QualificationTie {
     }
 
     private static final class Accumulator {
@@ -135,7 +135,7 @@ public final class GroupStandingsCalculator {
             List<Accumulator> initial = new ArrayList<>(accMap.values());
             List<Accumulator> ordered = new ArrayList<>();
             Map<Long, String> reasons = new HashMap<>();
-            Set<Long> unresolvedTies = new HashSet<>();
+            Map<Long, Long> unresolvedTies = new HashMap<>();
 
             // Clause 1: Total points DESC
             List<List<Accumulator>> byPoints = partitionDesc(initial, a -> (double) a.points);
@@ -182,7 +182,7 @@ public final class GroupStandingsCalculator {
                         acc.mapsWon - acc.mapsLost,
                         zone,
                         acc.entry.getTiebreakOrder(),
-                        unresolvedTies.contains(acc.entry.getEntrantId()),
+                        unresolvedTies.get(acc.entry.getEntrantId()),
                         reasons.getOrDefault(acc.entry.getEntrantId(), "")
                 ));
             }
@@ -197,7 +197,7 @@ public final class GroupStandingsCalculator {
                                                Map<Long, Map<Long, List<Long>>> beatmapScores,
                                                List<Accumulator> ordered,
                                                Map<Long, String> reasons,
-                                               Set<Long> unresolvedTies) {
+                                               Map<Long, Long> unresolvedTies) {
         if (cohort.size() == 1) {
             ordered.add(cohort.get(0));
             return;
@@ -304,17 +304,18 @@ public final class GroupStandingsCalculator {
 
         // Clause 7: Manual tiebreak order (lot draw)
         List<Accumulator> sorted = new ArrayList<>(cohort);
-        sorted.sort(Comparator.comparing((Accumulator a) -> a.entry.getTiebreakOrder() == null ? Integer.MAX_VALUE : a.entry.getTiebreakOrder())
+        sorted.sort(Comparator.comparing((Accumulator a) -> a.entry.getTiebreakOrder(), Comparator.nullsLast(Integer::compareTo))
                 .thenComparingInt(a -> a.entry.getSlotNumber())
                 .thenComparingLong(a -> a.entry.getEntrantId()));
+        Map<Integer, Long> firstByOrder = new HashMap<>();
         Map<Integer, Long> orderFreq = new HashMap<>();
         for (Accumulator a : sorted) {
             orderFreq.merge(a.entry.getTiebreakOrder(), 1L, Long::sum);
         }
         for (Accumulator a : sorted) {
             Integer tb = a.entry.getTiebreakOrder();
-            if (tb == null || orderFreq.getOrDefault(tb, 0L) > 1) {
-                unresolvedTies.add(a.entry.getEntrantId());
+            if (orderFreq.getOrDefault(tb, 0L) > 1) {
+                unresolvedTies.put(a.entry.getEntrantId(), firstByOrder.computeIfAbsent(tb, kOrder -> a.entry.getEntrantId()));
                 reasons.put(a.entry.getEntrantId(), "UNRESOLVED_TIE");
             } else {
                 reasons.put(a.entry.getEntrantId(), "MANUAL_TIEBREAK");

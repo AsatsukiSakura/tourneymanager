@@ -20,6 +20,7 @@ import com.tourneymanager.user.UserMapper;
 import com.tourneymanager.user.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -169,7 +170,7 @@ public class TeamService {
 
     @Transactional
     public TeamView create(long tournamentId, CreateTeamCommand command) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
@@ -215,10 +216,10 @@ public class TeamService {
         return toView(requireTeam(team.getId()), auth.currentUser().orElse(null));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamView update(long teamId, UpdateTeamCommand command) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
@@ -241,10 +242,10 @@ public class TeamService {
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamView submit(long teamId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
@@ -258,10 +259,10 @@ public class TeamService {
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamView withdraw(long teamId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
@@ -280,14 +281,18 @@ public class TeamService {
         }
         coachProposalMapper.cancelOtherPendingForTeam(team.getId(), null);
         entrantMapper.findByTeamId(team.getTournamentId(), team.getId())
-                .ifPresent(e -> entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN"));
+                .filter(e -> "ACTIVE".equals(e.getStatus()))
+                .ifPresent(e -> {
+                    tournamentService.invalidateSeeding(tournament);
+                    entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN");
+                });
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MemberView invite(long teamId, InviteCommand command) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User captain = auth.requireCurrentUser();
         requireCaptain(team, captain);
         auth.requireNotArchived(tournament);
@@ -330,10 +335,10 @@ public class TeamService {
         return toMemberView(memberMapper.findById(member.getId()).orElseThrow());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamView acceptInvitation(long teamId, long memberId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
@@ -355,10 +360,10 @@ public class TeamService {
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void declineInvitation(long teamId, long memberId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
@@ -368,10 +373,10 @@ public class TeamService {
         memberMapper.update(member);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void leave(long teamId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
@@ -387,10 +392,10 @@ public class TeamService {
         memberMapper.update(member);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void removeMember(long teamId, long memberId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User captain = auth.requireCurrentUser();
         requireCaptain(team, captain);
         auth.requireNotArchived(tournament);
@@ -410,10 +415,10 @@ public class TeamService {
         memberMapper.update(member);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public JoinRequestView requestJoin(long teamId, JoinRequestCommand command) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireRegistrationStage(tournament);
@@ -451,9 +456,6 @@ public class TeamService {
             if (existing.getStatus() == JoinRequestStatus.PENDING) {
                 throw ApiException.conflict("JOIN_REQUEST_PENDING", "你已提交过入队申请，请等待队长处理");
             }
-            if (existing.getStatus() == JoinRequestStatus.APPROVED) {
-                throw ApiException.conflict("ALREADY_IN_TEAM", "你的申请已通过");
-            }
             existing.setUsername(user.getUsername());
             existing.setMessage(message);
             joinRequestMapper.reapply(existing);
@@ -462,10 +464,10 @@ public class TeamService {
         return toJoinView(joinRequestMapper.findById(request.getId()).orElseThrow());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public JoinRequestView cancelJoinRequest(long teamId, long requestId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
@@ -498,10 +500,10 @@ public class TeamService {
         return joinRequestMapper.findByTeamId(teamId).stream().map(this::toJoinView).toList();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamView reviewJoinRequest(long teamId, long requestId, JoinDecisionCommand command) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User captain = auth.requireCurrentUser();
         requireCaptain(team, captain);
         auth.requireNotArchived(tournament);
@@ -553,10 +555,10 @@ public class TeamService {
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TeamView review(long teamId, TeamReviewCommand command) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         AuthUser reviewer = auth.requireAuthUser();
         auth.requirePermission(team.getTournamentId(), TournamentAuthService.PERM_REVIEW);
         auth.requireNotArchived(tournament);
@@ -583,13 +585,16 @@ public class TeamService {
         team.setReviewNote(note);
         team.setReviewedByUserId(reviewer.id());
         teamMapper.review(team);
-        syncEntrant(team);
+        syncEntrant(tournament, team);
         return toView(requireTeam(teamId), auth.currentUser().orElse(null));
     }
 
-    private void syncEntrant(Team team) {
+    private void syncEntrant(Tournament tournament, Team team) {
         Entrant entrant = entrantMapper.findByTeamId(team.getTournamentId(), team.getId()).orElse(null);
         if (team.getStatus() == TeamStatus.APPROVED) {
+            if (entrant == null || !"ACTIVE".equals(entrant.getStatus())) {
+                tournamentService.invalidateSeeding(tournament);
+            }
             if (entrant == null) {
                 entrant = new Entrant();
                 entrant.setTournamentId(team.getTournamentId());
@@ -602,6 +607,7 @@ public class TeamService {
                 entrantMapper.updateStatusAndName(entrant.getId(), team.getName(), "ACTIVE");
             }
         } else if (entrant != null && "ACTIVE".equals(entrant.getStatus())) {
+            tournamentService.invalidateSeeding(tournament);
             entrantMapper.updateStatusAndName(entrant.getId(), entrant.getDisplayName(), "WITHDRAWN");
         }
     }

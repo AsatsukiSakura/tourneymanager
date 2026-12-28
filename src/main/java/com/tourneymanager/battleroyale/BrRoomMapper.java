@@ -13,6 +13,9 @@ public interface BrRoomMapper {
     @Select("SELECT * FROM br_rooms WHERE id = #{id}")
     Optional<BrRoom> findById(long id);
 
+    @Select("SELECT * FROM br_rooms WHERE id = #{id} FOR UPDATE")
+    Optional<BrRoom> findByIdForUpdate(long id);
+
     @Insert("""
             INSERT INTO br_rooms (
                 tournament_id, code, name, pp_band_label, scheduled_at, mp_link,

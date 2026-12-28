@@ -60,10 +60,11 @@ public final class BrScoringEngine {
     }
 
     public static List<ScoredEntry> scoreGame(BrConfig config, BrRoomMap map, int aliveCount, List<RawScoreInput> inputs) {
-        if (inputs.isEmpty()) {
-            return List.of();
+        if (aliveCount < 1 || inputs.size() != aliveCount
+                || inputs.stream().map(RawScoreInput::entrantId).distinct().count() != aliveCount) {
+            throw new IllegalArgumentException("Expected one score per surviving entrant");
         }
-        int n = Math.max(aliveCount, inputs.size());
+        int n = aliveCount;
         BrScoringFormula formula = config.getScoringFormula() == null ? BrScoringFormula.MP5_2026 : config.getScoringFormula();
         BigDecimal bonusMult = config.getBonusMultiplier() == null ? new BigDecimal("1.50") : config.getBonusMultiplier();
         BigDecimal ezMult = config.getEzMultiplier() == null ? new BigDecimal("1.50") : config.getEzMultiplier();

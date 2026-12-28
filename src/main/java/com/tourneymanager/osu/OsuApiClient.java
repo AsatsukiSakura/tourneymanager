@@ -1,5 +1,6 @@
 package com.tourneymanager.osu;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tourneymanager.osu.OsuModels.BeatmapInfo;
@@ -29,9 +30,14 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -44,18 +50,30 @@ import java.util.stream.Collectors;
  */
 @Component
 public class OsuApiClient {
+    private static final int MAX_MATCH_PAGES = 100;
     private static final Logger log = LoggerFactory.getLogger(OsuApiClient.class);
 
     private final OsuProperties props;
     private final ObjectMapper json;
     private final RestClient rest;
-    private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private final Cache<String, String> cache;
     private final RequestThrottle throttle;
 
     private String cachedToken;
     private Instant tokenExpiresAt = Instant.EPOCH;
 
+    @Autowired
     public OsuApiClient(OsuProperties props, ObjectMapper json) {
+        this(props, json, Ticker.systemTicker(), 16L * 1024 * 1024);
+    }
+
+    OsuApiClient(OsuProperties props, ObjectMapper json, Ticker ticker, long maxWeight) {
+        Duration ttl = props.getCacheTtl();
+        this.cache = Caffeine.newBuilder().ticker(ticker)
+                .expireAfterWrite(ttl == null || ttl.isNegative() ? Duration.ZERO : ttl)
+                .maximumWeight(maxWeight)
+                .weigher((String key, String body) -> 128 + 2 * (key.length() + body.length()))
+                .recordStats().build();
         this.props = props;
         this.json = json;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -158,65 +176,134 @@ public class OsuApiClient {
     }
 
     public MatchInfo getMatch(long matchId) {
-        String body = cached("match:" + matchId, () -> getPublic(props.getApiBaseUrl() + "/matches/" + matchId));
+        // Live lobbies change between imports. Do not cache their event history as beatmap metadata.
+        String url = props.getApiBaseUrl() + "/matches/" + matchId;
         try {
-            JsonNode root = json.readTree(body);
-            JsonNode matchNode = root.path("match");
-            JsonNode gamesNode = root.path("games").isArray() ? root.path("games") : matchNode.path("games");
-            List<GameInfo> games = new ArrayList<>();
-            int index = 0;
-            for (JsonNode game : gamesNode) {
-                index++;
-                long gameId = game.path("id").asLong(index);
-                long beatmapId = game.path("beatmap_id").asLong(game.path("beatmap").path("id").asLong(0));
-                String beatmapTitle = game.path("beatmap").path("title").asText("");
-                String mods = normalizeMods(game.path("mods"));
-                List<ScoreInfo> scores = new ArrayList<>();
-                for (JsonNode score : game.path("scores")) {
-                    long userId = score.path("user_id").asLong(0);
-                    if (userId <= 0) {
-                        continue;
-                    }
-                    Double accuracy = score.hasNonNull("accuracy") ? score.get("accuracy").asDouble() * 100.0 : null;
-                    Integer maxCombo = score.hasNonNull("max_combo") ? score.get("max_combo").asInt() : null;
-                    boolean pass = !score.has("pass") || score.path("pass").asBoolean(true);
-                    scores.add(new ScoreInfo(userId, score.path("score").asLong(0), accuracy, maxCombo, pass,
-                            normalizeMods(score.path("mods"))));
-                }
-                games.add(new GameInfo(gameId, beatmapId, beatmapTitle, mods, scores));
+            JsonNode root = json.readTree(getPublic(url));
+            JsonNode match = root.path("match");
+            if (match.path("id").asLong(root.path("id").asLong(matchId)) != matchId) {
+                throw invalidMatch("Unexpected match id");
             }
-            long id = matchNode.path("id").asLong(root.path("id").asLong(matchId));
-            return new MatchInfo(id > 0 ? id : matchId, games);
-        } catch (OsuApiException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new OsuApiException(OsuApiException.Kind.BAD_RESPONSE, 200, "Unable to parse match: " + ex.getMessage());
+            Iterable<JsonNode> games;
+            if (root.has("events")) {
+                games = eventGames(url, root);
+            } else {
+                JsonNode legacy = root.path("games").isArray() ? root.path("games") : match.path("games");
+                if (!legacy.isArray()) {
+                    throw invalidMatch("Missing match events or games");
+                }
+                games = legacy;
+            }
+            Map<Long, GameInfo> completed = new LinkedHashMap<>();
+            boolean unfinished = false;
+            for (JsonNode game : games) {
+                if (game.path("end_time").isNull()
+                        || game.path("id").asLong() == root.path("current_game_id").asLong(-1)) {
+                    unfinished = true;
+                    continue;
+                }
+                GameInfo parsed = parseGame(game);
+                completed.put(parsed.id(), parsed);
+            }
+            if (unfinished && completed.isEmpty()) {
+                throw new OsuApiException(OsuApiException.Kind.GAME_IN_PROGRESS, 200, "No finished games yet");
+            }
+            return new MatchInfo(matchId, List.copyOf(completed.values()));
+        } catch (JsonProcessingException ex) {
+            throw invalidMatch("Unable to parse match");
         }
     }
 
+    // The default page can be the newest one. Pin the initial bounds so a live
+    // lobby cannot keep extending the import, and replay in event order.
+    private Iterable<JsonNode> eventGames(String url, JsonNode root) throws JsonProcessingException {
+        long first = root.path("first_event_id").asLong();
+        long latest = root.path("latest_event_id").asLong();
+        TreeMap<Long, JsonNode> events = new TreeMap<>();
+        JsonNode page = root;
+        for (int pageNumber = 1; ; pageNumber++) {
+            if (!page.path("events").isArray()) {
+                throw invalidMatch("Missing match events");
+            }
+            int previousSize = events.size();
+            for (JsonNode event : page.path("events")) {
+                long id = event.path("id").asLong();
+                if (id <= 0) {
+                    throw invalidMatch("Missing event id");
+                }
+                if (latest == 0 || id <= latest) {
+                    events.putIfAbsent(id, event.path("game"));
+                }
+            }
+            if (events.isEmpty() && first == 0 && latest == 0) {
+                return List.of();
+            }
+            if (events.size() == previousSize) {
+                throw invalidMatch("Incomplete match event history");
+            }
+            String cursor;
+            if (first > 0 && events.firstKey() > first) {
+                cursor = "before=" + events.firstKey();
+            } else if (events.lastKey() < latest) {
+                cursor = "after=" + events.lastKey();
+            } else {
+                return events.values().stream().filter(game -> !game.isMissingNode() && !game.isNull()).toList();
+            }
+            if (pageNumber >= MAX_MATCH_PAGES) {
+                throw invalidMatch("Too many match event pages");
+            }
+            page = json.readTree(getPublic(url + "?" + cursor));
+        }
+    }
+
+    private static GameInfo parseGame(JsonNode game) {
+        long gameId = game.path("id").asLong();
+        long beatmapId = game.path("beatmap_id").asLong(game.path("beatmap").path("id").asLong());
+        if (gameId <= 0 || beatmapId <= 0 || !game.path("scores").isArray()) {
+            throw invalidMatch("Incomplete match game");
+        }
+        List<ScoreInfo> scores = new ArrayList<>();
+        for (JsonNode score : game.path("scores")) {
+            long userId = score.path("user_id").asLong();
+            if (userId <= 0 || !score.hasNonNull("score")) {
+                throw invalidMatch("Incomplete match score");
+            }
+            Double accuracy = score.hasNonNull("accuracy") ? score.get("accuracy").asDouble() * 100.0 : null;
+            Integer maxCombo = score.hasNonNull("max_combo") ? score.get("max_combo").asInt() : null;
+            boolean pass = score.path("pass").asBoolean(score.path("match").path("pass").asBoolean(true));
+            scores.add(new ScoreInfo(userId, score.path("score").asLong(), accuracy, maxCombo, pass,
+                    normalizeMods(score.path("mods"))));
+        }
+        String title = game.path("beatmap").path("title").asText("");
+        return new GameInfo(gameId, beatmapId, title, normalizeMods(game.path("mods")), List.copyOf(scores));
+    }
+
+    private static OsuApiException invalidMatch(String message) {
+        return new OsuApiException(OsuApiException.Kind.BAD_RESPONSE, 200, message);
+    }
+
     public void clearCaches() {
-        cache.clear();
+        cache.invalidateAll();
+        cache.cleanUp();
+    }
+
+    public record MetadataCacheStats(long entries, long weight, double hitRate, long evictions) {}
+
+    public MetadataCacheStats metadataCacheStats() {
+        cache.cleanUp();
+        var stats = cache.stats();
+        return new MetadataCacheStats(cache.estimatedSize(),
+                cache.policy().eviction().orElseThrow().weightedSize().orElseThrow(),
+                stats.hitRate(), stats.evictionCount());
     }
 
     private String getPublic(String url) {
         return getRaw(url, null, true, url);
     }
 
-    private <T> T cached(String key, Supplier<T> loader) {
+    private String cached(String key, Supplier<String> loader) {
         Duration ttl = props.getCacheTtl();
-        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
-            return loader.get();
-        }
-        Instant now = Instant.now();
-        CacheEntry entry = cache.get(key);
-        if (entry != null && entry.expiresAt().isAfter(now)) {
-            @SuppressWarnings("unchecked")
-            T value = (T) entry.value();
-            return value;
-        }
-        T value = loader.get();
-        cache.put(key, new CacheEntry(value, now.plus(ttl)));
-        return value;
+        return ttl == null || ttl.isZero() || ttl.isNegative() ? loader.get() : cache.get(key, k -> loader.get());
     }
 
     private String getRaw(String url, String bearer, boolean clientToken, String label) {
@@ -389,8 +476,6 @@ public class OsuApiClient {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
     }
 
-    private record CacheEntry(Object value, Instant expiresAt) {
-    }
 
     /** Simple outbound rate limiter: minimum spacing plus a sliding one-minute window. */
     private static final class RequestThrottle {

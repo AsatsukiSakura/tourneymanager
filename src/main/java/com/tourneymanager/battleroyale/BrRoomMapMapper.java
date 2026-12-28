@@ -7,7 +7,20 @@ import java.util.Optional;
 
 @Mapper
 public interface BrRoomMapMapper {
-    @Select("SELECT * FROM br_room_maps WHERE room_id = #{roomId} ORDER BY source ASC, is_finale ASC, id ASC")
+    @Select("""
+            SELECT * FROM br_room_maps WHERE tournament_id = #{id}
+              AND (archived_pick = FALSE OR played_game_index IS NOT NULL)
+            ORDER BY room_id, source, is_finale, id
+            """)
+    List<BrRoomMap> findByTournament(long id);
+
+    @Delete("""
+            DELETE FROM br_room_maps WHERE room_id = #{roomId} AND source = 'SELF_PICK'
+              AND owner_entrant_id = #{entrantId} AND played_game_index IS NULL
+            """)
+    int withdrawPick(@Param("roomId") long roomId, @Param("entrantId") long entrantId);
+
+    @Select("SELECT * FROM br_room_maps WHERE room_id = #{roomId} AND (archived_pick = FALSE OR played_game_index IS NOT NULL) ORDER BY source ASC, is_finale ASC, id ASC")
     List<BrRoomMap> findByRoom(long roomId);
 
     @Select("SELECT * FROM br_room_maps WHERE id = #{id}")

@@ -184,6 +184,8 @@
 | COMPLETED | ARCHIVED |
 | ARCHIVED | —（所有写操作 409 `TOURNAMENT_ARCHIVED`） |
 
+对于 `TEAM_DRAFT`，资格赛前选秀须先锁定成队（`FINALIZED`）才能进入 `BRACKET`，否则返回 409 `DRAFT_NOT_FINALIZED`。资格赛后选秀仍可在进入 `BRACKET` 后、生成对阵前锁队。
+
 ### 3.3 Staff
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -403,9 +405,11 @@
 - `AVG_RANK`：每个槽位按分数降序做并列排名（1,2,2,4…），取平均排名升序；同分时总分高者优先，其次名称、entrantId。
 - `Z_SCORE`：每个槽位以所有参与 entrant（缺失为 0）计算均值与总体标准差 `z=(score-mean)/std`（std=0 时 z=0），取平均 z 降序；同分时总分高者优先，其次名称、entrantId。
 - `TOTAL_SCORE`：各槽位最高分求和降序；同分按名称、entrantId。
-- `POST generate` 先清空该赛事 entrants 的 seed，再按榜单顺序写入 `seed=1..N`；`generated` 为本次是否写入。
+- `POST generate` 对非空榜单写入 `seed=1..N` 并记录赛段和排名算法。空榜返回 `generated=false`，不会清除过期标记。
+- 初始状态为 `generated=false, stale=false`。当前赛段和算法的已发布榜单返回 `generated=true, stale=false`。更正计分输入后清除旧种子，返回 `generated=false, stale=true`，重新生成前禁止进入 BRACKET、锁定选秀或生成签表（409 `SEEDING_STALE`）。资格赛后选秀锁队后作废场次返回 409 `DRAFT_FINALIZED`，仍可改名称等展示信息。
+- 已有资格赛成绩、比赛记录或选禁引用的槽位禁止换谱、换类别和删除（409 `SLOT_IN_USE`），可修正展示信息。
 
-`SeedingResponse`: `{tournamentId, stageId, method, generated, slots:[{id,label,category,orderIndex}], standings:[{seed, entrantId, displayName, kind, osuUserId, teamId, totalScore, averageRank, averageZ, mapsPlayed, scores:{"12": 123456}}]}`（`scores` 键为 slotId 的字符串形式）。
+`SeedingResponse`: `{tournamentId, stageId, method, generated, stale, slots:[{id,label,category,orderIndex}], standings:[{seed, entrantId, displayName, kind, osuUserId, teamId, totalScore, averageRank, averageZ, mapsPlayed, scores:{"12": 123456}}]}`（`scores` 键为 slotId 的字符串形式）。
 
 ## 8. 对阵、裁判复核与 OBS
 
@@ -456,6 +460,8 @@
 - `GameView`: `{id, gameIndex, slotId, slotLabel, beatmapId, beatmapTitle, mods, entrant1Score, entrant2Score, winnerEntrantId, status, reviewNote, mpGameId}`；`reviewNote` 仅 Staff 返回；未发布图池不返回 `mappool`，此时 `slotLabel` 为 null。
 - `BanPickView`: `{id, phase, actionOrder, entrantId, slotId, slot: SlotView|null}`。
 
+三个 MP 导入接口均按事件顺序读取 `events[].game`，按局 ID 去重，跳过进行中的局。若只有进行中的局，返回 409 `MP_GAME_IN_PROGRESS`。若响应缺失事件和兼容的 `games` 列表、分页停滞或超过 100 页，返回 502 `OSU_API_BAD_RESPONSE`，不写入部分结果。
+
 `POST /api/matches/{matchId}/import` 请求 `{mpLink}`，响应 `ImportSummary`：
 
 ```json
@@ -495,6 +501,8 @@
 - `status` 缺省 `ACTIVE`；平局需显式 `winnerEntrantId`。
 
 `forfeit` 请求：`{"winnerEntrantId": 1, "reason": "对手未到场"}`；`winnerEntrantId` 必须为参赛双方之一。弃权后仍执行晋级/败者组落位；若为 GF 第一场且 entrant2 获胜，同样触发重置赛。
+
+结算和判弃权时按 `gameIndex` 依次统计有效胜局。到达胜场门槛后仍有有效胜局会返回 409 `EXTRA_ACTIVE_GAME`，须先复核多出的局。弃权理由最多 500 字，另保留“弃权：”前缀。无前置赛的分池双败至少需要 4 个席位，人数不足返回 409 `NOT_ENOUGH_ENTRANTS`。
 
 `finalize`：仅 `LIVE`；待复核局数必须为 0；获胜局数达到 `bestOf/2 + 1` 方可结束（否则 409 `MATCH_NOT_DECIDED`）；结束后写入比分、胜者、`completedAt`，并执行晋级/落位/轮空自动晋级/GF 重置赛逻辑。
 
@@ -539,9 +547,15 @@
 | GET | `/api/tournaments/{id}/swiss` | 公开（草稿仅 Staff） | 返回模式、轮次进度、战绩分桶、6 级排名（含 Buchholz / SB 分）与轮次对阵 |
 | PUT | `/api/tournaments/{id}/swiss/config` | HOST/ADMIN/超管 | 更新 `mode`（`WIN_LOSS_BUCKET\|FIXED_ROUNDS`）、`totalRounds`、`winsToAdvance`、`lossesToEliminate`、`bestOf`、`advanceWbCount`、`advanceLbCount`、`pool1UntilRound` |
 | POST | `/api/tournaments/{id}/swiss/start` | HOST/ADMIN/超管 | 锁定配置并生成第 1 轮配对 |
-| POST | `/api/tournaments/{id}/swiss/next-round` | HOST/ADMIN/超管 | 当前轮全部完赛后，回溯生成下一轮无重赛配对 |
+| POST | `/api/tournaments/{id}/swiss/next-round` | HOST/ADMIN/超管 | 当前轮全部完赛后，使用一般图最大匹配生成下一轮配对，优先避免重赛 |
 | PUT | `/api/tournaments/{id}/swiss/tiebreak` | HOST/ADMIN/超管 | 人工写入同分仲裁顺序（`tiebreakOrder`） |
 | POST | `/api/tournaments/{id}/swiss/reset` | HOST/ADMIN/超管 | 清空瑞士轮对阵并解锁配置 |
+
+瑞士轮支持 4–256 个参赛席位，超限时 `start` 或 `next-round` 返回 409 `TOO_MANY_ENTRANTS`。首轮按种子安排，后续在整轮内依次最小化重赛场数、胜差超过 1 的场数、跨战绩场数和总胜差。若配对期间输入变化，服务会重新校验并拒绝写入过期方案（409 `SWISS_PAIRING_CHANGED` 或对应的阶段、名单、轮次错误）。刷新后按最新状态操作。
+
+同一未决同分组跨越晋级区时 `readyForBracket=false`，生成签表返回 409 `UNRESOLVED_QUALIFICATION_TIE`。同区并列不阻止晋级。签表生成后修改顺位返回 409 `BRACKET_EXISTS`。
+
+分组必须覆盖全部合资格参赛者，组数须与配置相同，每组至少两人或两队。生成小组赛程、瑞士轮下一轮或淘汰赛对阵前会复核名单。若存在退赛或其他名单变化，返回 409 `PRELIM_ROSTER_CHANGED`，保留已打场次，不自动递补。
 
 小组赛或瑞士轮全部完赛后，`POST /api/tournaments/{id}/bracket/generate` 自动调用对应 `extractQualifiers` 提取胜/败者组名单注入淘汰赛（如 `SPLIT_DOUBLE_ELIMINATION`）；强制重建淘汰赛（`force=true`）仅删除淘汰赛区块，保留全部前置赛段对阵。
 
@@ -554,7 +568,7 @@
 | GET | `` | 公开（草稿仅 Staff） | 赛事级配置、房间摘要、未分房选手、完整 2–15 缩圈对照表与当前用户的 `myRoomId` |
 | PUT | `/config` | HOST/ADMIN/超管 | 更新 `scoringFormula`（`MP5_2025\|MP5_2026`）、`flowPreset`（`CLASSIC_2025\|SUMMER_2026`）、倍率、规则阈值与抽奖最低轮次 |
 | POST | `/rooms` | HOST/ADMIN/超管 | 创建房间（代码、名称、PP 分档、开赛时间、公开/锁定开关） |
-| POST | `/rooms/auto-assign` | HOST/ADMIN/超管 | 按 PP 自动清空并分房 |
+| POST | `/rooms/auto-assign` | HOST/ADMIN/超管 | 按 PP 降序分房，空值排在最后 |
 | GET | `/rooms/{roomId}` | 公开（严格遮蔽未揭示暗选图） | 房间详情：缩圈流程、存活与积分榜（含 Z 分和与抽奖权重）、可见图池与逐局明细 |
 | PATCH / DELETE | `/rooms/{roomId}` | HOST/ADMIN/超管 | 更新/删除（仅 `SETUP`）房间 |
 | POST / PATCH / DELETE | `/rooms/{roomId}/players[/{entrantId}]` | HOST/ADMIN/超管 | 增删选手、签到切换、人工破平序 `manualTiebreakOrder` |
@@ -566,6 +580,12 @@
 | POST | `/rooms/{roomId}/games/{gameId}/import` | HOST/ADMIN/REFEREE | 从 mp link 拉取指定局成绩并自动计分 |
 | POST | `/rooms/{roomId}/advance-round` | HOST/ADMIN/REFEREE | 淘汰末位选手并推进轮次；决赛轮结束后加冕冠军并计算抽奖权重 |
 | POST | `/rooms/{roomId}/reset` | HOST/ADMIN/超管 | 清空对局记录与淘汰状态，回到 `SETUP` |
+
+- `roomCount` 介于人数除以单房上限向上取整与人数除以二向下取整之间，单房上限默认 12，可选 2–15。无解时保留现有分配。移除或调房会撤回原房未用的自选图，未移房者保留。锁图后须先解锁。
+- `standings[]` 包含 `ppSnapshot`、`ppSource`、`ppRuleset`、`ppCapturedAt`。OSU 使用用户资料的 PP（`OSU_PROFILE`），其他模式或资料缺失时留空。历史值标为 `LEGACY`，不参与排序。开赛前可手动填写 `ppSnapshot`（`MANUAL`）。
+- 存在 LIVE 或 COMPLETED 房间时修改全局配置返回 409 `BR_CONFIG_LOCKED`。已抽出或完赛的赛图禁止修改和删除（`MAP_LOCKED`）。显式指定和自动抽图沿用相同的审核、去重、后续轮固定图及压轴图限制。缺图时返回 `MISSING_FIXED_MAP`、`MISSING_FINALE` 或 `NO_MAPS_AVAILABLE`。
+
+手动录分、导入和作废仅适用于 `LIVE` 房间的当前轮。每局必须按抽图名单为每人提交一条成绩，缺席者可提交零分并设置 `disconnected=true`。MP 导入会为缺失者补断线行。作废局保留记录且不可恢复，补赛使用空出的轮内局号。结算时有效局号必须恰好覆盖 1 至本轮规定局数，每局均须完成。
 
 ## 9. RBAC 权限矩阵
 

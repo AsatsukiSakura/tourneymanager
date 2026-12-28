@@ -7,20 +7,26 @@ import com.tourneymanager.osu.OsuApiClient;
 import com.tourneymanager.osu.OsuModels;
 import com.tourneymanager.registration.Entrant;
 import com.tourneymanager.registration.EntrantMapper;
-import com.tourneymanager.registration.Registration;
-import com.tourneymanager.registration.RegistrationMapper;
+import com.tourneymanager.user.User;
+import com.tourneymanager.user.UserMapper;
+import com.tourneymanager.tournament.Ruleset;
 import com.tourneymanager.tournament.Tournament;
 import com.tourneymanager.tournament.TournamentFormat;
 import com.tourneymanager.tournament.TournamentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import static java.util.stream.Collectors.groupingBy;
 
 @Service
 @RequiredArgsConstructor
@@ -34,11 +40,13 @@ public class BattleRoyaleService {
     private final BrRoomMapMapper mapMapper;
     private final BrRoomGameMapper gameMapper;
     private final BrGameScoreMapper scoreMapper;
+    private final BrGameRosterMapper rosterMapper;
     private final TournamentService tournamentService;
     private final EntrantMapper entrantMapper;
-    private final RegistrationMapper registrationMapper;
+    private final UserMapper userMapper;
     private final TournamentAuthService auth;
     private final OsuApiClient osuApiClient;
+    private final TransactionTemplate transactions;
 
     // ------------------------------------------------------------- DTOs
 
@@ -63,6 +71,7 @@ public class BattleRoyaleService {
 
     public record PlayerView(
             long entrantId, String displayName, Long osuUserId, BigDecimal ppSnapshot,
+            String ppSource, String ppRuleset, LocalDateTime ppCapturedAt,
             boolean checkedIn, BrPlayerStatus status, int rank, int survivedRounds,
             Integer eliminatedInRound, BigDecimal totalPoints, BigDecimal totalZScore,
             int gamesPlayed, boolean lotteryEligible, BigDecimal lotteryWeightPercent,
@@ -193,15 +202,21 @@ public class BattleRoyaleService {
             }
         }
 
+        var players = allPlayers.stream().collect(groupingBy(BrRoomPlayer::getRoomId));
+        var maps = mapMapper.findByTournament(tournamentId).stream().collect(groupingBy(BrRoomMap::getRoomId));
+        var games = gameMapper.findByTournament(tournamentId).stream().collect(groupingBy(BrRoomGame::getRoomId));
+        var profiles = ppProfiles(t);
         List<RoomSummaryView> roomViews = rooms.stream()
-                .map(r -> toRoomSummary(cfg, r, entrants, isStaff))
+                .map(r -> toRoomSummary(cfg, r, entrants, isStaff,
+                        players.getOrDefault(r.getId(), List.of()), maps.getOrDefault(r.getId(), List.of()),
+                        games.getOrDefault(r.getId(), List.of())))
                 .toList();
 
         List<EntrantBrief> unassigned = entrants.values().stream()
                 .filter(e -> "ACTIVE".equals(e.getStatus()) && !assignedEntrantIds.contains(e.getId()))
                 .sorted(Comparator.comparing(Entrant::getId))
                 .map(e -> new EntrantBrief(e.getId(), e.getDisplayName(), e.getOsuUserId(), e.getSeedValue(),
-                        resolvePlayerPp(t, e)))
+                        Optional.ofNullable(profiles.get(e.getOsuUserId())).map(User::getPp).orElse(null)))
                 .toList();
 
         return new OverviewView(
@@ -240,7 +255,7 @@ public class BattleRoyaleService {
         List<BrRoomPlayer> players = playerMapper.findByRoom(roomId);
         List<BrRoomMap> allMaps = mapMapper.findByRoom(roomId);
         List<BrRoomGame> games = gameMapper.findByRoom(roomId);
-        Map<Long, List<BrGameScore>> scoresByGame = loadScores(games);
+        Map<Long, List<BrGameScore>> scoresByGame = loadScores(roomId);
 
         List<BrScoringEngine.StandingRow> computed = BrScoringEngine.computeStandings(cfg, room, players, games, scoresByGame);
         Map<Long, BrRoomPlayer> playerByEntrant = new HashMap<>();
@@ -264,6 +279,8 @@ public class BattleRoyaleService {
                     e == null ? "#" + sr.entrantId() : e.getDisplayName(),
                     e == null ? null : e.getOsuUserId(),
                     rp == null ? null : rp.getPpSnapshot(),
+                    rp == null ? null : rp.getPpSource(), rp == null ? null : rp.getPpRuleset(),
+                    rp == null ? null : rp.getPpCapturedAt(),
                     rp == null || Boolean.TRUE.equals(rp.getCheckedIn()),
                     sr.status(), sr.rank(), sr.survivedRounds(), sr.eliminatedInRound(),
                     sr.totalPoints(), sr.totalZScore(), sr.gamesPlayed(),
@@ -349,7 +366,7 @@ public class BattleRoyaleService {
         return new RoomDetailView(
                 tournamentId,
                 toConfigView(cfg),
-                toRoomSummary(cfg, room, entrants, isStaff),
+                toRoomSummary(cfg, room, entrants, isStaff, players, allMaps, games),
                 room.getNotes(),
                 plans,
                 standings,
@@ -365,6 +382,9 @@ public class BattleRoyaleService {
     @Transactional
     public ConfigView updateConfig(long tournamentId, ConfigCommand cmd) {
         Tournament t = requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
+        if (roomMapper.findByTournament(tournamentId).stream().anyMatch(room -> room.getStatus() != BrRoomStatus.SETUP)) {
+            throw ApiException.conflict("BR_CONFIG_LOCKED", "已有房间开赛，不能修改赛事规则");
+        }
         BrConfig cfg = getOrCreateConfig(t.getId());
         if (cmd.scoringFormula() != null) cfg.setScoringFormula(cmd.scoringFormula());
         if (cmd.flowPreset() != null) cfg.setFlowPreset(cmd.flowPreset());
@@ -416,10 +436,10 @@ public class BattleRoyaleService {
         return room;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView updateRoom(long tournamentId, long roomId, RoomUpdateCommand cmd) {
         requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         if (cmd.code() != null && !cmd.code().isBlank()) room.setCode(cmd.code().trim().toUpperCase(Locale.ROOT));
         if (cmd.name() != null && !cmd.name().isBlank()) room.setName(cmd.name().trim());
         if (cmd.ppBandLabel() != null) room.setPpBandLabel(cmd.ppBandLabel().trim());
@@ -432,10 +452,10 @@ public class BattleRoyaleService {
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteRoom(long tournamentId, long roomId) {
         requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         if (room.getStatus() != BrRoomStatus.SETUP) {
             throw ApiException.conflict("ROOM_IN_PROGRESS", "仅 SETUP 状态的房间可以删除");
         }
@@ -453,29 +473,53 @@ public class BattleRoyaleService {
         if (active.size() < 2) {
             throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "至少需要 2 名已通过选手才能分房");
         }
-        Map<Long, BigDecimal> ppByEntrant = new HashMap<>();
-        active.forEach(e -> ppByEntrant.put(e.getId(), resolvePlayerPp(t, e)));
-        active.sort(Comparator.comparing((Entrant e) -> {
-            BigDecimal pp = ppByEntrant.get(e.getId());
-            return pp == null ? BigDecimal.ZERO : pp;
-        }).reversed().thenComparing(Entrant::getId));
-
-        int roomCount;
-        if (cmd != null && cmd.roomCount() != null && cmd.roomCount() >= 1) {
-            roomCount = cmd.roomCount();
-        } else {
-            int maxPerRoom = cmd != null && cmd.maxPlayersPerRoom() != null ? Math.min(15, Math.max(2, cmd.maxPlayersPerRoom())) : 12;
-            roomCount = Math.max(1, (int) Math.ceil((double) active.size() / maxPerRoom));
+        if (existingRooms.stream().anyMatch(room -> Boolean.TRUE.equals(room.getSelfPicksLocked()))) {
+            throw ApiException.conflict("SELF_PICK_LOCKED", "请先解除自选图锁定再重新分房");
         }
-
-        // Clear players and recreate needed rooms if none exist
-        playerMapper.deleteByTournament(tournamentId);
+        int max = cmd == null || cmd.maxPlayersPerRoom() == null ? 12 : cmd.maxPlayersPerRoom();
+        if (max < 2 || max > 15) throw ApiException.badRequest("INVALID_ROOM_SIZE", "单房人数上限为 2–15");
+        int minimum = (active.size() + max - 1) / max;
+        int maximum = active.size() / 2;
+        int roomCount = cmd == null || cmd.roomCount() == null ? minimum : cmd.roomCount();
+        if (roomCount < minimum || roomCount > maximum) {
+            throw ApiException.conflict("INVALID_ROOM_COUNT", minimum > maximum
+                    ? "无法保证每房至少两人，请提高房间人数上限"
+                    : "房间数须为 " + minimum + "–" + maximum + "，每房至少两人");
+        }
+        var profiles = ppProfiles(t);
+        Map<Long, BrRoomPlayer> previous = new HashMap<>();
+        playerMapper.findByTournament(tournamentId).forEach(p -> previous.put(p.getEntrantId(), p));
+        Map<Long, BrRoomPlayer> assignments = new HashMap<>();
+        for (Entrant e : active) {
+            BrRoomPlayer rp = new BrRoomPlayer();
+            rp.setTournamentId(tournamentId);
+            rp.setEntrantId(e.getId());
+            BrRoomPlayer old = previous.get(e.getId());
+            if (old != null && "MANUAL".equals(old.getPpSource()) && t.getRuleset().name().equals(old.getPpRuleset())) {
+                rp.setPpSnapshot(old.getPpSnapshot());
+                rp.setPpRuleset(old.getPpRuleset());
+                rp.setPpSource(old.getPpSource());
+                rp.setPpCapturedAt(old.getPpCapturedAt());
+            } else {
+                capturePp(rp, t, null, profiles.get(e.getOsuUserId()));
+            }
+            assignments.put(e.getId(), rp);
+        }
+        active.sort(Comparator.comparing((Entrant e) -> assignments.get(e.getId()).getPpSnapshot(),
+                Comparator.nullsLast(Comparator.reverseOrder())).thenComparing(Entrant::getId));
         List<BrRoom> rooms = new ArrayList<>(existingRooms);
+        Set<String> codes = new HashSet<>();
+        rooms.forEach(room -> codes.add(room.getCode()));
+        int sequence = 0;
         while (rooms.size() < roomCount) {
-            char letter = (char) ('A' + rooms.size());
+            String letter = sequence < 26 ? String.valueOf((char) ('A' + sequence)) : "R" + (sequence + 1);
+            sequence++;
+            if (!codes.add(letter)) {
+                continue;
+            }
             BrRoom r = new BrRoom();
             r.setTournamentId(tournamentId);
-            r.setCode(String.valueOf(letter));
+            r.setCode(letter);
             r.setName("Room " + letter);
             r.setPpBandLabel("");
             r.setStatus(BrRoomStatus.SETUP);
@@ -489,38 +533,34 @@ public class BattleRoyaleService {
         int idx = 0;
         for (int i = 0; i < roomCount; i++) {
             int take = base + (i < rem ? 1 : 0);
-            if (take > 15) {
-                throw ApiException.conflict("ROOM_TOO_LARGE", "单个房间人数不能超过 15 人，请增加房间数");
-            }
             BrRoom room = rooms.get(i);
-            for (int j = 0; j < take && idx < active.size(); j++) {
-                Entrant e = active.get(idx++);
-                BrRoomPlayer rp = new BrRoomPlayer();
-                rp.setTournamentId(tournamentId);
-                rp.setRoomId(room.getId());
-                rp.setEntrantId(e.getId());
-                rp.setPpSnapshot(ppByEntrant.get(e.getId()));
-                rp.setCheckedIn(true);
-                rp.setStatus(BrPlayerStatus.ALIVE);
-                rp.setSurvivedRounds(0);
-                playerMapper.insert(rp);
+            for (int j = 0; j < take; j++) {
+                assignments.get(active.get(idx++).getId()).setRoomId(room.getId());
             }
         }
+        for (BrRoomPlayer old : previous.values()) {
+            BrRoomPlayer next = assignments.get(old.getEntrantId());
+            if (next == null || !old.getRoomId().equals(next.getRoomId())) {
+                mapMapper.withdrawPick(old.getRoomId(), old.getEntrantId());
+            }
+        }
+        playerMapper.deleteByTournament(tournamentId);
+        active.forEach(e -> playerMapper.insert(assignments.get(e.getId())));
         return overview(tournamentId);
     }
 
     // ------------------------------------------------------------- write side: players & maps
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView addPlayer(long tournamentId, long roomId, AddPlayerCommand cmd) {
         Tournament t = requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
         addPlayerUnchecked(t, roomId, cmd);
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void addPlayerUnchecked(Tournament t, long roomId, AddPlayerCommand cmd) {
-        BrRoom room = requireRoom(t.getId(), roomId);
+        BrRoom room = lockRoom(t.getId(), roomId);
         if (room.getStatus() != BrRoomStatus.SETUP) {
             throw ApiException.conflict("ROOM_IN_PROGRESS", "房间已开赛，不能增减选手");
         }
@@ -537,44 +577,67 @@ public class BattleRoyaleService {
         rp.setTournamentId(t.getId());
         rp.setRoomId(roomId);
         rp.setEntrantId(e.getId());
-        rp.setPpSnapshot(cmd.ppSnapshot() != null ? cmd.ppSnapshot() : resolvePlayerPp(t, e));
+        User profile = cmd.ppSnapshot() == null && t.getRuleset() == Ruleset.OSU && e.getOsuUserId() != null
+                ? userMapper.findByOsuUserId(e.getOsuUserId()).filter(user -> user.getPp() != null).orElse(null)
+                : null;
+        capturePp(rp, t, cmd.ppSnapshot(), profile);
         rp.setCheckedIn(true);
         rp.setStatus(BrPlayerStatus.ALIVE);
         rp.setSurvivedRounds(0);
         playerMapper.insert(rp);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView updatePlayer(long tournamentId, long roomId, long entrantId, UpdatePlayerCommand cmd) {
-        requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        requireRoom(tournamentId, roomId);
+        Tournament t = requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
+        BrRoom room = lockRoom(tournamentId, roomId);
         BrRoomPlayer rp = playerMapper.findByRoomAndEntrant(roomId, entrantId)
                 .orElseThrow(() -> ApiException.notFound("房间内未找到该选手"));
         if (cmd.checkedIn() != null) rp.setCheckedIn(cmd.checkedIn());
-        if (cmd.ppSnapshot() != null) rp.setPpSnapshot(cmd.ppSnapshot());
+        if (cmd.ppSnapshot() != null) {
+            if (room.getStatus() != BrRoomStatus.SETUP) {
+                throw ApiException.conflict("PP_LOCKED", "开赛后不能修改选手 PP 快照");
+            }
+            capturePp(rp, t, cmd.ppSnapshot(), null);
+        }
         if (cmd.manualTiebreakOrder() != null) rp.setManualTiebreakOrder(cmd.manualTiebreakOrder());
         playerMapper.update(rp);
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView removePlayer(long tournamentId, long roomId, long entrantId) {
         requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         if (room.getStatus() != BrRoomStatus.SETUP) {
             throw ApiException.conflict("ROOM_IN_PROGRESS", "房间已开赛，不能移除选手");
         }
+        if (Boolean.TRUE.equals(room.getSelfPicksLocked())) {
+            throw ApiException.conflict("SELF_PICK_LOCKED", "请先解除自选图锁定再移除选手");
+        }
+        mapMapper.withdrawPick(roomId, entrantId);
         playerMapper.delete(roomId, entrantId);
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public RoomDetailView submitSelfPick(long tournamentId, long roomId, SelfPickCommand cmd) {
+        transactions.executeWithoutResult(status -> checkSelfPick(tournamentId, roomId, false));
+        OsuModels.BeatmapInfo fetched = tryFetchBeatmap(cmd.beatmapId(), cmd.title(), cmd.artist());
+        return transactions.execute(status -> {
+            long entrantId = checkSelfPick(tournamentId, roomId, true);
+            saveSelfPick(tournamentId, roomId, entrantId, cmd, fetched);
+            return roomDetail(tournamentId, roomId);
+        });
+    }
+
+    private long checkSelfPick(long tournamentId, long roomId, boolean lock) {
+        if (lock) tournamentService.lockTournament(tournamentId);
         Tournament t = tournamentService.requireVisible(tournamentId);
         ensureBattleRoyale(t);
         auth.requireNotArchived(t);
         AuthUser user = auth.requireAuthUser();
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lock ? lockRoom(tournamentId, roomId) : requireRoom(tournamentId, roomId);
         if (room.getStatus() != BrRoomStatus.SETUP || Boolean.TRUE.equals(room.getSelfPicksLocked())) {
             throw ApiException.conflict("SELF_PICK_LOCKED", "本房间自选图已锁定，无法修改");
         }
@@ -583,7 +646,11 @@ public class BattleRoyaleService {
         if (entrantId == null || playerMapper.findByRoomAndEntrant(roomId, entrantId).isEmpty()) {
             throw ApiException.forbidden("FORBIDDEN", "你不是该房间的参赛选手");
         }
-        OsuModels.BeatmapInfo fetched = tryFetchBeatmap(cmd.beatmapId(), cmd.title(), cmd.artist());
+        return entrantId;
+    }
+
+    private void saveSelfPick(long tournamentId, long roomId, long entrantId, SelfPickCommand cmd,
+                              OsuModels.BeatmapInfo fetched) {
         BrRoomMap existing = mapMapper.findSelfPick(roomId, entrantId).orElse(null);
         if (existing == null) {
             existing = new BrRoomMap();
@@ -596,31 +663,48 @@ public class BattleRoyaleService {
             applySelfPickFields(existing, cmd, fetched);
             mapMapper.insert(existing);
         } else {
+            if (existing.getPlayedGameIndex() != null) throw ApiException.conflict("MAP_LOCKED", "已抽出的自选图不能修改");
             applySelfPickFields(existing, cmd, fetched);
             mapMapper.update(existing);
         }
-        return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public RoomDetailView addMap(long tournamentId, long roomId, MapInputCommand cmd) {
-        Tournament t = requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        addMapUnchecked(t, roomId, cmd);
-        return roomDetail(tournamentId, roomId);
+        transactions.executeWithoutResult(status -> {
+            requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
+            requireRoom(tournamentId, roomId);
+        });
+        OsuModels.BeatmapInfo fetched = tryFetchBeatmap(cmd.beatmapId(), cmd.title(), cmd.artist());
+        return transactions.execute(status -> {
+            Tournament t = requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
+            persistMap(t, roomId, cmd, fetched);
+            return roomDetail(tournamentId, roomId);
+        });
     }
 
     @Transactional
     public void addMapUnchecked(Tournament t, long roomId, MapInputCommand cmd) {
-        requireRoom(t.getId(), roomId);
+        tournamentService.lockTournament(t.getId());
+        persistMap(t, roomId, cmd, null);
+    }
+
+    private void persistMap(Tournament t, long roomId, MapInputCommand cmd, OsuModels.BeatmapInfo fetched) {
+        BrRoom room = lockRoom(t.getId(), roomId);
+        if (room.getStatus() == BrRoomStatus.COMPLETED) throw ApiException.conflict("MAP_LOCKED", "房间已完赛");
         BrMapSource source = cmd.source() == null ? BrMapSource.HOST_FIXED : cmd.source();
         if (source == BrMapSource.SELF_PICK) {
             if (cmd.ownerEntrantId() == null) {
                 throw ApiException.badRequest("INVALID_MAP", "自选图必须指定归属选手");
             }
-            mapMapper.findSelfPick(roomId, cmd.ownerEntrantId())
-                    .ifPresent(old -> mapMapper.delete(old.getId(), roomId));
+            if (room.getStatus() != BrRoomStatus.SETUP || Boolean.TRUE.equals(room.getSelfPicksLocked())) {
+                throw ApiException.conflict("SELF_PICK_LOCKED", "本房间自选图已锁定");
+            }
+            if (playerMapper.findByRoomAndEntrant(roomId, cmd.ownerEntrantId()).isEmpty()) {
+                throw ApiException.conflict("NOT_ROOM_MEMBER", "自选图必须属于本房选手");
+            }
+            mapMapper.withdrawPick(roomId, cmd.ownerEntrantId());
         }
-        OsuModels.BeatmapInfo fetched = tryFetchBeatmap(cmd.beatmapId(), cmd.title(), cmd.artist());
         BrRoomMap m = new BrRoomMap();
         m.setTournamentId(t.getId());
         m.setRoomId(roomId);
@@ -650,10 +734,13 @@ public class BattleRoyaleService {
     @Transactional
     public RoomDetailView updateMap(long tournamentId, long roomId, long mapId, MapInputCommand cmd) {
         requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         BrRoomMap m = mapMapper.findById(mapId)
                 .filter(x -> x.getRoomId().equals(roomId))
                 .orElseThrow(() -> ApiException.notFound("图池谱面不存在"));
+        if (m.getPlayedGameIndex() != null || room.getStatus() == BrRoomStatus.COMPLETED) {
+            throw ApiException.conflict("MAP_LOCKED", "已抽出或已完赛的谱面不能修改");
+        }
         if (cmd.beatmapId() > 0) m.setBeatmapId(cmd.beatmapId());
         if (cmd.beatmapsetId() != null) m.setBeatmapsetId(cmd.beatmapsetId());
         if (cmd.artist() != null) m.setArtist(cmd.artist().trim());
@@ -678,7 +765,7 @@ public class BattleRoyaleService {
     @Transactional
     public RoomDetailView deleteMap(long tournamentId, long roomId, long mapId) {
         requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         BrRoomMap m = mapMapper.findById(mapId)
                 .filter(x -> x.getRoomId().equals(roomId))
                 .orElseThrow(() -> ApiException.notFound("图池谱面不存在"));
@@ -691,17 +778,18 @@ public class BattleRoyaleService {
 
     // ------------------------------------------------------------- write side: live game engine
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView startRoom(long tournamentId, long roomId) {
         requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
         startRoomUnchecked(tournamentId, roomId);
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void startRoomUnchecked(long tournamentId, long roomId) {
+        tournamentService.lockTournament(tournamentId);
         BrConfig cfg = getOrCreateConfig(tournamentId);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         if (room.getStatus() != BrRoomStatus.SETUP) {
             throw ApiException.conflict("ROOM_ALREADY_STARTED", "房间已开赛或已完赛");
         }
@@ -732,17 +820,17 @@ public class BattleRoyaleService {
         roomMapper.update(room);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView drawNextMap(long tournamentId, long roomId, DrawCommand cmd) {
         requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
         drawNextMapUnchecked(tournamentId, roomId, cmd == null ? null : cmd.explicitMapId(), new Random());
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BrRoomGame drawNextMapUnchecked(long tournamentId, long roomId, Long explicitMapId, Random rng) {
         BrConfig cfg = getOrCreateConfig(tournamentId);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         if (room.getStatus() != BrRoomStatus.LIVE) {
             throw ApiException.conflict("ROOM_NOT_LIVE", "只有 LIVE 状态的房间可以抽图");
         }
@@ -757,58 +845,73 @@ public class BattleRoyaleService {
         if (roundGames.size() >= plan.gamesCount()) {
             throw ApiException.conflict("ROUND_GAMES_FULL", "本轮规定局数已全部完成，请先结算本轮缩圈");
         }
-        int nextRoundGameIndex = roundGames.size() + 1;
+        // Voiding an earlier game leaves a hole even when later games have been played.
+        Set<Integer> occupied = new HashSet<>();
+        roundGames.forEach(g -> occupied.add(g.getRoundGameIndex()));
+        int nextRoundGameIndex = 1;
+        while (occupied.contains(nextRoundGameIndex)) {
+            nextRoundGameIndex++;
+        }
         int nextGameIndex = games.stream().mapToInt(BrRoomGame::getGameIndex).max().orElse(0) + 1;
         List<BrRoomMap> allMaps = mapMapper.findByRoom(roomId);
 
-        BrRoomMap chosen;
-        if (explicitMapId != null) {
-            chosen = allMaps.stream()
-                    .filter(m -> m.getId().equals(explicitMapId) && m.getPlayedGameIndex() == null)
-                    .findFirst()
-                    .orElseThrow(() -> ApiException.conflict("MAP_UNAVAILABLE", "指定谱面不存在或已被抽出"));
-        } else {
-            chosen = BrMapDrawer.drawNext(cfg, plan, nextRoundGameIndex, allMaps, roundGames, rng);
-            if (chosen == null) {
-                throw ApiException.conflict("NO_MAPS_AVAILABLE", "房间剩余可用谱面不足，请先补充谱面");
-            }
-        }
+        List<BrRoomMap> candidates = BrMapDrawer.candidates(cfg, plan, roundGames.size() + 1,
+                room.getTotalRounds() - room.getCurrentRound(), allMaps, roundGames);
+        BrRoomMap chosen = explicitMapId == null
+                ? candidates.get(rng.nextInt(candidates.size()))
+                : candidates.stream().filter(map -> map.getId().equals(explicitMapId)).findFirst()
+                    .orElseThrow(() -> ApiException.conflict("MAP_UNAVAILABLE", "指定谱面不可用或不符合固定图、压轴图保留规则"));
         chosen.setRevealed(true);
         chosen.setPlayedInRound(room.getCurrentRound());
         chosen.setPlayedGameIndex(nextGameIndex);
         mapMapper.update(chosen);
 
-        int aliveCount = (int) playerMapper.findByRoom(roomId).stream()
-                .filter(p -> p.getStatus() == BrPlayerStatus.ALIVE).count();
         BrRoomGame game = new BrRoomGame();
         game.setRoomId(roomId);
         game.setRoundNumber(room.getCurrentRound());
         game.setGameIndex(nextGameIndex);
         game.setRoundGameIndex(nextRoundGameIndex);
         game.setMapId(chosen.getId());
-        game.setAliveCount(Math.max(1, aliveCount));
+        game.setAliveCount(plan.fromCount());
         game.setStatus(BrGameStatus.PENDING);
         gameMapper.insert(game);
+        if (rosterMapper.snapshotRoster(game.getId(), roomId) != game.getAliveCount()) {
+            throw ApiException.conflict("INVALID_GAME_ROSTER", "存活人数与本轮计划不符，不能抽图");
+        }
         return game;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView saveGameScores(long tournamentId, long roomId, long gameId, SaveScoresCommand cmd) {
         requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
         saveGameScoresUnchecked(tournamentId, roomId, gameId, cmd);
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void saveGameScoresUnchecked(long tournamentId, long roomId, long gameId, SaveScoresCommand cmd) {
-        BrConfig cfg = getOrCreateConfig(tournamentId);
-        BrRoom room = requireRoom(tournamentId, roomId);
-        if (room.getStatus() == BrRoomStatus.SETUP) {
-            throw ApiException.conflict("ROOM_NOT_LIVE", "房间尚未开赛");
+        BrRoomGame game = requireEditableGame(lockRoom(tournamentId, roomId), gameId);
+        saveScores(tournamentId, game, cmd);
+    }
+
+    private BrRoomGame requireEditableGame(BrRoom room, long gameId) {
+        if (room.getStatus() != BrRoomStatus.LIVE) {
+            throw ApiException.conflict("ROOM_NOT_LIVE", "只能修改进行中房间的成绩");
         }
         BrRoomGame game = gameMapper.findById(gameId)
-                .filter(g -> g.getRoomId().equals(roomId))
+                .filter(g -> g.getRoomId().equals(room.getId()))
                 .orElseThrow(() -> ApiException.notFound("对局不存在"));
+        if (!game.getRoundNumber().equals(room.getCurrentRound())) {
+            throw ApiException.conflict("ROUND_SETTLED", "已结算轮次的成绩不能修改");
+        }
+        if (game.getStatus() == BrGameStatus.VOID) {
+            throw ApiException.conflict("GAME_VOID", "已作废的对局不能恢复，请重新抽图");
+        }
+        return game;
+    }
+
+    private void saveScores(long tournamentId, BrRoomGame game, SaveScoresCommand cmd) {
+        long gameId = game.getId();
         if (Boolean.TRUE.equals(cmd.voidGame())) {
             scoreMapper.deleteByGame(gameId);
             game.setStatus(BrGameStatus.VOID);
@@ -820,6 +923,19 @@ public class BattleRoyaleService {
             throw ApiException.badRequest("EMPTY_SCORES", "请提交本局选手成绩");
         }
         BrRoomMap map = mapMapper.findById(game.getMapId()).orElseThrow(() -> ApiException.notFound("对局谱面不存在"));
+        Set<Long> remaining = new HashSet<>(rosterMapper.findRoster(gameId));
+        if (remaining.size() != game.getAliveCount()) {
+            throw ApiException.conflict("INVALID_GAME_ROSTER", "本局名单与抽图人数不符");
+        }
+        for (ScoreEntryCommand score : cmd.scores()) {
+            if (score == null || !remaining.remove(score.entrantId())) {
+                throw ApiException.badRequest("INVALID_SCORE_ENTRANT", "成绩中有重复或不属于本局的选手");
+            }
+        }
+        if (!remaining.isEmpty()) {
+            throw ApiException.badRequest("INCOMPLETE_SCORES", "须为本局所有选手录分，缺席者请标记断线");
+        }
+        BrConfig cfg = getOrCreateConfig(tournamentId);
         List<BrScoringEngine.RawScoreInput> inputs = cmd.scores().stream()
                 .map(s -> new BrScoringEngine.RawScoreInput(
                         s.entrantId(),
@@ -852,55 +968,65 @@ public class BattleRoyaleService {
         gameMapper.update(game);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public RoomDetailView importGameFromMp(long tournamentId, long roomId, long gameId, ImportGameCommand cmd) {
-        requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
-        BrRoom room = requireRoom(tournamentId, roomId);
-        BrRoomGame game = gameMapper.findById(gameId)
-                .filter(g -> g.getRoomId().equals(roomId))
-                .orElseThrow(() -> ApiException.notFound("对局不存在"));
-        String link = cmd.mpLink() != null && !cmd.mpLink().isBlank() ? cmd.mpLink() : room.getMpLink();
-        long mpMatchId = parseMpMatchId(link);
+        BrRoom room = transactions.execute(status -> {
+            requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
+            BrRoom current = requireRoom(tournamentId, roomId);
+            requireEditableGame(current, gameId);
+            return current;
+        });
+        boolean useRoomLink = cmd.mpLink() == null || cmd.mpLink().isBlank();
+        long mpMatchId = parseMpMatchId(useRoomLink ? room.getMpLink() : cmd.mpLink());
         OsuModels.MatchInfo info = osuApiClient.getMatch(mpMatchId);
+        return transactions.execute(status -> {
+            BrRoom locked = lockRoom(tournamentId, roomId);
+            requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
+            BrRoomGame game = requireEditableGame(locked, gameId);
+            if (useRoomLink && !Objects.equals(room.getMpLink(), locked.getMpLink())) {
+                throw ApiException.conflict("MP_LINK_CHANGED", "房间 MP 链接已变更，请重新导入");
+            }
+            importScores(tournamentId, game, cmd, info);
+            return roomDetail(tournamentId, roomId);
+        });
+    }
+
+    private void importScores(long tournamentId, BrRoomGame game, ImportGameCommand cmd, OsuModels.MatchInfo info) {
         BrRoomMap map = mapMapper.findById(game.getMapId()).orElseThrow();
         OsuModels.GameInfo matched = info.games().stream()
-                .filter(g -> cmd.mpGameId() != null ? g.id() == cmd.mpGameId() : g.beatmapId() == map.getBeatmapId())
+                .filter(g -> g.beatmapId() == map.getBeatmapId() && (cmd.mpGameId() == null || g.id() == cmd.mpGameId()))
                 .reduce((first, second) -> second)
                 .orElseThrow(() -> ApiException.notFound("MP 房间内未找到对应谱面的对局"));
 
-        List<BrRoomPlayer> alivePlayers = playerMapper.findByRoom(roomId).stream()
-                .filter(p -> p.getStatus() == BrPlayerStatus.ALIVE).toList();
         Map<Long, Entrant> entrants = entrantIndex(tournamentId);
         Map<Long, OsuModels.ScoreInfo> byOsuId = new HashMap<>();
         matched.scores().forEach(s -> byOsuId.put(s.userId(), s));
 
         List<ScoreEntryCommand> entries = new ArrayList<>();
-        for (BrRoomPlayer p : alivePlayers) {
-            Entrant e = entrants.get(p.getEntrantId());
+        for (Long entrantId : rosterMapper.findRoster(game.getId())) {
+            Entrant e = entrants.get(entrantId);
             OsuModels.ScoreInfo sc = e == null || e.getOsuUserId() == null ? null : byOsuId.get(e.getOsuUserId());
             if (sc != null) {
-                entries.add(new ScoreEntryCommand(p.getEntrantId(), sc.score(), sc.mods(), !sc.pass(), ""));
+                entries.add(new ScoreEntryCommand(entrantId, sc.score(), sc.mods(), !sc.pass(), ""));
             } else {
-                entries.add(new ScoreEntryCommand(p.getEntrantId(), 0L, "", true, "MP 未记录成绩"));
+                entries.add(new ScoreEntryCommand(entrantId, 0L, "", true, "MP 未记录成绩"));
             }
         }
         game.setMpGameId(matched.id());
-        gameMapper.update(game);
-        saveGameScoresUnchecked(tournamentId, roomId, gameId, new SaveScoresCommand(entries, false, game.getNotes()));
-        return roomDetail(tournamentId, roomId);
+        saveScores(tournamentId, game, new SaveScoresCommand(entries, false, game.getNotes()));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView advanceRound(long tournamentId, long roomId) {
         requireWritable(tournamentId, TournamentAuthService.PERM_MATCH);
         advanceRoundUnchecked(tournamentId, roomId);
         return roomDetail(tournamentId, roomId);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void advanceRoundUnchecked(long tournamentId, long roomId) {
         BrConfig cfg = getOrCreateConfig(tournamentId);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         if (room.getStatus() != BrRoomStatus.LIVE) {
             throw ApiException.conflict("ROOM_NOT_LIVE", "只有 LIVE 状态的房间可以结算缩圈");
         }
@@ -913,12 +1039,28 @@ public class BattleRoyaleService {
             throw ApiException.conflict("ROUND_INCOMPLETE",
                     "第 " + room.getCurrentRound() + " 轮需要完成 " + plan.gamesCount() + " 局（当前 " + currentValid.size() + " 局）");
         }
+        Set<Integer> indices = new HashSet<>();
+        for (BrRoomGame game : currentValid) {
+            int index = game.getRoundGameIndex();
+            if (index < 1 || index > plan.gamesCount() || !indices.add(index)) {
+                throw ApiException.conflict("INVALID_ROUND_GAMES", "本轮有效局编号重复或超出规定局数");
+            }
+        }
         if (currentValid.stream().anyMatch(g -> g.getStatus() != BrGameStatus.COMPLETED)) {
             throw ApiException.conflict("PENDING_GAME_EXISTS", "本轮仍有待录入比分的对局");
         }
 
         List<BrRoomPlayer> players = playerMapper.findByRoom(roomId);
-        Map<Long, List<BrGameScore>> scoresByGame = loadScores(games);
+        Map<Long, List<BrGameScore>> scoresByGame = loadScores(roomId);
+        Set<Long> alive = new HashSet<>();
+        players.stream().filter(p -> p.getStatus() == BrPlayerStatus.ALIVE).forEach(p -> alive.add(p.getEntrantId()));
+        for (BrRoomGame game : currentValid) {
+            List<BrGameScore> scores = scoresByGame.getOrDefault(game.getId(), List.of());
+            if (alive.size() != plan.fromCount() || scores.size() != alive.size()
+                    || scores.stream().anyMatch(s -> !alive.contains(s.getEntrantId()))) {
+                throw ApiException.conflict("INVALID_GAME_ROSTER", "本轮存在缺失或无效成绩，请先更正");
+            }
+        }
         List<BrScoringEngine.StandingRow> standings = BrScoringEngine.computeStandings(cfg, room, players, games, scoresByGame);
         Map<Long, BrRoomPlayer> playerByEntrant = new HashMap<>();
         players.forEach(p -> playerByEntrant.put(p.getEntrantId(), p));
@@ -961,10 +1103,10 @@ public class BattleRoyaleService {
         roomMapper.update(room);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RoomDetailView resetRoom(long tournamentId, long roomId) {
         requireWritable(tournamentId, TournamentAuthService.PERM_BRACKET);
-        BrRoom room = requireRoom(tournamentId, roomId);
+        BrRoom room = lockRoom(tournamentId, roomId);
         gameMapper.deleteByRoom(roomId);
         mapMapper.resetRoomMaps(roomId);
         for (BrRoomPlayer rp : playerMapper.findByRoom(roomId)) {
@@ -1003,7 +1145,7 @@ public class BattleRoyaleService {
     }
 
     private Tournament requireWritable(long tournamentId, String perm) {
-        Tournament t = tournamentService.requireEntity(tournamentId);
+        Tournament t = tournamentService.lockTournament(tournamentId);
         auth.requirePermission(tournamentId, perm);
         auth.requireNotArchived(t);
         ensureBattleRoyale(t);
@@ -1014,6 +1156,12 @@ public class BattleRoyaleService {
         if (t.getFormat() != TournamentFormat.BATTLE_ROYALE) {
             throw ApiException.conflict("FORMAT_MISMATCH", "该赛事不是吃鸡缩圈赛（BATTLE_ROYALE）");
         }
+    }
+
+    private BrRoom lockRoom(long tournamentId, long roomId) {
+        return roomMapper.findByIdForUpdate(roomId)
+                .filter(r -> r.getTournamentId().equals(tournamentId))
+                .orElseThrow(() -> ApiException.notFound("吃鸡房间不存在"));
     }
 
     private BrRoom requireRoom(long tournamentId, long roomId) {
@@ -1045,19 +1193,33 @@ public class BattleRoyaleService {
         return map;
     }
 
-    private BigDecimal resolvePlayerPp(Tournament t, Entrant e) {
-        if (e.getOsuUserId() == null) return null;
-        return registrationMapper.findByTournamentAndOsuUserId(t.getId(), e.getOsuUserId())
-                .map(Registration::getBwsScore)
-                .orElse(null);
+    private Map<Long, User> ppProfiles(Tournament tournament) {
+        Map<Long, User> profiles = new HashMap<>();
+        // OAuth loads /me/osu only. Other modes require a manual snapshot.
+        if (tournament.getRuleset() == Ruleset.OSU) {
+            userMapper.findPpProfiles(tournament.getId()).forEach(u -> profiles.put(u.getOsuUserId(), u));
+        }
+        return profiles;
     }
 
-    private Map<Long, List<BrGameScore>> loadScores(List<BrRoomGame> games) {
-        Map<Long, List<BrGameScore>> out = new HashMap<>();
-        for (BrRoomGame g : games) {
-            out.put(g.getId(), scoreMapper.findByGame(g.getId()));
+    private static void capturePp(BrRoomPlayer player, Tournament tournament, BigDecimal manual, User profile) {
+        if (manual != null && (manual.signum() < 0 || manual.compareTo(new BigDecimal("99999999.99")) > 0)) {
+            throw ApiException.badRequest("INVALID_PP", "PP 超出允许范围");
         }
-        return out;
+        player.setPpRuleset(tournament.getRuleset().name());
+        if (manual != null) {
+            player.setPpSnapshot(manual);
+            player.setPpSource("MANUAL");
+            player.setPpCapturedAt(LocalDateTime.now());
+        } else if (profile != null) {
+            player.setPpSnapshot(profile.getPp());
+            player.setPpSource("OSU_PROFILE");
+            player.setPpCapturedAt(profile.getUpdatedAt());
+        }
+    }
+
+    private Map<Long, List<BrGameScore>> loadScores(long roomId) {
+        return scoreMapper.findByRoom(roomId).stream().collect(groupingBy(BrGameScore::getGameId));
     }
 
     private BrShrinkFlowTable.RoundPlan currentRoundPlan(BrConfig cfg, BrRoom room) {
@@ -1066,10 +1228,8 @@ public class BattleRoyaleService {
         return plans.get(idx);
     }
 
-    private RoomSummaryView toRoomSummary(BrConfig cfg, BrRoom room, Map<Long, Entrant> entrants, boolean isStaff) {
-        List<BrRoomPlayer> players = playerMapper.findByRoom(room.getId());
-        List<BrRoomMap> maps = mapMapper.findByRoom(room.getId());
-        List<BrRoomGame> games = gameMapper.findByRoom(room.getId());
+    private RoomSummaryView toRoomSummary(BrConfig cfg, BrRoom room, Map<Long, Entrant> entrants, boolean isStaff,
+                                          List<BrRoomPlayer> players, List<BrRoomMap> maps, List<BrRoomGame> games) {
         int aliveCount = (int) players.stream()
                 .filter(p -> p.getStatus() == BrPlayerStatus.ALIVE || p.getStatus() == BrPlayerStatus.WINNER).count();
         int fixedMapCount = (int) maps.stream().filter(m -> m.getSource() == BrMapSource.HOST_FIXED).count();

@@ -16,7 +16,7 @@ public final class SwissStandingsCalculator {
                                    String record, int wins, int losses, int byes, int mapsWon, int mapsLost,
                                    int mapDiff, int buchholzScore, int sbScore, Integer bestDefeatedOppRank,
                                    Integer bestOppRank, QualificationZone zone, Integer tiebreakOrder,
-                                   boolean tied) {
+                                   Long tieGroup) implements QualificationTie {
     }
 
     private static final class Accumulator {
@@ -186,15 +186,15 @@ public final class SwissStandingsCalculator {
                 .thenComparing((a, b) -> Integer.compare(b.mapDiff(), a.mapDiff()));
 
         Comparator<Accumulator> fullCmp = beforeTiebreak
-                .thenComparingInt(a -> a.entry.getTiebreakOrder() == null ? Integer.MAX_VALUE : a.entry.getTiebreakOrder())
+                .thenComparing(a -> a.entry.getTiebreakOrder(), Comparator.nullsLast(Integer::compareTo))
                 .thenComparingInt(a -> a.entry.getInitialSeed())
                 .thenComparingLong(a -> a.entry.getEntrantId());
 
         List<Accumulator> finalSorted = new ArrayList<>(accMap.values());
         finalSorted.sort(fullCmp);
 
-        // Detect unresolved ties (equal across tiers 1-6 AND missing or duplicate manual tiebreakOrder)
-        Set<Long> tiedIds = new HashSet<>();
+        // Detect unresolved ties (equal across all tiers, including the manual order)
+        Map<Long, Long> tiedIds = new HashMap<>();
         int i = 0;
         while (i < finalSorted.size()) {
             int j = i + 1;
@@ -202,6 +202,7 @@ public final class SwissStandingsCalculator {
                 j++;
             }
             if (j - i > 1) {
+                Map<Integer, Long> firstByOrder = new HashMap<>();
                 Map<Integer, Long> freq = new HashMap<>();
                 for (int k = i; k < j; k++) {
                     freq.merge(finalSorted.get(k).entry.getTiebreakOrder(), 1L, Long::sum);
@@ -209,8 +210,8 @@ public final class SwissStandingsCalculator {
                 for (int k = i; k < j; k++) {
                     Accumulator a = finalSorted.get(k);
                     Integer tb = a.entry.getTiebreakOrder();
-                    if (tb == null || freq.getOrDefault(tb, 0L) > 1) {
-                        tiedIds.add(a.entry.getEntrantId());
+                    if (freq.getOrDefault(tb, 0L) > 1) {
+                        tiedIds.put(a.entry.getEntrantId(), firstByOrder.computeIfAbsent(tb, kOrder -> a.entry.getEntrantId()));
                     }
                 }
             }
@@ -249,7 +250,7 @@ public final class SwissStandingsCalculator {
                     a.bestOppRank == Integer.MAX_VALUE ? null : a.bestOppRank,
                     zone,
                     a.entry.getTiebreakOrder(),
-                    tiedIds.contains(a.entry.getEntrantId())
+                    tiedIds.get(a.entry.getEntrantId())
             ));
         }
         return rows;

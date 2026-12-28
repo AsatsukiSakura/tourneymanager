@@ -7,6 +7,9 @@ import java.util.Optional;
 
 @Mapper
 public interface CoachRegistrationMapper {
+    @Select("SELECT * FROM coach_registrations WHERE tournament_id = #{id}")
+    List<CoachRegistration> findByTournament(long id);
+
     @Select("SELECT * FROM coach_registrations WHERE id = #{id}")
     Optional<CoachRegistration> findById(long id);
 

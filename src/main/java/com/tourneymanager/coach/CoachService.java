@@ -24,6 +24,7 @@ import com.tourneymanager.tournament.TournamentStatus;
 import com.tourneymanager.user.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -79,7 +80,7 @@ public class CoachService {
 
     @Transactional
     public CoachRegistrationView register(long tournamentId, String rawNote) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireCoachEnabled(tournament);
@@ -154,7 +155,7 @@ public class CoachService {
 
     @Transactional
     public CoachRegistrationView withdrawMine(long tournamentId) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION
@@ -202,7 +203,7 @@ public class CoachService {
 
     @Transactional
     public CoachRegistrationView review(long tournamentId, long coachRegId, RegistrationStatus target, String rawNote) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         AuthUser reviewer = auth.requireAuthUser();
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_REVIEW);
         auth.requireNotArchived(tournament);
@@ -245,10 +246,10 @@ public class CoachService {
 
     // --------------------------------------------------- premade matching
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CoachProposalView inviteCoach(long teamId, long coachRegistrationId, String rawMessage) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User captain = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);
@@ -283,10 +284,10 @@ public class CoachService {
         return toProposalView(proposalMapper.findById(proposal.getId()).orElseThrow());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CoachProposalView applyToTeam(long teamId, String rawMessage) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);
@@ -336,10 +337,10 @@ public class CoachService {
         return proposalMapper.findByTeamId(teamId).stream().map(this::toProposalView).toList();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CoachProposalView decideProposal(long teamId, long proposalId, String rawDecision) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User actor = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);
@@ -387,10 +388,10 @@ public class CoachService {
         return toProposalView(proposalMapper.findById(proposalId).orElseThrow());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CoachProposalView cancelProposal(long teamId, long proposalId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         User actor = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);
@@ -409,10 +410,10 @@ public class CoachService {
         return toProposalView(proposalMapper.findById(proposalId).orElseThrow());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void unbindCoach(long teamId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         AuthUser actor = auth.requireAuthUser();
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);
@@ -435,10 +436,10 @@ public class CoachService {
         teamMapper.updateCoach(team.getId(), null, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CoachInfo assignCoachByStaff(long teamId, long coachRegistrationId) {
+        Tournament tournament = tournamentService.lockTeamTournament(teamId);
         Team team = requireTeam(teamId);
-        Tournament tournament = tournamentService.requireEntity(team.getTournamentId());
         auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_MANAGE);
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);
@@ -469,7 +470,7 @@ public class CoachService {
 
     @Transactional
     public RandomAssignResult randomAssign(long tournamentId, boolean approvedTeamsOnly) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_MANAGE);
         auth.requireNotArchived(tournament);
         requirePremadeWithCoach(tournament);

@@ -10,6 +10,9 @@ public interface QualifierSessionMapper {
     @Select("SELECT * FROM qualifier_sessions WHERE id = #{id}")
     Optional<QualifierSession> findById(long id);
 
+    @Select("SELECT * FROM qualifier_sessions WHERE id = #{id} FOR UPDATE")
+    Optional<QualifierSession> findByIdForUpdate(long id);
+
     @Select("SELECT * FROM qualifier_sessions WHERE tournament_id = #{tournamentId} ORDER BY id DESC")
     List<QualifierSession> findByTournament(long tournamentId);
 

@@ -7,8 +7,48 @@ import java.util.Optional;
 
 @Mapper
 public interface TournamentMapper {
+    record PageStats(long id, String creator, long entrants, long registrations, long teams) {}
+
+    @Select("""
+            <script>
+            WITH page_ids AS (
+                SELECT id, creator_user_id FROM tournaments WHERE id IN
+                <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            )
+            SELECT p.id, u.username AS creator, COALESCE(e.n, 0) AS entrants,
+                   COALESCE(r.n, 0) AS registrations, COALESCE(t.n, 0) AS teams
+            FROM page_ids p LEFT JOIN users u ON u.id = p.creator_user_id
+            LEFT JOIN (SELECT tournament_id, COUNT(*) AS n FROM entrants
+                       WHERE status = 'ACTIVE' AND tournament_id IN (SELECT id FROM page_ids)
+                       GROUP BY tournament_id) e ON e.tournament_id = p.id
+            LEFT JOIN (SELECT tournament_id, COUNT(*) AS n FROM registrations
+                       WHERE tournament_id IN (SELECT id FROM page_ids)
+                       GROUP BY tournament_id) r ON r.tournament_id = p.id
+            LEFT JOIN (SELECT tournament_id, COUNT(*) AS n FROM teams
+                       WHERE status = 'APPROVED' AND tournament_id IN (SELECT id FROM page_ids)
+                       GROUP BY tournament_id) t ON t.tournament_id = p.id
+            </script>
+            """)
+    @MapKey("id")
+    java.util.Map<Long, PageStats> pageStats(@Param("ids") List<Long> ids);
+
     @Select("SELECT * FROM tournaments WHERE id = #{id}")
     Optional<Tournament> findById(long id);
+
+    @Select("SELECT * FROM tournaments WHERE id = #{id} FOR UPDATE")
+    Optional<Tournament> findByIdForUpdate(long id);
+
+    @Select("SELECT * FROM tournaments WHERE id = (SELECT tournament_id FROM teams WHERE id = #{id}) FOR UPDATE")
+    Optional<Tournament> lockByTeamId(long id);
+
+    @Select("SELECT * FROM tournaments WHERE id = (SELECT tournament_id FROM qualifier_sessions WHERE id = #{id}) FOR UPDATE")
+    Optional<Tournament> lockBySessionId(long id);
+
+    @Update("UPDATE tournaments SET seeding_stale = TRUE WHERE id = #{id}")
+    int markSeedsStale(long id);
+
+    @Update("UPDATE tournaments SET seeding_stale = FALSE, seeded_stage_id = #{stageId}, seeded_method = #{method} WHERE id = #{id}")
+    int publishSeeds(@Param("id") long id, @Param("stageId") long stageId, @Param("method") SeedingMethod method);
 
     @Select("""
             <script>
@@ -94,7 +134,7 @@ public interface TournamentMapper {
     int update(Tournament tournament);
 
     @Update("""
-            UPDATE tournaments SET status = #{status}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+            UPDATE tournaments SET status = #{status}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id} AND status = #{expected}
             """)
-    int updateStatus(@Param("id") long id, @Param("status") String status);
+    int updateStatus(@Param("id") long id, @Param("expected") TournamentStatus expected, @Param("status") TournamentStatus status);
 }

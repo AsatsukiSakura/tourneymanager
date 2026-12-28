@@ -54,4 +54,7 @@ public interface EntrantMapper {
 
     @Update("UPDATE entrants SET seed_value = NULL, updated_at = CURRENT_TIMESTAMP WHERE tournament_id = #{tournamentId}")
     int clearSeeds(long tournamentId);
+
+    @Select("SELECT COUNT(*) FROM entrants WHERE tournament_id = #{id} AND seed_value IS NOT NULL")
+    int countSeeded(long id);
 }

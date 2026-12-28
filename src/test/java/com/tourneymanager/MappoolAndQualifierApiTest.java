@@ -278,4 +278,33 @@ class MappoolAndQualifierApiTest extends ApiTestBase {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_STAGE"));
         assertThat(sid).isPositive();
     }
+
+    @Test
+    void scoreChangesInvalidatePublishedSeedsAndUsedSlotsKeepTheirIdentity() throws Exception {
+        setUpQualifiers();
+        long sid = session("Ranked");
+        score(sid, "A", "NM1", 500);
+        score(sid, "B", "NM1", 400);
+        score(sid, "C", "NM1", 300);
+        String slot = "/api/mappool-slots/" + slots.get("NM1");
+        String base = "/api/tournaments/" + tournamentId;
+        get(base + "/seeding", host).andExpect(jsonPath("$.stale").value(false));
+        post(base + "/seeding/generate", referee, null).andExpect(jsonPath("$.generated").value(true));
+        put(slot, mappooler, slotJson("NM", 1, 9900)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SLOT_IN_USE"));
+        put(slot, mappooler, slotJson("TB", 1, 1001)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SLOT_IN_USE"));
+        delete(slot, mappooler).andExpect(status().isConflict());
+        put(slot, mappooler, slotJson("NM", 1, 1001).replace("Artist", "Updated")).andExpect(status().isOk());
+        get(base + "/seeding", host).andExpect(jsonPath("$.generated").value(true));
+        score(sid, "C", "NM1", 450);
+        get(base + "/seeding", host).andExpect(jsonPath("$.generated").value(false))
+                .andExpect(jsonPath("$.stale").value(true));
+        post(base + "/status", host, Map.of("status", "BRACKET")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEEDING_STALE"));
+        post(base + "/seeding/generate", referee, null).andExpect(jsonPath("$.stale").value(false));
+        get(base + "/roster", host).andExpect(jsonPath("$.entrants[1].entrantId").value(entrants.get("C")));
+        setStatus(tournamentId, host, "BRACKET");
+        patch("/api/qualifier-sessions/" + sid, host, Map.of("status", "VOID")).andExpect(status().isConflict());
+    }
 }

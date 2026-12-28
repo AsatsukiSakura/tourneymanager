@@ -16,7 +16,6 @@ import com.tourneymanager.mappool.StageMapper;
 import com.tourneymanager.mappool.StageType;
 import com.tourneymanager.osu.MpLinkParser;
 import com.tourneymanager.osu.OsuApiClient;
-import com.tourneymanager.osu.OsuApiException;
 import com.tourneymanager.osu.OsuModels.GameInfo;
 import com.tourneymanager.osu.OsuModels.MatchInfo;
 import com.tourneymanager.osu.OsuModels.ScoreInfo;
@@ -35,7 +34,9 @@ import com.tourneymanager.tournament.TournamentService;
 import com.tourneymanager.tournament.TournamentStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -58,6 +59,7 @@ public class BracketService {
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
     private final OsuApiClient osuApiClient;
+    private final TransactionTemplate transactions;
     private final DraftSessionMapper draftSessionMapper;
     private final GroupStageService groupStageService;
     private final SwissStageService swissStageService;
@@ -144,7 +146,7 @@ public class BracketService {
 
     @Transactional
     public BracketResponse generate(long tournamentId, GenerateCommand command) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_BRACKET);
         auth.requireNotArchived(tournament);
         if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE) {
@@ -160,6 +162,7 @@ public class BracketService {
     /** Generation without permission checks; used by the authorized endpoint and the dev demo seeder. */
     @Transactional
     public void generateUnchecked(Tournament tournament, GenerateCommand command) {
+        tournamentService.requireCurrentSeeding(tournament);
         long tournamentId = tournament.getId();
         int bestOf = command.bestOf() == null ? 5 : command.bestOf();
         if (!VALID_BEST_OF.contains(bestOf)) {
@@ -226,6 +229,9 @@ public class BracketService {
                     throw ApiException.conflict("DRAFT_NOT_FINALIZED", "选秀尚未锁定成队，无法生成淘汰赛对阵");
                 }
                 entrants.removeIf(e -> !"TEAM".equals(e.getKind()));
+            }
+            if (type == BracketType.SPLIT_DOUBLE_ELIMINATION && entrants.size() < 4) {
+                throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "分池双败至少需要 4 名参赛者");
             }
             if (entrants.size() < 2) {
                 throw ApiException.conflict("NOT_ENOUGH_ENTRANTS", "至少需要 2 名已通过的参赛者才能生成对阵");
@@ -473,19 +479,23 @@ public class BracketService {
         matchMapper.update(match);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public ImportSummary importMatch(long matchId, String mpLink) {
+        transactions.executeWithoutResult(status -> {
+            BracketMatch current = requireMatch(matchId);
+            requireMatchPermission(current);
+            requireLive(current);
+        });
+        MpLinkParser.MpLink parsed = MpLinkParser.parse(mpLink, false);
+        MatchInfo info = osuApiClient.getMatch(parsed.matchId());
+        return transactions.execute(status -> importGames(matchId, parsed, info));
+    }
+
+    private ImportSummary importGames(long matchId, MpLinkParser.MpLink parsed, MatchInfo info) {
         BracketMatch match = requireWritableMatch(matchId);
         requireLive(match);
-        MpLinkParser.MpLink parsed = MpLinkParser.parse(mpLink, false);
-        MatchInfo info;
-        try {
-            info = osuApiClient.getMatch(parsed.matchId());
-        } catch (OsuApiException ex) {
-            throw ex.toApiException();
-        }
         Mappool pool = mappoolMapper.findByStageId(match.getStageId()).orElse(null);
-        List<MappoolSlot> slots = pool == null ? List.of() : sortedSlots(pool.getId());
+        List<MappoolSlot> slots = pool == null ? List.of() : sortSlots(slotMapper.lockByPool(pool.getId()));
         Map<Long, List<MappoolSlot>> slotsByBeatmap = new HashMap<>();
         slots.forEach(s -> slotsByBeatmap.computeIfAbsent(s.getBeatmapId(), k -> new ArrayList<>()).add(s));
         Set<Long> side1 = playerIds(match.getEntrant1Id());
@@ -651,8 +661,8 @@ public class BracketService {
         if (pending > 0) {
             throw ApiException.conflict("MATCH_HAS_PENDING_REVIEW", "仍有 " + pending + " 局待裁判复核，不能结束比赛");
         }
-        recomputeSeries(match);
         int needed = match.getBestOf() / 2 + 1;
+        recomputeSeries(match, games, needed);
         int a = nz(match.getEntrant1Score());
         int b = nz(match.getEntrant2Score());
         Long winner;
@@ -686,7 +696,7 @@ public class BracketService {
         if (reason.length() > 500) {
             throw ApiException.badRequest("INVALID_REASON", "弃权原因不能超过 500 个字符");
         }
-        recomputeSeries(match);
+        recomputeSeries(match, gameMapper.findByMatchId(matchId), match.getBestOf() / 2 + 1);
         match.setWinnerEntrantId(command.winnerEntrantId());
         match.setStatus(MatchStatus.FORFEIT);
         match.setCompletedAt(LocalDateTime.now());
@@ -794,27 +804,22 @@ public class BracketService {
     }
 
     private void place(long targetId, Integer slot, Long entrantId) {
-        BracketMatch target = requireMatch(targetId);
-        if (target.getStatus() != MatchStatus.SCHEDULED) {
-            return;
+        BracketMatch target = lockMatch(targetId);
+        boolean second = Integer.valueOf(2).equals(slot);
+        Long occupant = second ? target.getEntrant2Id() : target.getEntrant1Id();
+        boolean bye = Boolean.TRUE.equals(second ? target.getSlot2Bye() : target.getSlot1Bye());
+        if (occupant != null || bye || target.getStatus() != MatchStatus.SCHEDULED) {
+            if (Objects.equals(occupant, entrantId) && bye == (entrantId == null)) {
+                return;
+            }
+            throw ApiException.conflict("BRACKET_SLOT_CONFLICT", "下游签位已确定，无法覆盖晋级结果");
         }
-        boolean second = slot != null && slot == 2;
-        if (entrantId != null) {
-            if (second) {
-                if (target.getEntrant2Id() == null) {
-                    target.setEntrant2Id(entrantId);
-                    target.setSlot2Bye(false);
-                }
-            } else if (target.getEntrant1Id() == null) {
-                target.setEntrant1Id(entrantId);
-                target.setSlot1Bye(false);
-            }
-        } else if (second) {
-            if (target.getEntrant2Id() == null) {
-                target.setSlot2Bye(true);
-            }
-        } else if (target.getEntrant1Id() == null) {
-            target.setSlot1Bye(true);
+        if (second) {
+            target.setEntrant2Id(entrantId);
+            target.setSlot2Bye(entrantId == null);
+        } else {
+            target.setEntrant1Id(entrantId);
+            target.setSlot1Bye(entrantId == null);
         }
         matchMapper.update(target);
         autoAdvanceBye(target);
@@ -848,11 +853,19 @@ public class BracketService {
     // ------------------------------------------------------------ helpers
 
     private void recomputeSeries(BracketMatch match) {
+        recomputeSeries(match, gameMapper.findByMatchId(match.getId()), Integer.MAX_VALUE);
+    }
+
+    // Referees can still edit provisional games. Enforce the end point on settlement.
+    private static void recomputeSeries(BracketMatch match, List<MatchGame> games, int winLimit) {
         int a = 0;
         int b = 0;
-        for (MatchGame game : gameMapper.findByMatchId(match.getId())) {
+        for (MatchGame game : games) {
             if (game.getStatus() != GameStatus.ACTIVE || game.getWinnerEntrantId() == null) {
                 continue;
+            }
+            if (a >= winLimit || b >= winLimit) {
+                throw ApiException.conflict("EXTRA_ACTIVE_GAME", "比赛已分出胜负，请先复核第 " + game.getGameIndex() + " 局及之后的有效局");
             }
             if (game.getWinnerEntrantId().equals(match.getEntrant1Id())) {
                 a++;
@@ -919,7 +932,7 @@ public class BracketService {
     }
 
     private MappoolSlot requireSlotInMatchStage(BracketMatch match, long slotId) {
-        MappoolSlot slot = slotMapper.findById(slotId).orElseThrow(() -> ApiException.notFound("图池槽位不存在"));
+        MappoolSlot slot = slotMapper.lockById(slotId).orElseThrow(() -> ApiException.notFound("图池槽位不存在"));
         Mappool pool = mappoolMapper.findByStageId(match.getStageId()).orElse(null);
         if (pool == null || !slot.getMappoolId().equals(pool.getId())) {
             throw ApiException.badRequest("SLOT_NOT_IN_STAGE", "该槽位不属于本场比赛的赛段图池");
@@ -931,12 +944,20 @@ public class BracketService {
         return matchMapper.findById(matchId).orElseThrow(() -> ApiException.notFound("比赛不存在"));
     }
 
+    private BracketMatch lockMatch(long matchId) {
+        return matchMapper.findByIdForUpdate(matchId).orElseThrow(() -> ApiException.notFound("比赛不存在"));
+    }
+
     private BracketMatch requireWritableMatch(long matchId) {
-        BracketMatch match = requireMatch(matchId);
+        BracketMatch match = lockMatch(matchId);
+        requireMatchPermission(match);
+        return match;
+    }
+
+    private void requireMatchPermission(BracketMatch match) {
         Tournament tournament = tournamentService.requireEntity(match.getTournamentId());
         auth.requirePermission(tournament.getId(), TournamentAuthService.PERM_MATCH);
         auth.requireNotArchived(tournament);
-        return match;
     }
 
     private static void transition(BracketMatch match, MatchStatus target) {
@@ -1082,7 +1103,11 @@ public class BracketService {
     }
 
     private List<MappoolSlot> sortedSlots(long mappoolId) {
-        return slotMapper.findByMappoolId(mappoolId).stream()
+        return sortSlots(slotMapper.findByMappoolId(mappoolId));
+    }
+
+    private static List<MappoolSlot> sortSlots(List<MappoolSlot> slots) {
+        return slots.stream()
                 .sorted(Comparator.comparingInt((MappoolSlot s) -> s.getCategory().ordinal())
                         .thenComparing(MappoolSlot::getOrderIndex))
                 .toList();

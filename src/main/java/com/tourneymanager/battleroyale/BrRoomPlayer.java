@@ -14,6 +14,9 @@ public class BrRoomPlayer {
     private Long roomId;
     private Long entrantId;
     private BigDecimal ppSnapshot;
+    private String ppSource;
+    private String ppRuleset;
+    private LocalDateTime ppCapturedAt;
     private Boolean checkedIn = true;
     private BrPlayerStatus status = BrPlayerStatus.ALIVE;
     private Integer eliminatedInRound;

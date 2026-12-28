@@ -10,7 +10,7 @@ import type {
 } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { battleRoyale as brApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { confirmAction, toastError, useConsole } from '@/components/console/consoleContext'
@@ -253,6 +253,22 @@ async function removeMap(mapId: number) {
     roomReq.data.value = await brApi.deleteMap(tid.value, room.value.summary.id, mapId)
   } catch (e) {
     toastError(e)
+  }
+}
+
+async function editPp(entrantId: number, current: number | null) {
+  if (!room.value) return
+  const roomId = room.value.summary.id
+  try {
+    const { value } = await ElMessageBox.prompt(tr('br.console.editPp'), 'PP', {
+      inputValue: current?.toString() ?? '',
+      inputPattern: /^[0-9]{1,8}(?:[.][0-9]{1,2})?$/,
+      inputErrorMessage: '0 – 99999999.99',
+    })
+    const updated = await brApi.updatePlayer(tid.value, roomId, entrantId, { ppSnapshot: Number(value) })
+    if (room.value?.summary.id === roomId) roomReq.data.value = updated
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') toastError(e)
   }
 }
 
@@ -609,7 +625,14 @@ function fmtZ(v: number | null | undefined) {
                   <tr v-for="p in room.standings" :key="p.entrantId">
                     <td class="tm-num"><strong>{{ p.rank }}</strong></td>
                     <td>{{ p.displayName }}</td>
-                    <td class="align-right tm-num tm-muted">{{ p.ppSnapshot != null ? Math.round(p.ppSnapshot) : '—' }}</td>
+                    <td class="align-right tm-num tm-muted">
+                      <el-button v-if="canConfig && room.summary.status === 'SETUP'" link type="primary"
+                        :title="p.ppSource === 'LEGACY' ? tr('br.console.legacyPp') : tr('br.console.editPp')"
+                        @click="editPp(p.entrantId, p.ppSnapshot)">
+                        {{ p.ppSnapshot ?? tr('br.console.missingPp') }}
+                      </el-button>
+                      <span v-else>{{ p.ppSnapshot ?? '—' }}</span>
+                    </td>
                     <td>
                       <el-checkbox
                         :model-value="p.checkedIn"

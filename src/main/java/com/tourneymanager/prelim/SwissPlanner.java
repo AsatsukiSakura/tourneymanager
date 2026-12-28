@@ -2,223 +2,141 @@ package com.tourneymanager.prelim;
 
 import com.tourneymanager.bracket.BracketMatch;
 import com.tourneymanager.mappool.StageType;
+import com.tourneymanager.prelim.SwissStandingsCalculator.SwissStandingRow;
+import org.jgrapht.alg.matching.blossom.v5.KolmogorovWeightedPerfectMatching;
+import org.jgrapht.alg.matching.blossom.v5.ObjectiveSense;
+import org.jgrapht.graph.DefaultWeightedEdge;
+import org.jgrapht.graph.SimpleWeightedGraph;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IntSummaryStatistics;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/**
- * Pure Swiss round pairing engine with backtracking rematch avoidance.
- * Supports CS Major WIN_LOSS_BUCKET (record buckets) and MP5 S21 FIXED_ROUNDS.
- */
+/** Seeded opening round, then minimum-cost perfect matching over the entire active field. */
 public final class SwissPlanner {
+    public static final int MAX_ENTRANTS = 256;
+    // A round has fewer than MAX_ENTRANTS pairs, each with a rank penalty below MAX_ENTRANTS.
+    // Thus their sum is below one bye-rank step, which in turn cannot outweigh a single win.
+    private static final double RANK_SCALE = (double) MAX_ENTRANTS * MAX_ENTRANTS * MAX_ENTRANTS;
+
     private SwissPlanner() {
     }
 
     public record PlannedSwissMatch(int roundNumber, int matchNumber, String swissBucket, StageType stageType,
-                                    Long entrant1Id, Long entrant2Id, boolean slot2Bye) {
+                                    Long entrant1Id, Long entrant2Id, boolean slot2Bye, boolean rematch) {
     }
 
-    public static List<PlannedSwissMatch> pairRound(SwissStageConfig config,
-                                                    int roundNumber,
-                                                    List<SwissStandingsCalculator.SwissStandingRow> standings,
-                                                    List<BracketMatch> priorMatches) {
-        StageType stageType = roundNumber <= config.getPool1UntilRound() ? StageType.SWISS_1 : StageType.SWISS_2;
+    private record Pair(int first, int second) {}
+
+    public static List<PlannedSwissMatch> pairRound(SwissStageConfig config, int roundNumber,
+                                                    List<SwissStandingRow> standings, List<BracketMatch> priorMatches) {
+        if (standings.size() > MAX_ENTRANTS) {
+            throw new IllegalArgumentException("Swiss field exceeds " + MAX_ENTRANTS + " entrants");
+        }
+        List<SwissStandingRow> active = standings.stream()
+                .filter(s -> config.getMode() == SwissMode.FIXED_ROUNDS || s.status() == SwissEntrantStatus.ACTIVE)
+                .sorted(Comparator.comparingInt(SwissStandingRow::rank).thenComparingLong(SwissStandingRow::entrantId))
+                .toList();
+        if (active.isEmpty()) return List.of();
+
         Map<Long, Set<Long>> played = new HashMap<>();
         Set<Long> hadBye = new HashSet<>();
         for (BracketMatch m : priorMatches) {
-            if (!m.getStatus().terminal()) {
-                continue;
-            }
-            if ((Boolean.TRUE.equals(m.getSlot1Bye()) || Boolean.TRUE.equals(m.getSlot2Bye()))
-                    && m.getWinnerEntrantId() != null) {
-                hadBye.add(m.getWinnerEntrantId());
-                continue;
-            }
-            if (m.getEntrant1Id() != null && m.getEntrant2Id() != null) {
+            if (!m.getStatus().terminal()) continue;
+            if (Boolean.TRUE.equals(m.getSlot1Bye()) || Boolean.TRUE.equals(m.getSlot2Bye())) {
+                if (m.getWinnerEntrantId() != null) hadBye.add(m.getWinnerEntrantId());
+            } else if (m.getEntrant1Id() != null && m.getEntrant2Id() != null) {
                 played.computeIfAbsent(m.getEntrant1Id(), k -> new HashSet<>()).add(m.getEntrant2Id());
                 played.computeIfAbsent(m.getEntrant2Id(), k -> new HashSet<>()).add(m.getEntrant1Id());
             }
         }
 
-        List<SwissStandingsCalculator.SwissStandingRow> active = standings.stream()
-                .filter(s -> config.getMode() == SwissMode.FIXED_ROUNDS || s.status() == SwissEntrantStatus.ACTIVE)
-                .sorted(Comparator.comparingInt(SwissStandingsCalculator.SwissStandingRow::rank))
-                .toList();
-        if (active.isEmpty()) {
-            return List.of();
-        }
-
-        Long byeEntrantId = null;
-        List<SwissStandingsCalculator.SwissStandingRow> toPair = new ArrayList<>(active);
-        if (toPair.size() % 2 == 1) {
-            int byeIdx = -1;
-            for (int i = toPair.size() - 1; i >= 0; i--) {
-                if (!hadBye.contains(toPair.get(i).entrantId())) {
-                    byeIdx = i;
-                    break;
-                }
-            }
-            if (byeIdx < 0) {
-                byeIdx = toPair.size() - 1;
-            }
-            byeEntrantId = toPair.remove(byeIdx).entrantId();
-        }
-
+        int n = active.size();
+        List<Pair> pairs = roundNumber == 1 && priorMatches.isEmpty()
+                ? openingPairs(n, config.getMode()) : optimalPairs(active, played, hadBye);
+        StageType stage = roundNumber <= config.getPool1UntilRound() ? StageType.SWISS_1 : StageType.SWISS_2;
         List<PlannedSwissMatch> result = new ArrayList<>();
-        int matchNo = 1;
-
-        if (config.getMode() == SwissMode.WIN_LOSS_BUCKET) {
-            Map<String, List<SwissStandingsCalculator.SwissStandingRow>> buckets = new LinkedHashMap<>();
-            for (SwissStandingsCalculator.SwissStandingRow row : toPair) {
-                buckets.computeIfAbsent(row.record(), k -> new ArrayList<>()).add(row);
-            }
-            List<SwissStandingsCalculator.SwissStandingRow> floated = new ArrayList<>();
-            List<String> bucketKeys = new ArrayList<>(buckets.keySet());
-            for (int bIdx = 0; bIdx < bucketKeys.size(); bIdx++) {
-                String key = bucketKeys.get(bIdx);
-                List<SwissStandingsCalculator.SwissStandingRow> group = new ArrayList<>(floated);
-                floated.clear();
-                group.addAll(buckets.get(key));
-                if (group.size() % 2 == 1 && bIdx < bucketKeys.size() - 1) {
-                    floated.add(group.remove(group.size() - 1));
-                }
-                List<long[]> pairs = pairList(group, played, roundNumber == 1, true);
-                if (pairs == null) {
-                    // Fallback: float entire remaining into next bucket or relax rematches
-                    if (bIdx < bucketKeys.size() - 1) {
-                        floated.addAll(group);
-                        continue;
-                    }
-                    pairs = pairList(group, played, roundNumber == 1, false);
-                }
-                for (long[] p : pairs) {
-                    result.add(new PlannedSwissMatch(roundNumber, matchNo++, key, stageType, p[0], p[1], false));
-                }
-            }
-            // Any leftover floated entrants (e.g., if a bucket failed to pair cleanly)
-            if (!floated.isEmpty()) {
-                List<long[]> pairs = pairList(floated, played, false, false);
-                for (long[] p : pairs) {
-                    result.add(new PlannedSwissMatch(roundNumber, matchNo++, "MIX", stageType, p[0], p[1], false));
-                }
-            }
-        } else {
-            // FIXED_ROUNDS: pair across entire active list minimizing win gap (preferring no rematches)
-            List<long[]> pairs = pairWithWinConstraint(toPair, played, 0);
-            if (pairs == null) {
-                pairs = pairWithWinConstraint(toPair, played, 1);
-            }
-            if (pairs == null) {
-                pairs = pairList(toPair, played, roundNumber == 1, true);
-            }
-            if (pairs == null) {
-                pairs = pairList(toPair, played, roundNumber == 1, false);
-            }
-            Map<Long, SwissStandingsCalculator.SwissStandingRow> byId = new HashMap<>();
-            for (SwissStandingsCalculator.SwissStandingRow r : standings) {
-                byId.put(r.entrantId(), r);
-            }
-            for (long[] p : pairs) {
-                String r1 = byId.get(p[0]).record();
-                String r2 = byId.get(p[1]).record();
-                String bucket = r1.equals(r2) ? r1 : r1 + "/" + r2;
-                result.add(new PlannedSwissMatch(roundNumber, matchNo++, bucket, stageType, p[0], p[1], false));
-            }
-        }
-
-        if (byeEntrantId != null) {
-            final Long finalByeId = byeEntrantId;
-            String rec = active.stream()
-                    .filter(r -> r.entrantId() == finalByeId)
-                    .map(SwissStandingsCalculator.SwissStandingRow::record)
-                    .findFirst().orElse("BYE");
-            result.add(new PlannedSwissMatch(roundNumber, matchNo, rec, stageType, finalByeId, null, true));
+        for (Pair pair : pairs) {
+            SwissStandingRow a = active.get(pair.first());
+            SwissStandingRow b = pair.second() == n ? null : active.get(pair.second());
+            String bucket = b == null || a.record().equals(b.record()) ? a.record() : a.record() + "/" + b.record();
+            boolean repeat = b != null && played.getOrDefault(a.entrantId(), Set.of()).contains(b.entrantId());
+            result.add(new PlannedSwissMatch(roundNumber, result.size() + 1, bucket, stage, a.entrantId(),
+                    b == null ? null : b.entrantId(), b == null, repeat));
         }
         return result;
     }
 
-    private static List<long[]> pairWithWinConstraint(List<SwissStandingsCalculator.SwissStandingRow> rows,
-                                                      Map<Long, Set<Long>> played,
-                                                      int maxWinDiff) {
-        List<long[]> acc = new ArrayList<>();
-        boolean[] used = new boolean[rows.size()];
-        return backtrack(rows, used, played, maxWinDiff, acc) ? acc : null;
+    private static List<Pair> openingPairs(int n, SwissMode mode) {
+        int half = n / 2;
+        List<Pair> pairs = new ArrayList<>();
+        for (int i = 0; i < half; i++) {
+            int opponent = mode == SwissMode.WIN_LOSS_BUCKET ? half + i : 2 * half - 1 - i;
+            pairs.add(new Pair(i, opponent));
+        }
+        if (n % 2 == 1) pairs.add(new Pair(n - 1, n));
+        return pairs;
     }
 
-    private static boolean backtrack(List<SwissStandingsCalculator.SwissStandingRow> rows,
-                                     boolean[] used,
-                                     Map<Long, Set<Long>> played,
-                                     int maxWinDiff,
-                                     List<long[]> acc) {
-        int first = -1;
-        for (int i = 0; i < rows.size(); i++) {
-            if (!used[i]) {
-                first = i;
-                break;
-            }
-        }
-        if (first < 0) {
-            return true;
-        }
-        used[first] = true;
-        SwissStandingsCalculator.SwissStandingRow a = rows.get(first);
-        Set<Long> aPlayed = played.getOrDefault(a.entrantId(), Set.of());
-
-        // Prefer high-vs-low within same win count, otherwise closest next candidate
-        List<Integer> candidates = new ArrayList<>();
-        for (int j = rows.size() - 1; j > first; j--) {
-            if (!used[j]) {
-                SwissStandingsCalculator.SwissStandingRow b = rows.get(j);
-                if (Math.abs(a.wins() - b.wins()) <= maxWinDiff && !aPlayed.contains(b.entrantId())) {
-                    candidates.add(j);
-                }
-            }
-        }
-        for (int j : candidates) {
-            used[j] = true;
-            acc.add(new long[]{a.entrantId(), rows.get(j).entrantId()});
-            if (backtrack(rows, used, played, maxWinDiff, acc)) {
-                return true;
-            }
-            acc.remove(acc.size() - 1);
-            used[j] = false;
-        }
-        used[first] = false;
-        return false;
-    }
-
-    private static List<long[]> pairList(List<SwissStandingsCalculator.SwissStandingRow> rows,
-                                         Map<Long, Set<Long>> played,
-                                         boolean topHalfVsBottomHalf,
-                                         boolean forbidRematch) {
+    private static List<Pair> optimalPairs(List<SwissStandingRow> rows, Map<Long, Set<Long>> played, Set<Long> hadBye) {
         int n = rows.size();
-        if (n % 2 != 0) {
-            return null;
+        int matches = n / 2;
+        int maxWins = rows.stream().mapToInt(SwissStandingRow::wins).max().orElseThrow();
+        int minWins = rows.stream().mapToInt(SwissStandingRow::wins).min().orElseThrow();
+
+        // Each unit outweighs the entire round's possible cost in all lower tiers.
+        // Minimize repeats, gaps > 1, cross-record matches, then total win gap.
+        long crossRecord = (long) matches * (maxWins - minWins) + 1;
+        long wideGap = (matches + 1L) * crossRecord;
+        long repeat = (matches + 1L) * wideGap;
+
+        Map<String, IntSummaryStatistics> positions = new HashMap<>();
+        for (int i = 0; i < n; i++) {
+            positions.computeIfAbsent(rows.get(i).record(), key -> new IntSummaryStatistics()).accept(i);
         }
-        if (topHalfVsBottomHalf) {
-            // CS Major / standard Swiss R1: seed 1 vs seed n/2+1, 2 vs n/2+2, ...
-            List<long[]> half = new ArrayList<>();
-            boolean ok = true;
-            for (int i = 0; i < n / 2; i++) {
-                long a = rows.get(i).entrantId();
-                long b = rows.get(i + n / 2).entrantId();
-                if (forbidRematch && played.getOrDefault(a, Set.of()).contains(b)) {
-                    ok = false;
-                    break;
+        var graph = new SimpleWeightedGraph<Integer, DefaultWeightedEdge>(DefaultWeightedEdge.class);
+        for (int i = 0; i < n; i++) graph.addVertex(i);
+        for (int i = 0; i < n; i++) {
+            SwissStandingRow a = rows.get(i);
+            IntSummaryStatistics group = positions.get(a.record());
+            int mirror = group.getMin() + group.getMax() - i;
+            Set<Long> opponents = played.getOrDefault(a.entrantId(), Set.of());
+            for (int j = i + 1; j < n; j++) {
+                SwissStandingRow b = rows.get(j);
+                int gap = Math.abs(a.wins() - b.wins());
+                long cost = gap;
+                boolean same = a.record().equals(b.record());
+                if (!same) cost += crossRecord;
+                if (gap > 1) cost += wideGap;
+                if (opponents.contains(b.entrantId())) cost += repeat;
+                // Prefer high vs low within a record and nearby ranks across record boundaries.
+                int rankPenalty = same ? Math.abs(j - mirror) : j - i;
+                graph.setEdgeWeight(graph.addEdge(i, j), cost + rankPenalty / RANK_SCALE);
+            }
+        }
+
+        if (n % 2 == 1) {
+            graph.addVertex(n);
+            boolean allHadBye = rows.stream().allMatch(row -> hadBye.contains(row.entrantId()));
+            for (int i = 0; i < n; i++) {
+                if (allHadBye || !hadBye.contains(rows.get(i).entrantId())) {
+                    // Exactly one bye edge; its fractional cost only breaks ties toward the lowest rank.
+                    graph.setEdgeWeight(graph.addEdge(i, n), (n - 1 - i) / (double) MAX_ENTRANTS);
                 }
-                half.add(new long[]{a, b});
-            }
-            if (ok) {
-                return half;
             }
         }
-        List<long[]> acc = new ArrayList<>();
-        boolean[] used = new boolean[n];
-        if (!forbidRematch) {
-            for (int i = 0; i < n / 2; i++) {
-                acc.add(new long[]{rows.get(i).entrantId(), rows.get(n - 1 - i).entrantId()});
-            }
-            return acc;
-        }
-        return backtrack(rows, used, played, Integer.MAX_VALUE, acc) ? acc : null;
+
+        // All real pairs are present and there is always an eligible bye, so a perfect matching exists.
+        var matching = new KolmogorovWeightedPerfectMatching<>(graph, ObjectiveSense.MINIMIZE).getMatching();
+        if (!matching.isPerfect()) throw new IllegalStateException("Incomplete Swiss pairing");
+        return matching.getEdges().stream()
+                .map(edge -> new Pair(graph.getEdgeSource(edge), graph.getEdgeTarget(edge)))
+                .sorted(Comparator.comparing((Pair pair) -> pair.second() == n).thenComparingInt(Pair::first))
+                .toList();
     }
 }

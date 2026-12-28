@@ -170,7 +170,7 @@ public class DevDataSeeder {
             reg.setStatus(RegistrationStatus.APPROVED);
             reg.setReviewNote("演示数据：自动通过");
             reg.setReviewedByUserId(host.getId());
-            registrationMapper.review(reg);
+            registrationMapper.review(reg, RegistrationStatus.PENDING);
             Entrant entrant = new Entrant();
             entrant.setTournamentId(t.getId());
             entrant.setKind("PLAYER");
@@ -224,7 +224,7 @@ public class DevDataSeeder {
         }
         qualifierService.generateSeedingUnchecked(t, qualifiers.getId(), SeedingMethod.Z_SCORE);
 
-        tournamentMapper.updateStatus(t.getId(), TournamentStatus.BRACKET.name());
+        tournamentMapper.updateStatus(t.getId(), TournamentStatus.QUALIFIERS, TournamentStatus.BRACKET);
         Tournament bracketReady = tournamentMapper.findById(t.getId()).orElseThrow();
         bracketService.generateUnchecked(bracketReady, new BracketService.GenerateCommand(BracketType.DOUBLE_ELIMINATION, false, 5));
 
@@ -386,7 +386,7 @@ public class DevDataSeeder {
             reg.setStatus(RegistrationStatus.APPROVED);
             reg.setReviewNote("演示数据：自动通过");
             reg.setReviewedByUserId(host.getId());
-            registrationMapper.review(reg);
+            registrationMapper.review(reg, RegistrationStatus.PENDING);
             regByOsuId.put(osuId, reg);
 
             Entrant entrant = new Entrant();
@@ -492,7 +492,7 @@ public class DevDataSeeder {
             reg.setStatus(RegistrationStatus.APPROVED);
             reg.setReviewNote("演示数据：自动通过");
             reg.setReviewedByUserId(host.getId());
-            registrationMapper.review(reg);
+            registrationMapper.review(reg, RegistrationStatus.PENDING);
             regByOsuId.put(osuId, reg);
         }
 
@@ -615,7 +615,7 @@ public class DevDataSeeder {
         }
 
         // Transition to BRACKET and generate 8-player SPLIT_DOUBLE_ELIMINATION knockout!
-        tournamentMapper.updateStatus(t.getId(), TournamentStatus.BRACKET.name());
+        tournamentMapper.updateStatus(t.getId(), TournamentStatus.QUALIFIERS, TournamentStatus.BRACKET);
         Tournament bracketReady = tournamentMapper.findById(t.getId()).orElseThrow();
         bracketService.generateUnchecked(bracketReady,
                 new BracketService.GenerateCommand(BracketType.SPLIT_DOUBLE_ELIMINATION, false, 11, false));
@@ -771,7 +771,7 @@ public class DevDataSeeder {
         reg.setStatus(RegistrationStatus.APPROVED);
         reg.setReviewNote("演示数据：自动通过");
         reg.setReviewedByUserId(hostId);
-        registrationMapper.review(reg);
+        registrationMapper.review(reg, RegistrationStatus.PENDING);
         return reg;
     }
 
@@ -828,11 +828,12 @@ public class DevDataSeeder {
             battleRoyaleService.addPlayerUnchecked(t, roomA,
                     new BattleRoyaleService.AddPlayerCommand(entrants.get(i).getId(), BigDecimal.valueOf(pps[i])));
         }
-        // Host fixed maps for Room A (3 normal + 1 FINALE)
+        // Host fixed maps for Room A (4 normal + 1 FINALE)
         String[][] hostMapsA = {
                 {"410001", "Mili", "world.execute(me);", "Extra", "NM", "HD", "", "5.95", "212", "130", "9.2", "4.0", "false"},
                 {"410002", "xi", "Blue Zenith", "Four Dimensions", "HT", "HR", "", "5.82", "248", "150", "8.6", "4.5", "false"},
                 {"410003", "Camellia", "Exit This Earth's Atomosphere", "Evolution", "NM", "EZ", "", "5.90", "260", "178", "9.5", "4.0", "false"},
+                {"410004", "DemoHost", "Aurora", "Extra", "NM", "HD", "", "5.80", "200", "155", "9.0", "4.0", "false"},
                 {"410099", "Imperial Circus Dead Decadence", "Uta", "Himei", "NM", "HDHR", "", "6.35", "285", "195", "9.8", "4.2", "true"}
         };
         for (String[] hm : hostMapsA) {

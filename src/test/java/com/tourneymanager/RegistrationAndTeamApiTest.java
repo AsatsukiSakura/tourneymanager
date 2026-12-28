@@ -196,6 +196,13 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         }
         delete("/api/teams/" + teamId + "/members/" + captainMemberId, captain).andExpect(status().isConflict());
         delete("/api/teams/" + teamId + "/members/" + applicantMemberId, captain).andExpect(status().isNoContent());
+        String requests = "/api/teams/" + teamId + "/join-requests";
+        long reapplied = body(post(requests, applicant, "{}").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))).get("id").asLong();
+        post(requests + "/" + reapplied + "/review", captain, "{\"decision\":\"APPROVE\"}").andExpect(status().isOk());
+        post("/api/teams/" + teamId + "/leave", applicant, null).andExpect(status().isNoContent());
+        post(requests, applicant, "{}").andExpect(status().isCreated());
+        post(requests + "/" + reapplied + "/cancel", applicant, null).andExpect(status().isOk());
         post("/api/teams/" + teamId + "/leave", captain, null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CAPTAIN_CANNOT_LEAVE"));
         post("/api/teams/" + teamId + "/invite", captain, "{\"osuUserId\":303}").andExpect(status().isCreated());
@@ -288,5 +295,23 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         post("/api/teams/" + teamId + "/invitations/" + again + "/accept", friend, null).andExpect(status().isOk());
         post("/api/teams/" + teamId + "/leave", friend, null).andExpect(status().isNoContent());
         get("/api/teams/" + teamId, captain).andExpect(jsonPath("$.members.length()").value(1));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {999999, 1000000, Integer.MAX_VALUE})
+    void fullRankRangeRoundTrips(int rank) throws Exception {
+        String host = login(18700);
+        String player = login(18701);
+        long id = soloTournament(host, "\"maxBws\":2147483647");
+        String base = "/api/tournaments/" + id + "/registrations";
+        for (int badges : new int[]{0, 2}) {
+            var reg = body(post(base, player, java.util.Map.of("rank", rank, "badgeCount", badges))
+                    .andExpect(status().isCreated()));
+            assertThat(reg.get("bwsScore").decimalValue()).isEqualByComparingTo(BwsCalculator.calculate(rank, badges));
+            post(base + "/me/withdraw", player, null).andExpect(status().isOk());
+        }
+        var team = body(post("/api/tournaments/" + teamTournament(host) + "/teams", player,
+                java.util.Map.of("name", "Rank Cup", "rank", rank)).andExpect(status().isCreated()));
+        assertThat(team.at("/members/0/bwsScore").decimalValue()).isEqualByComparingTo(BwsCalculator.calculate(rank, 0));
     }
 }

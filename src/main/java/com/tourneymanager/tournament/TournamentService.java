@@ -4,6 +4,8 @@ import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.common.ApiException;
 import com.tourneymanager.common.PageResponse;
+import com.tourneymanager.draft.DraftSessionMapper;
+import com.tourneymanager.draft.DraftStatus;
 import com.tourneymanager.registration.EntrantMapper;
 import com.tourneymanager.registration.RegistrationMapper;
 import com.tourneymanager.team.TeamMapper;
@@ -13,6 +15,7 @@ import com.tourneymanager.user.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -35,6 +38,7 @@ public class TournamentService {
     );
 
     private final TournamentMapper tournamentMapper;
+    private final DraftSessionMapper draftSessionMapper;
     private final TournamentStaffRoleMapper staffRoleMapper;
     private final UserMapper userMapper;
     private final UserService userService;
@@ -43,6 +47,31 @@ public class TournamentService {
     private final EntrantMapper entrantMapper;
     private final TournamentAuthService auth;
     private final com.tourneymanager.bracket.BracketMatchMapper bracketMatchMapper;
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Tournament lockQualifierTournament(long sessionId) {
+        return tournamentMapper.lockBySessionId(sessionId).orElseThrow(() -> ApiException.notFound("资格赛场次不存在"));
+    }
+
+    /** Call under the tournament lock, in the same transaction as the input change. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void invalidateSeeding(Tournament tournament) {
+        long id = tournament.getId();
+        if (tournament.isSeedingStale() || entrantMapper.countSeeded(id) == 0) return;
+        if (tournament.getStatus() != TournamentStatus.QUALIFIERS
+                || (tournament.getDraftTiming() == DraftTiming.AFTER_QUALIFIERS
+                    && draftSessionMapper.findByTournamentId(id).filter(s -> s.getStatus() == DraftStatus.FINALIZED).isPresent())) {
+            throw ApiException.conflict("SEEDING_LOCKED", "种子已锁定，不能再变更资格赛计分输入");
+        }
+        entrantMapper.clearSeeds(id);
+        tournamentMapper.markSeedsStale(id);
+    }
+
+    public void requireCurrentSeeding(Tournament tournament) {
+        if (tournament.isSeedingStale()) {
+            throw ApiException.conflict("SEEDING_STALE", "资格赛计分输入已变化，请重新生成种子");
+        }
+    }
 
     public PageResponse<TournamentSummary> list(int page, int size, TournamentStatus status, Ruleset ruleset,
                                                 TournamentFormat format, String q, boolean mine, String sort) {
@@ -69,12 +98,24 @@ public class TournamentService {
         List<Tournament> rows = tournamentMapper.findPage(publicOnly, mineUserId, statusName, rulesetName,
                 formatName, query, orderBy, offset, safeSize);
         long total = tournamentMapper.countPage(publicOnly, mineUserId, statusName, rulesetName, formatName, query);
-        List<TournamentSummary> items = rows.stream().map(this::toSummary).toList();
+        Map<Long, TournamentMapper.PageStats> stats = rows.isEmpty() ? Map.of()
+                : tournamentMapper.pageStats(rows.stream().map(Tournament::getId).toList());
+        List<TournamentSummary> items = rows.stream().map(t -> toSummary(t, stats.get(t.getId()))).toList();
         return PageResponse.of(items, safePage, safeSize, total);
     }
 
     public Tournament requireEntity(long id) {
         return tournamentMapper.findById(id).orElseThrow(() -> ApiException.notFound("赛事不存在"));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Tournament lockTournament(long id) {
+        return tournamentMapper.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("赛事不存在"));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Tournament lockTeamTournament(long teamId) {
+        return tournamentMapper.lockByTeamId(teamId).orElseThrow(() -> ApiException.notFound("队伍不存在"));
     }
 
     public TournamentDetail getDetail(long id) {
@@ -117,7 +158,7 @@ public class TournamentService {
 
     @Transactional
     public TournamentDetail update(long id, CreateCommand command) {
-        Tournament existing = requireEntity(id);
+        Tournament existing = lockTournament(id);
         auth.requirePermission(id, TournamentAuthService.PERM_MANAGE);
         auth.requireNotArchived(existing);
         Tournament candidate = new Tournament();
@@ -171,13 +212,16 @@ public class TournamentService {
                 throw ApiException.conflict("BRACKET_IN_PROGRESS", "淘汰赛已开赛，不能修改总决赛重置规则");
             }
         }
+        if (candidate.getSeedingMethod() != existing.getSeedingMethod()) {
+            invalidateSeeding(existing);
+        }
         tournamentMapper.update(candidate);
         return toDetail(requireEntity(id), auth.currentUser().orElse(null));
     }
 
     @Transactional
     public TournamentDetail transition(long id, TournamentStatus target) {
-        Tournament existing = requireEntity(id);
+        Tournament existing = lockTournament(id);
         auth.requirePermission(id, TournamentAuthService.PERM_MANAGE);
         if (target == null) {
             throw ApiException.badRequest("INVALID_STATUS", "请选择目标状态");
@@ -186,7 +230,16 @@ public class TournamentService {
             throw ApiException.conflict("INVALID_STATUS_TRANSITION",
                     "赛事状态不能从 " + existing.getStatus() + " 变更为 " + target);
         }
-        tournamentMapper.updateStatus(id, target.name());
+        if (target == TournamentStatus.BRACKET) requireCurrentSeeding(existing);
+        if (target == TournamentStatus.BRACKET && existing.getFormat() == TournamentFormat.TEAM_DRAFT
+                && existing.getDraftTiming() != DraftTiming.AFTER_QUALIFIERS
+                && draftSessionMapper.findByTournamentId(id)
+                        .filter(session -> session.getStatus() == DraftStatus.FINALIZED).isEmpty()) {
+            throw ApiException.conflict("DRAFT_NOT_FINALIZED", "请先锁定选秀队伍，再进入淘汰赛阶段");
+        }
+        if (tournamentMapper.updateStatus(id, existing.getStatus(), target) != 1) {
+            throw ApiException.conflict("INVALID_STATUS_TRANSITION", "赛事状态已变更，请刷新后重试");
+        }
         return toDetail(requireEntity(id), auth.currentUser().orElse(null));
     }
 
@@ -267,14 +320,12 @@ public class TournamentService {
                 approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.getCreatedAt(), t.getUpdatedAt());
     }
 
-    private TournamentSummary toSummary(Tournament t) {
-        User creator = t.getCreatorUserId() == null ? null : userMapper.findById(t.getCreatorUserId()).orElse(null);
+    private TournamentSummary toSummary(Tournament t, TournamentMapper.PageStats stats) {
         return new TournamentSummary(t.getId(), t.getName(), t.getRuleset(), t.getFormat(), t.getDraftTiming(),
                 t.getDraftMode(), Boolean.TRUE.equals(t.getCoachEnabled()),
-                t.getStatus(), t.getStartDate(), t.getDescription(), creator == null ? null : creator.getUsername(),
+                t.getStatus(), t.getStartDate(), t.getDescription(), stats.creator(),
                 t.getPrelimFormat() == null ? PrelimFormat.NONE : t.getPrelimFormat(), t.getBracketType(),
-                entrantMapper.countActive(t.getId()), registrationMapper.countByTournament(t.getId()),
-                teamMapper.countPage(t.getId(), "APPROVED"), t.getCreatedAt());
+                stats.entrants(), stats.registrations(), stats.teams(), t.getCreatedAt());
     }
 
     private StaffView findStaffView(long tournamentId, long staffRoleId) {
@@ -392,7 +443,11 @@ public class TournamentService {
 
     private static String resolveSort(String sort) {
         String raw = sort == null || sort.isBlank() ? "createdAt,desc" : sort.trim();
-        String[] parts = raw.split(",");
+        String[] parts = raw.split(",", -1);
+        if (parts.length > 2 || !SORTS.containsKey(parts[0].trim())
+                || (parts.length == 2 && !Set.of("asc", "desc").contains(parts[1].trim().toLowerCase(java.util.Locale.ROOT)))) {
+            return "created_at DESC, id DESC";
+        }
         String field = SORTS.getOrDefault(parts[0].trim(), "created_at");
         String dir = parts.length > 1 && parts[1].trim().equalsIgnoreCase("asc") ? "ASC" : "DESC";
         return field + " " + dir + ", id DESC";

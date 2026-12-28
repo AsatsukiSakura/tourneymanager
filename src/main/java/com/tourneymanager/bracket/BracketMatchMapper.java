@@ -10,6 +10,9 @@ public interface BracketMatchMapper {
     @Select("SELECT * FROM bracket_matches WHERE id = #{id}")
     Optional<BracketMatch> findById(long id);
 
+    @Select("SELECT * FROM bracket_matches WHERE id = #{id} FOR UPDATE")
+    Optional<BracketMatch> findByIdForUpdate(long id);
+
     @Select("""
             SELECT * FROM bracket_matches WHERE tournament_id = #{tournamentId}
             ORDER BY CASE section

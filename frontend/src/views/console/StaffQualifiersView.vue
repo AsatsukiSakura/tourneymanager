@@ -419,6 +419,7 @@ function refresh() {
                 </tbody>
               </table>
             </div>
+            <p v-if="seedingData?.stale" role="alert">{{ tr('console.qualifiers.staleNote') }}</p>
             <p v-if="seedingData && seedingData.generated" class="tm-xs tm-muted">{{ tr('console.qualifiers.generatedNote') }}</p>
           </div>
           <aside class="qv__explain panel panel--pad">

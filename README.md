@@ -17,14 +17,14 @@
 | 图池 | 按赛段（Qualifiers … GF）配置 NM/HD/HR/DT/FM/TB 槽位，谱面 ID 拉取元数据或手工录入，未发布图池仅 HOST/ADMIN/MAPPOOLER 可见 |
 | 资格赛 | 场次管理、手工录入、mp link 导入（战队成员分数累加）、Z-Score / 平均排名 / 总分三种 Seeding |
 | 淘汰赛 | 单败 / 双败 / 分池双败（`SPLIT_DOUBLE_ELIMINATION`，支持关闭总决赛 Reset）生成、轮空自动晋级、败者组落位、Ban/Pick、mp 导入与异常局复核（暖场 / 重开 / 掉线） |
-| 前置赛制 | 小组单循环（`GROUP_STAGE`：蛇形/随机/手动分组、双图池轮换 `SLOT_PARITY`/`ROUND_SPLIT`、决胜局 `2:1` 计分、7 条递归胜负关系与共同图池均分破平）与统一瑞士轮（`SWISS`：`WIN_LOSS_BUCKET` 3胜/3败分桶 & `FIXED_ROUNDS` 固定轮次、无重赛配对、6 级布赫霍尔茨/SB 排名） |
+| 前置赛制 | 小组单循环（`GROUP_STAGE`：蛇形/随机/手动分组、双图池轮换 `SLOT_PARITY`/`ROUND_SPLIT`、决胜局 `2:1` 计分、7 条递归胜负关系与共同图池均分破平）与统一瑞士轮（`SWISS`：`WIN_LOSS_BUCKET` 3胜/3败分桶 & `FIXED_ROUNDS` 固定轮次、4–256 个席位、整轮最小权完美匹配优先避免重赛并减少跨战绩对局、6 级布赫霍尔茨/SB 排名） |
 | 吃鸡缩圈赛 | `BATTLE_ROYALE`（复刻 MP5 2025/2026 PUBG 规则）：多房间 PP 分档、暗选图（未抽出对公开隐藏）+ 房主固定图与压轴图锁定、固定/奖励 Mod 倍率（×1.5）与 EZ/EZHD 倍率（×1.5）累乘取整、2–15 人双版缩圈表（`CLASSIC_2025`/`SUMMER_2026`）、2025/2026 计分公式切换、Z 分数和破平与 Supporter 抽奖权重 |
 | 观赛 | 公开赛事站、名单、图池、榜单、可视化对阵树、比赛详情、OBS 直播叠加页、明暗主题 |
 
 ## 环境要求
 
 - JDK 17+（编译目标为 Java 17）
-- MySQL 8.0.16+（需强制 CHECK 约束），或 Docker
+- MySQL 8.0.19+（迁移依赖 DROP CONSTRAINT 和 CHECK 约束），或 Docker
 - Node.js 20+ 与 npm（仅前端）
 - 可选：Caddy 2（生产反代）
 
@@ -126,7 +126,7 @@ java -jar .\target\tourney-manager-1.0.0.jar --spring.profiles.active=dev
 2. 设置 `OSU_CLIENT_ID`、`OSU_CLIENT_SECRET`、`FRONTEND_BASE_URL` 后启动后端。
 3. 登录时后端生成一次性 `state` 并写入 HttpOnly Cookie，回调时校验后才以 `code` 换取 token，随后同步 `/api/v2/me/osu` 档案并创建 Sa-Token 会话。
 
-同一组凭据也用于服务端 `client_credentials` 调用（谱面元数据、多人房间记录），带 token 缓存、限流、超时、重试与短期缓存。
+同一组凭据也用于服务端 `client_credentials` 调用（谱面元数据、多人房间记录），带 token 缓存、限流、超时和重试。谱面元数据使用短期缓存，多人房间记录在导入时重新拉取。
 
 ## 4. 运行前端
 
@@ -154,7 +154,9 @@ npm run build
 .\mvnw.cmd verify
 ```
 
-- 98 个测试，全部离线运行：H2（MySQL 兼容模式）+ 同一套 Flyway 迁移；osu! OAuth / API 使用进程内 HTTP 桩，不访问外网。
+- 默认使用 H2（MySQL 兼容模式）和应用共用的 Flyway 迁移。osu! OAuth 和 API 使用进程内 HTTP 桩。
+- 验证并发写入时，可将 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_DRIVER_CLASS_NAME`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD` 指向独立的 MySQL 8 测试库，再运行 `.\mvnw.cmd "-Dtest=BracketConcurrencyTest,TournamentWriteConcurrencyTest" test`。这些测试使用独立连接并提交事务，请勿连接业务库。
+- `LegacyMigrationTest` 默认使用单独的 H2 库。可设置 `TOURNEY_EMPTY_UPGRADE_TEST_URL` 指向另一个专用的空 MySQL 库，配合上述测试账号验证 V3 → V5 → V8。升级前应备份旧库，升级后请在房间管理页核对并补录标记为 `LEGACY` 的 PP。
 - 覆盖：状态机全部合法/非法边、Sa-Token 登录与 OAuth `state` 防伪、RBAC 越权拦截、MyBatis Mapper 与数据库约束、双败晋级/落位/重置赛、三种 Seeding 公式、osu! API 客户端（正常 / 429 / 5xx / 超时 / 未配置）、mp 导入分类。
 - 如果本机 Maven 设置了自定义本地仓库或镜像，可传入：`.\mvnw.cmd -s <path\to\settings.xml> verify`。
 

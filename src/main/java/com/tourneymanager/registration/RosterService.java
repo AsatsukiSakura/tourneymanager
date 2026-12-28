@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -50,14 +53,25 @@ public class RosterService {
         boolean teamMode = tournament.getFormat() == TournamentFormat.TEAM_PREMADE
                 || (tournament.getFormat() == TournamentFormat.TEAM_DRAFT
                 && active.stream().anyMatch(e -> "TEAM".equals(e.getKind())));
+        Map<Long, Registration> registrations = new HashMap<>();
+        Map<Long, Team> teams = new HashMap<>();
+        Map<Long, CoachRegistration> coaches = new HashMap<>();
+        Map<Long, List<TeamMember>> membersByTeam = Map.of();
+        if (teamMode) {
+            teamMapper.findByTournament(tournamentId).forEach(team -> teams.put(team.getId(), team));
+            membersByTeam = teamMemberMapper.findActiveByTournament(tournamentId).stream()
+                    .collect(Collectors.groupingBy(TeamMember::getTeamId));
+            coachRegistrationMapper.findByTournament(tournamentId).forEach(coach -> coaches.put(coach.getId(), coach));
+        } else {
+            registrationMapper.findByTournament(tournamentId).forEach(reg -> registrations.put(reg.getId(), reg));
+        }
         List<RosterEntry> entries = new ArrayList<>();
         for (Entrant entrant : active) {
             if (!teamMode) {
                 if (!"PLAYER".equals(entrant.getKind())) {
                     continue;
                 }
-                Registration reg = entrant.getRegistrationId() == null ? null
-                        : registrationMapper.findById(entrant.getRegistrationId()).orElse(null);
+                Registration reg = registrations.get(entrant.getRegistrationId());
                 entries.add(new RosterEntry(entrant.getId(), entrant.getSeedValue(), "PLAYER",
                         entrant.getDisplayName(), entrant.getOsuUserId(),
                         reg == null ? null : reg.getRankValue(), reg == null ? null : reg.getBwsScore(), null));
@@ -65,15 +79,15 @@ public class RosterService {
                 if (!"TEAM".equals(entrant.getKind()) || entrant.getTeamId() == null) {
                     continue;
                 }
-                Team team = teamMapper.findById(entrant.getTeamId())
-                        .orElseThrow(() -> ApiException.notFound("队伍不存在"));
-                List<MemberView> members = teamMemberMapper.findActiveByTeamId(team.getId()).stream()
+                Team team = teams.get(entrant.getTeamId());
+                if (team == null) throw ApiException.notFound("队伍不存在");
+                List<MemberView> members = membersByTeam.getOrDefault(team.getId(), List.of()).stream()
                         .map(m -> new MemberView(m.getOsuUserId(), m.getUsername(), m.getRankValue(),
                                 m.getBwsScore(), m.getMemberRole().name()))
                         .toList();
                 CoachService.CoachInfo coachInfo = null;
                 if (team.getCoachRegistrationId() != null) {
-                    CoachRegistration cr = coachRegistrationMapper.findById(team.getCoachRegistrationId()).orElse(null);
+                    CoachRegistration cr = coaches.get(team.getCoachRegistrationId());
                     if (cr != null) {
                         coachInfo = new CoachService.CoachInfo(cr.getId(), cr.getOsuUserId(), cr.getUsername(), cr.getRankValue());
                     }

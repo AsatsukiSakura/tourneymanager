@@ -7,6 +7,14 @@ import java.util.Optional;
 
 @Mapper
 public interface MatchGameMapper {
+    @Select("""
+            SELECT g.* FROM match_games g JOIN bracket_matches m ON m.id = g.match_id
+            WHERE m.tournament_id = #{tournamentId} AND m.section = 'GROUP'
+              AND m.status IN ('COMPLETED','FORFEIT') AND g.status = 'ACTIVE'
+            ORDER BY g.match_id, g.game_index
+            """)
+    List<MatchGame> findActiveGroupGames(long tournamentId);
+
     @Select("SELECT * FROM match_games WHERE id = #{id}")
     Optional<MatchGame> findById(long id);
 

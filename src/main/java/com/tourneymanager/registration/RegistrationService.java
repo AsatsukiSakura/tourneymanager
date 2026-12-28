@@ -59,7 +59,7 @@ public class RegistrationService {
 
     @Transactional
     public RegistrationView register(long tournamentId, RegisterCommand command) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireIndividualFormat(tournament);
@@ -123,9 +123,13 @@ public class RegistrationService {
             existing.setBwsScore(bws);
             existing.setCaptainVolunteer(volunteer);
             existing.setPlayerNote(note);
-            registrationMapper.reapply(existing);
+            requireUpdated(registrationMapper.reapply(existing));
             entrantMapper.findByRegistrationId(tournamentId, existing.getId())
-                    .ifPresent(e -> entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN"));
+                    .filter(e -> "ACTIVE".equals(e.getStatus()))
+                    .ifPresent(e -> {
+                        tournamentService.invalidateSeeding(tournament);
+                        entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN");
+                    });
             saved = existing;
         }
         return toView(registrationMapper.findById(saved.getId()).orElseThrow(), null);
@@ -154,7 +158,7 @@ public class RegistrationService {
 
     @Transactional
     public RegistrationView review(long tournamentId, long registrationId, ReviewCommand command) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         AuthUser reviewer = auth.requireAuthUser();
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_REVIEW);
         auth.requireNotArchived(tournament);
@@ -187,17 +191,18 @@ public class RegistrationService {
         if (note.length() > 500) {
             throw ApiException.badRequest("INVALID_NOTE", "审核备注不能超过 500 个字符");
         }
+        RegistrationStatus previous = reg.getStatus();
         reg.setStatus(command.status());
         reg.setReviewNote(note);
         reg.setReviewedByUserId(reviewer.id());
-        registrationMapper.review(reg);
+        requireUpdated(registrationMapper.review(reg, previous));
         syncEntrant(tournament, reg);
         return toView(registrationMapper.findById(registrationId).orElseThrow(), findEntrantId(reg));
     }
 
     @Transactional
     public RegistrationView withdrawMine(long tournamentId) {
-        Tournament tournament = tournamentService.requireEntity(tournamentId);
+        Tournament tournament = tournamentService.lockTournament(tournamentId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION
@@ -216,10 +221,20 @@ public class RegistrationService {
                 throw ApiException.conflict("WITHDRAW_LOCKED", "你已进入选秀阵容或选秀已锁定，无法自行退赛，请联系主办方");
             }
         }
-        registrationMapper.withdraw(reg.getId());
+        requireUpdated(registrationMapper.withdraw(reg.getId(), reg.getStatus()));
         entrantMapper.findByRegistrationId(tournamentId, reg.getId())
-                .ifPresent(e -> entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN"));
+                .filter(e -> "ACTIVE".equals(e.getStatus()))
+                .ifPresent(e -> {
+                    tournamentService.invalidateSeeding(tournament);
+                    entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN");
+                });
         return toView(registrationMapper.findById(reg.getId()).orElseThrow(), findEntrantId(reg));
+    }
+
+    private static void requireUpdated(int affected) {
+        if (affected != 1) {
+            throw ApiException.conflict("REGISTRATION_CHANGED", "报名状态已变更，请刷新后重试");
+        }
     }
 
     private boolean isInDraft(long tournamentId, long registrationId) {
@@ -237,6 +252,9 @@ public class RegistrationService {
             if (!shouldCreatePlayerEntrant) {
                 return;
             }
+            if (entrant == null || !"ACTIVE".equals(entrant.getStatus())) {
+                tournamentService.invalidateSeeding(tournament);
+            }
             if (entrant == null) {
                 entrant = new Entrant();
                 entrant.setTournamentId(reg.getTournamentId());
@@ -250,6 +268,7 @@ public class RegistrationService {
                 entrantMapper.updateStatusAndName(entrant.getId(), reg.getUsername(), "ACTIVE");
             }
         } else if (entrant != null && "ACTIVE".equals(entrant.getStatus())) {
+            tournamentService.invalidateSeeding(tournament);
             entrantMapper.updateStatusAndName(entrant.getId(), entrant.getDisplayName(), "WITHDRAWN");
         }
     }

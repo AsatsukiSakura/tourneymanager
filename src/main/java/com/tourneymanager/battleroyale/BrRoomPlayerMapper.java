@@ -21,10 +21,10 @@ public interface BrRoomPlayerMapper {
 
     @Insert("""
             INSERT INTO br_room_players (
-                tournament_id, room_id, entrant_id, pp_snapshot, checked_in,
+                tournament_id, room_id, entrant_id, pp_snapshot, pp_source, pp_ruleset, pp_captured_at, checked_in,
                 status, eliminated_in_round, survived_rounds, manual_tiebreak_order
             ) VALUES (
-                #{tournamentId}, #{roomId}, #{entrantId}, #{ppSnapshot}, #{checkedIn},
+                #{tournamentId}, #{roomId}, #{entrantId}, #{ppSnapshot}, #{ppSource}, #{ppRuleset}, #{ppCapturedAt}, #{checkedIn},
                 #{status}, #{eliminatedInRound}, #{survivedRounds}, #{manualTiebreakOrder}
             )
             """)
@@ -34,6 +34,7 @@ public interface BrRoomPlayerMapper {
     @Update("""
             UPDATE br_room_players SET
                 pp_snapshot = #{ppSnapshot},
+                pp_source = #{ppSource}, pp_ruleset = #{ppRuleset}, pp_captured_at = #{ppCapturedAt},
                 checked_in = #{checkedIn},
                 status = #{status},
                 eliminated_in_round = #{eliminatedInRound},

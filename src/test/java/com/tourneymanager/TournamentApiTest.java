@@ -315,4 +315,10 @@ class TournamentApiTest extends ApiTestBase {
         get("/api/does-not-exist", null).andExpect(status().isNotFound());
         get("/api/health", null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ok"));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {" ", ",", ",,", "name,,asc", "unknown", "name,asc"})
+    void sortNeverFailsOnEmptySegments(String sort) throws Exception {
+        get("/api/tournaments?sort=" + sort, null).andExpect(status().isOk());
+    }
 }

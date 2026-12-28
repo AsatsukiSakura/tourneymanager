@@ -632,6 +632,7 @@ export interface SeedingResponse {
   stageId: number
   method: SeedingMethod
   generated: boolean
+  stale: boolean
   slots: SeedingSlot[]
   standings: SeedingRow[]
 }
@@ -1020,6 +1021,9 @@ export interface BrPlayerView {
   displayName: string
   osuUserId: number | null
   ppSnapshot: number | null
+  ppSource: 'MANUAL' | 'OSU_PROFILE' | 'LEGACY' | null
+  ppRuleset: string | null
+  ppCapturedAt: string | null
   checkedIn: boolean
   status: BrPlayerStatus
   rank: number

@@ -16,6 +16,13 @@ public interface TeamMemberMapper {
     @Select("SELECT * FROM team_members WHERE team_id = #{teamId} AND status = 'ACTIVE' ORDER BY CASE member_role WHEN 'CAPTAIN' THEN 0 ELSE 1 END, id")
     List<TeamMember> findActiveByTeamId(long teamId);
 
+    @Select("""
+            SELECT m.* FROM team_members m JOIN teams t ON m.team_id = t.id
+            WHERE t.tournament_id = #{id} AND m.status = 'ACTIVE'
+            ORDER BY m.team_id, CASE m.member_role WHEN 'CAPTAIN' THEN 0 ELSE 1 END, m.id
+            """)
+    List<TeamMember> findActiveByTournament(long id);
+
     @Select("SELECT * FROM team_members WHERE team_id = #{teamId} AND user_id = #{userId}")
     Optional<TeamMember> findByTeamAndUser(@Param("teamId") long teamId, @Param("userId") long userId);
 

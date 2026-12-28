@@ -216,6 +216,47 @@ class OsuApiClientTest {
     }
 
     @Test
+    void readsMatchEventPagesInOrderAndIgnoresUnfinishedGames() {
+        String path = "/api/v2/matches/88";
+        stub.enqueue(path, StubResponse.json(200, """
+                {"match":{"id":88},"first_event_id":1,"latest_event_id":9,"events":[
+                  {"id":6,"game":{"id":22,"beatmap_id":102,"scores":[]}},
+                  {"id":5,"game":{"id":21,"beatmap_id":101,"scores":[]}}]}
+                """));
+        stub.enqueue(path, StubResponse.json(200, """
+                {"events":[{"id":1,"detail":{"type":"match-created"}},{"id":2,"game":null},
+                  {"id":3,"game":{"id":20,"beatmap":{"id":100},"scores":[
+                    {"user_id":42,"score":123,"match":{"pass":false}}]}},
+                  {"id":4,"game":{"id":21,"beatmap_id":101,"scores":[]}}]}
+                """));
+        stub.enqueue(path, StubResponse.json(200, """
+                {"events":[{"id":8,"game":{"id":23,"end_time":null}},{"id":9,"detail":{"type":"player-joined"}}]}
+                """));
+        var match = client(0, Duration.ZERO).getMatch(88);
+        assertThat(match.games()).extracting(OsuModels.GameInfo::id).containsExactly(20L, 21L, 22L);
+        assertThat(match.games().get(0).scores().get(0).pass()).isFalse();
+        assertThat(stub.requests()).filteredOn(req -> req.path().equals(path))
+                .extracting(OsuStubServer.RecordedRequest::query).containsExactly(null, "before=5", "after=6");
+    }
+
+    @Test
+    void distinguishesEmptyMatchFromMalformedOrStalledHistory() {
+        String path = "/api/v2/matches/89";
+        var api = client(0, Duration.ZERO);
+        stub.enqueue(path, StubResponse.json(200, "{\"events\":[]}"));
+        stub.enqueue(path, StubResponse.json(200, "{\"events\":[{\"id\":1,\"game\":{\"id\":2,\"end_time\":null}}]}"));
+        stub.enqueue(path, StubResponse.json(200, "{\"match\":{}}"));
+        stub.setDefault(path, StubResponse.json(200, "{\"first_event_id\":1,\"events\":[{\"id\":2}]}"));
+        assertThat(api.getMatch(89).games()).isEmpty();
+        assertThatThrownBy(() -> api.getMatch(89)).isInstanceOf(OsuApiException.class)
+                .extracting(ex -> ((OsuApiException) ex).kind()).isEqualTo(OsuApiException.Kind.GAME_IN_PROGRESS);
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> api.getMatch(89)).isInstanceOf(OsuApiException.class)
+                    .extracting(ex -> ((OsuApiException) ex).kind()).isEqualTo(OsuApiException.Kind.BAD_RESPONSE);
+        }
+    }
+
+    @Test
     void authorizeUrlUsesIdentifyScopeAndEncodesState() {
         String url = client(0, Duration.ZERO).buildAuthorizeUrl("a b+c");
         assertThat(url).startsWith(stub.baseUrl() + "/oauth/authorize?client_id=123")

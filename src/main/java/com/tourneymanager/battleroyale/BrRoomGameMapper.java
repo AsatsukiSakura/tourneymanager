@@ -7,6 +7,12 @@ import java.util.Optional;
 
 @Mapper
 public interface BrRoomGameMapper {
+    @Select("""
+            SELECT g.* FROM br_room_games g JOIN br_rooms r ON r.id = g.room_id
+            WHERE r.tournament_id = #{id} ORDER BY g.room_id, g.game_index
+            """)
+    List<BrRoomGame> findByTournament(long id);
+
     @Select("SELECT * FROM br_room_games WHERE room_id = #{roomId} ORDER BY game_index ASC")
     List<BrRoomGame> findByRoom(long roomId);
 

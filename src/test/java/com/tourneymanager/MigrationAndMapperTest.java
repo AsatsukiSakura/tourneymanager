@@ -15,10 +15,11 @@ import com.tourneymanager.user.UserMapper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,9 +41,9 @@ class MigrationAndMapperTest extends ApiTestBase {
     @Autowired TeamCoachProposalMapper teamCoachProposalMapper;
 
     @Test
-    void flywayAppliedInitialMigration() {
+    void flywayAppliedAllMigrations() {
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -98,7 +99,10 @@ class MigrationAndMapperTest extends ApiTestBase {
         bad.setSeedingMethod(SeedingMethod.Z_SCORE);
         bad.setBracketType(BracketType.SINGLE_ELIMINATION);
         bad.setCreatorUserId(creator.getId());
-        assertThatThrownBy(() -> tournamentMapper.insert(bad)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> tournamentMapper.insert(bad))
+                .isInstanceOf(DataAccessException.class)
+                .hasRootCauseInstanceOf(SQLException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("ck_tournaments_rank_range"));
     }
 
     @Test
@@ -238,7 +242,10 @@ class MigrationAndMapperTest extends ApiTestBase {
         badRoster.setStatus(DraftStatus.SETUP);
         badRoster.setRosterSize(1);
         badRoster.setCurrentPickNumber(1);
-        assertThatThrownBy(() -> draftSessionMapper.insert(badRoster)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> draftSessionMapper.insert(badRoster))
+                .isInstanceOf(DataAccessException.class)
+                .hasRootCauseInstanceOf(SQLException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("ck_draft_session_roster_size"));
     }
 
     @Test
@@ -333,7 +340,10 @@ class MigrationAndMapperTest extends ApiTestBase {
         bad.setOsuUserId(host.getOsuUserId());
         bad.setUsername(host.getUsername());
         bad.setDraftOrder(2);
-        assertThatThrownBy(() -> draftCaptainMapper.insert(bad)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> draftCaptainMapper.insert(bad))
+                .isInstanceOf(DataAccessException.class)
+                .hasRootCauseInstanceOf(SQLException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("ck_draft_captain_source"));
     }
 
     private static Registration registration(long tournamentId, User player) {

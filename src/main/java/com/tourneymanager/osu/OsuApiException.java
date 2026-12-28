@@ -3,7 +3,7 @@ package com.tourneymanager.osu;
 import com.tourneymanager.common.ApiException;
 
 public class OsuApiException extends RuntimeException {
-    public enum Kind { NOT_CONFIGURED, RATE_LIMITED, UPSTREAM_ERROR, BAD_RESPONSE, NETWORK_ERROR }
+    public enum Kind { NOT_CONFIGURED, RATE_LIMITED, UPSTREAM_ERROR, BAD_RESPONSE, NETWORK_ERROR, GAME_IN_PROGRESS }
 
     private final Kind kind;
     private final int upstreamStatus;
@@ -19,6 +19,7 @@ public class OsuApiException extends RuntimeException {
 
     public ApiException toApiException() {
         return switch (kind) {
+            case GAME_IN_PROGRESS -> ApiException.conflict("MP_GAME_IN_PROGRESS", "MP 房间尚无已结束的对局，请稍后重试");
             case NOT_CONFIGURED -> ApiException.unavailable("OSU_API_NOT_CONFIGURED",
                     "尚未配置 osu! API Client 凭据，无法调用 osu! API；可手工录入成绩与谱面信息");
             case RATE_LIMITED -> ApiException.upstream("OSU_API_RATE_LIMITED", "osu! API 限流，请稍后重试");

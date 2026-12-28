@@ -3,11 +3,100 @@ package com.tourneymanager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.tourneymanager.support.ApiTestBase;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class GroupAndSwissApiTest extends ApiTestBase {
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Test
+    void oversizedSwissFieldFailsBeforePersistingEntriesOrMatches() throws Exception {
+        String host = login(18790);
+        long id = createTournament(host, "\"prelimFormat\":\"SWISS\"");
+        setStatus(id, host, "REGISTRATION");
+        setStatus(id, host, "QUALIFIERS");
+        for (int i = 0; i < 257; i++) {
+            jdbc.update("INSERT INTO entrants(tournament_id,kind,display_name) VALUES (?,'PLAYER',?)", id, "Player " + i);
+        }
+        post("/api/tournaments/" + id + "/swiss/start", host, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_ENTRANTS"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM swiss_entries WHERE tournament_id=?", Integer.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bracket_matches WHERE tournament_id=?", Integer.class, id)).isZero();
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GROUP_STAGE", "SWISS", "SWISS_NEXT"})
+    void withdrawnEntrantsBlockPublicationAndKeepHistory(String scenario) throws Exception {
+        String host = login(18100);
+        boolean groups = scenario.equals("GROUP_STAGE");
+        boolean nextRound = scenario.equals("SWISS_NEXT");
+        long id = createTournament(host, "\"prelimFormat\":\"" + (groups ? "GROUP_STAGE" : "SWISS") + "\"");
+        String base = "/api/tournaments/" + id;
+        setStatus(id, host, "REGISTRATION");
+        List<Long> ids = new ArrayList<>();
+        for (long osu = 18101; osu <= 18104; osu++) {
+            long reg = body(post(base + "/registrations", login(osu), Map.of("rank", 500))).get("id").asLong();
+            ids.add(body(post(base + "/registrations/" + reg + "/review", host, Map.of("status", "APPROVED")))
+                    .get("entrantId").asLong());
+        }
+        setStatus(id, host, "QUALIFIERS");
+        JsonNode rounds;
+        if (groups) {
+            put(base + "/groups/config", host, Map.of("groupCount", 2, "advanceWbPerGroup", 1, "advanceLbPerGroup", 0))
+                    .andExpect(status().isOk());
+            String assign = base + "/groups/assign";
+            JsonNode valid = body(post(assign, host, manualGroups(ids, "AABB")).andExpect(status().isOk()));
+            for (String invalid : List.of("ABBB", "AAB", "AAAA", "AABC")) {
+                post(assign, host, manualGroups(ids, invalid)).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("INVALID_ASSIGNMENT"));
+                assertThat(body(get(base + "/groups", host))).isEqualTo(valid);
+            }
+            rounds = body(post(base + "/groups/generate-matches", host, null)
+                    .andExpect(status().isOk())).get("groups");
+            assertThat(rounds).hasSize(2);
+            rounds.forEach(group -> assertThat(group.get("matches")).hasSize(1));
+        } else {
+            put(base + "/swiss/config", host, Map.of("mode", "FIXED_ROUNDS", "totalRounds", nextRound ? 2 : 1,
+                    "advanceWbCount", 2, "advanceLbCount", 0)).andExpect(status().isOk());
+            rounds = body(post(base + "/swiss/start", host, null).andExpect(status().isOk())).get("rounds");
+        }
+        for (JsonNode round : rounds) {
+            for (JsonNode match : round.get("matches")) {
+                post("/api/matches/" + match.get("id") + "/forfeit", host,
+                        Map.of("winnerEntrantId", match.at("/entrant1/entrantId").asLong())).andExpect(status().isOk());
+            }
+        }
+        String winner = login(rounds.at("/0/matches/0/entrant1/osuUserId").asLong());
+        post(base + "/registrations/me/withdraw", winner, null).andExpect(status().isOk());
+        if (!nextRound) {
+            setStatus(id, host, "BRACKET");
+        }
+        post(base + (nextRound ? "/swiss/next-round" : "/bracket/generate"), host, "{}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRELIM_ROSTER_CHANGED"));
+        get(base + (groups ? "/groups" : "/swiss"), host)
+                .andExpect(jsonPath("$.readyForBracket").value(false))
+                .andExpect(jsonPath("$.completedMatches").value(2));
+        get(base + "/bracket", host).andExpect(jsonPath("$.totalMatches").value(0));
+    }
+
+    private static Map<String, Object> manualGroups(List<Long> ids, String codes) {
+        List<Map<String, Object>> assignments = new ArrayList<>();
+        for (int i = 0; i < codes.length(); i++) {
+            assignments.add(Map.of("entrantId", ids.get(i), "groupCode", codes.substring(i, i + 1), "slotNumber", i + 1));
+        }
+        return Map.of("mode", "MANUAL", "assignments", assignments);
+    }
 
     @Test
     void groupStageToSplitDoubleElimWithSingleMatchGrandFinal() throws Exception {
@@ -163,6 +252,17 @@ class GroupAndSwissApiTest extends ApiTestBase {
             }
         }
 
+        String swiss = "/api/tournaments/" + tid + "/swiss";
+        JsonNode completed = body(get(swiss, host).andExpect(status().isOk()));
+        List<Map<String, Object>> orders = new ArrayList<>();
+        for (JsonNode row : completed.get("standings")) {
+            if (row.get("tied").asBoolean()) {
+                orders.add(Map.of("entrantId", row.get("entrantId").asLong(), "tiebreakOrder", row.get("initialSeed").asInt()));
+            }
+        }
+        if (!orders.isEmpty()) {
+            put(swiss + "/tiebreak", host, Map.of("items", orders)).andExpect(status().isOk());
+        }
         get("/api/tournaments/" + tid + "/swiss", null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.readyForBracket").value(true))
@@ -173,5 +273,40 @@ class GroupAndSwissApiTest extends ApiTestBase {
                 "{\"bracketType\":\"SPLIT_DOUBLE_ELIMINATION\",\"bestOf\":11}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalMatches").value(10));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void onlyCrossZoneTiesRequireAPlayoffOrder(int wb) throws Exception {
+        String host = login(18200);
+        long id = createTournament(host, "\"prelimFormat\":\"SWISS\"");
+        String base = "/api/tournaments/" + id;
+        setStatus(id, host, "REGISTRATION");
+        for (int i = 1; i <= 4; i++) {
+            long reg = body(post(base + "/registrations", login(18200 + i), Map.of("rank", i))).get("id").asLong();
+            post(base + "/registrations/" + reg + "/review", host, Map.of("status", "APPROVED")).andExpect(status().isOk());
+        }
+        setStatus(id, host, "QUALIFIERS");
+        put(base + "/swiss/config", host, Map.of("mode", "FIXED_ROUNDS", "bestOf", 1, "totalRounds", 1,
+                "advanceWbCount", wb, "advanceLbCount", 2 - wb)).andExpect(status().isOk());
+        var matches = body(post(base + "/swiss/start", host, null).andExpect(status().isOk())).at("/rounds/0/matches");
+        List<Map<String, Object>> order = new ArrayList<>();
+        for (var match : matches) {
+            long winner = match.at("/entrant1/entrantId").asLong();
+            post("/api/matches/" + match.get("id").asLong() + "/forfeit", host, Map.of("winnerEntrantId", winner))
+                    .andExpect(status().isOk());
+            order.add(Map.of("entrantId", winner, "tiebreakOrder", order.size() + 1));
+        }
+        setStatus(id, host, "BRACKET");
+        get(base + "/swiss", host).andExpect(jsonPath("$.readyForBracket").value(wb == 2));
+        if (wb == 1) {
+            post(base + "/bracket/generate", host, "{}").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("UNRESOLVED_QUALIFICATION_TIE"));
+            put(base + "/swiss/tiebreak", host, Map.of("items", order)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.readyForBracket").value(true));
+        }
+        post(base + "/bracket/generate", host, "{}").andExpect(status().isOk());
+        put(base + "/swiss/tiebreak", host, Map.of("items", order)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BRACKET_EXISTS"));
     }
 }

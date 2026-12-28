@@ -18,9 +18,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Verifies DevDataSeeder runs cleanly against a fresh V1+V2+V3+V4 schema with seed-demo=true. */
+/** Verifies DevDataSeeder runs cleanly against a fresh H2 schema with seed-demo=true. */
 @SpringBootTest(properties = {
         "tourney.dev.seed-demo=true",
+        "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.url=jdbc:h2:mem:tourneymanager-seed-test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
 })
 @AutoConfigureMockMvc

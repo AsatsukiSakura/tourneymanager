@@ -405,4 +405,45 @@ class BracketApiTest extends ApiTestBase {
                 "{\"name\":\"%s\",\"type\":\"%s\",\"sortOrder\":%d}".formatted(name, type, sortOrder))
                 .andExpect(status().isCreated())).at("/mappool/id").asLong();
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {2, 3, 4})
+    void splitNeedsAtLeastFourPlayers(int n) throws Exception {
+        setUp(n, "SPLIT_DOUBLE_ELIMINATION");
+        if (n == 4) {
+            generate(null);
+        } else {
+            post("/api/tournaments/" + tournamentId + "/bracket/generate", host, "{}")
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_ENOUGH_ENTRANTS"));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 497, 498, 500})
+    void fullForfeitReasonFitsInNotes(int length) throws Exception {
+        setUp(2, "SINGLE_ELIMINATION");
+        generate(null);
+        var match = find("WINNERS", 1, 1);
+        String reason = "雨".repeat(length);
+        post("/api/matches/" + match.get("id").asLong() + "/forfeit", referee,
+                java.util.Map.of("winnerEntrantId", side(match, 1), "reason", reason))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value(length == 0 ? "弃权" : "弃权：" + reason));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"AAA", "AAB", "ABA"})
+    void firstTwoWinsEndBestOfThree(String winners) throws Exception {
+        setUp(2, "SINGLE_ELIMINATION");
+        generate("{\"bestOf\":3}");
+        String path = "/api/matches/" + find("WINNERS", 1, 1).get("id").asLong();
+        post(path + "/start", referee, null).andExpect(status().isOk());
+        for (int i = 0; i < 3; i++) {
+            boolean a = winners.charAt(i) == 'A';
+            post(path + "/games", referee, java.util.Map.of("beatmapId", 100 + i,
+                    "entrant1Score", a ? 2 : 1, "entrant2Score", a ? 1 : 2)).andExpect(status().isCreated());
+        }
+        var result = post(path + "/finalize", referee, null);
+        if ("ABA".equals(winners)) result.andExpect(status().isOk());
+        else result.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EXTRA_ACTIVE_GAME"));
+    }
 }

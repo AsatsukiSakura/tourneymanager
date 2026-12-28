@@ -52,7 +52,7 @@ public class ApiExceptionHandler {
                 .map(error -> {
                     String field = error instanceof FieldError fe ? fe.getField() : error.getObjectName();
                     String message = error.getDefaultMessage() == null ? "字段不合法" : error.getDefaultMessage();
-                    return new ApiError.FieldIssue(field, message);
+                    return new ApiError.FieldIssue(field, message, validationCode(error.getCode()));
                 })
                 .sorted(Comparator.comparing(ApiError.FieldIssue::field).thenComparing(ApiError.FieldIssue::message))
                 .toList();
@@ -63,7 +63,8 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiError> constraint(ConstraintViolationException ex, HttpServletRequest request) {
         List<ApiError.FieldIssue> issues = ex.getConstraintViolations().stream()
-                .map(v -> new ApiError.FieldIssue(lastNode(v), v.getMessage()))
+                .map(v -> new ApiError.FieldIssue(lastNode(v), v.getMessage(),
+                        validationCode(v.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName())))
                 .toList();
         String message = issues.isEmpty() ? "请检查输入内容" : issues.get(0).message();
         return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", message, request, issues);
@@ -125,6 +126,15 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
         log.error("Unhandled error for {} {}", request.getMethod(), request.getRequestURI(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "服务器内部错误，请稍后重试", request, null);
+    }
+
+    private static String validationCode(String constraint) {
+        return switch (constraint == null ? "" : constraint) {
+            case "NotNull", "NotEmpty", "NotBlank" -> "FIELD_REQUIRED";
+            case "Size", "Length" -> "FIELD_LENGTH";
+            case "Min", "Max", "Positive", "PositiveOrZero", "DecimalMin", "DecimalMax", "Digits" -> "FIELD_RANGE";
+            default -> "FIELD_INVALID";
+        };
     }
 
     private ResponseEntity<ApiError> build(HttpStatus status, String code, String message,

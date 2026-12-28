@@ -20,6 +20,26 @@ class GroupAndSwissApiTest extends ApiTestBase {
     private JdbcTemplate jdbc;
 
     @Test
+    void swissByeAllowsResetUntilARealMatchStarts() throws Exception {
+        String host = login(18791);
+        long id = createTournament(host, "\"prelimFormat\":\"SWISS\"");
+        setStatus(id, host, "REGISTRATION");
+        setStatus(id, host, "QUALIFIERS");
+        for (int i = 0; i < 5; i++) {
+            jdbc.update("INSERT INTO entrants(tournament_id,kind,display_name) VALUES (?,'PLAYER',?)", id, "Player " + i);
+        }
+        String base = "/api/tournaments/" + id + "/swiss";
+        post(base + "/start", host, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.eligibleCount").value(5))
+                .andExpect(jsonPath("$.completedMatches").value(1))
+                .andExpect(jsonPath("$.canReset").value(true));
+        Long matchId = jdbc.queryForObject("SELECT MIN(id) FROM bracket_matches WHERE tournament_id=? AND status='SCHEDULED'", Long.class, id);
+        post("/api/matches/" + matchId + "/start", host, null).andExpect(status().isOk());
+        get(base, host).andExpect(jsonPath("$.canReset").value(false));
+        post(base + "/reset", host, null).andExpect(status().isConflict());
+    }
+
+    @Test
     void oversizedSwissFieldFailsBeforePersistingEntriesOrMatches() throws Exception {
         String host = login(18790);
         long id = createTournament(host, "\"prelimFormat\":\"SWISS\"");

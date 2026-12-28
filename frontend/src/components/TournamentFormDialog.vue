@@ -161,6 +161,20 @@ async function submit() {
   }
   if (!valid) return
   const body = payload()
+  for (const key of ['minRank', 'maxRank'] as const) {
+    const value = body[key]
+    if (value != null && (!Number.isInteger(value) || value < 1 || value > 2147483647)) {
+      fieldErrors.value = { [key]: tr('tournament.registration.rankInvalid') }
+      return
+    }
+  }
+  for (const key of ['minBws', 'maxBws'] as const) {
+    const value = body[key]
+    if (value != null && !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(value))) {
+      fieldErrors.value = { [key]: tr('audit.bws') }
+      return
+    }
+  }
   if (body.minRank && body.maxRank && body.minRank > body.maxRank) {
     fieldErrors.value = { maxRank: tr('tournament.form.rankRangeError') }
     return
@@ -301,16 +315,16 @@ async function submit() {
         <p class="tm-eyebrow">{{ tr('tournament.form.eligibilityGroup') }}</p>
         <div class="tfd__grid tfd__grid--4">
           <el-form-item :label="tr('tournament.form.minRank')" :error="fieldErrors.minRank">
-            <el-input-number v-model="form.minRank" :min="1" :step="1" step-strictly controls-position="right" placeholder="1" style="width: 100%" />
+            <el-input-number v-model="form.minRank" :max="2147483647" :min="1" :step="1" step-strictly controls-position="right" placeholder="1" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="tr('tournament.form.maxRank')" :error="fieldErrors.maxRank">
-            <el-input-number v-model="form.maxRank" :min="1" :step="1" step-strictly controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
+            <el-input-number v-model="form.maxRank" :max="2147483647" :min="1" :step="1" step-strictly controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="tr('tournament.form.minBws')" :error="fieldErrors.minBws">
-            <el-input-number v-model="form.minBws" :min="0" :precision="2" controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
+            <el-input-number v-model="form.minBws" :max="9999999999.99" :min="0" :precision="2" controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="tr('tournament.form.maxBws')" :error="fieldErrors.maxBws">
-            <el-input-number v-model="form.maxBws" :min="0" :precision="2" controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
+            <el-input-number v-model="form.maxBws" :max="9999999999.99" :min="0" :precision="2" controls-position="right" :placeholder="tr('common.unlimited')" style="width: 100%" />
           </el-form-item>
         </div>
       </div>

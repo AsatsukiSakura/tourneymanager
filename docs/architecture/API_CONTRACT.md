@@ -21,11 +21,11 @@
   "code": "INVALID_STATUS_TRANSITION",
   "message": "赛事状态不能从 DRAFT 变更为 BRACKET",
   "path": "/api/tournaments/1/status",
-  "errors": [{"field": "name", "message": "请填写赛事名称"}]
+  "errors": [{"field": "name", "code": "FIELD_REQUIRED", "message": "请填写赛事名称"}]
 }
 ```
 
-- `errors` 仅在参数校验失败时出现。
+- `errors` 仅在参数校验失败时出现。字段错误码为 FIELD_REQUIRED、FIELD_LENGTH、FIELD_RANGE 或 FIELD_INVALID。
 - 常见状态码：`400` 校验/输入错误，`401` 未登录，`403` 无权限/未发布图池，`404` 资源不存在（草稿赛事对非 Staff 也按 404 处理），`409` 状态冲突/重复，`415` 媒体类型错误，`502`/`503` osu! 上游错误。
 
 ### 1.3 分页结构
@@ -138,7 +138,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments/{id}` | 公开（草稿仅创建者/Staff/超管） | 详情，含当前用户的 `myRoles` / `myPermissions` |
+| GET | `/api/tournaments/{id}` | 公开（草稿仅创建者/Staff/超管） | 详情，含种子过期标志 `seedingStale`、选秀锁队标志 `draftFinalized` 和当前用户的 `myRoles` / `myPermissions` |
 | POST | `/api/tournaments` | 登录 | 创建，创建者自动成为 HOST，初始 `DRAFT`；201 |
 | PUT | `/api/tournaments/{id}` | HOST/ADMIN/超管 | 全量配置更新（不修改状态）；已归档返回 409 |
 | POST | `/api/tournaments/{id}/status` | HOST/ADMIN/超管 | 生命周期流转 `{status}`；非法边返回 409 |
@@ -260,7 +260,7 @@
 | POST | `/api/teams/{teamId}/invitations/{memberId}/decline` | 被邀请人 | 拒绝邀请，204 |
 | POST | `/api/teams/{teamId}/leave` | 普通成员 | 离队，204；队长不可直接离队 |
 | DELETE | `/api/teams/{teamId}/members/{memberId}` | 队长 | 移除成员，204；不可移除队长 |
-| POST | `/api/teams/{teamId}/join-requests` | 登录 | 申请加入 `{message?}`；201 |
+| POST | `/api/teams/{teamId}/join-requests` | 登录 | 申请加入 `{tournamentId, message?}`，成功返回 201，赛事不匹配返回 404 |
 | POST | `/api/teams/{teamId}/join-requests/{requestId}/cancel` | 申请人本人 | 撤回仍为 PENDING 的申请 → CANCELLED；之后可重新申请 |
 | GET | `/api/teams/{teamId}/join-requests` | 队长/成员/审核 Staff | 申请列表 |
 | POST | `/api/teams/{teamId}/join-requests/{requestId}/review` | 队长 | `{decision:"APPROVE"\|"REJECT"}`；返回 TeamView |
@@ -312,7 +312,7 @@
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments/{id}/draft` | 公开（非草稿） | 返回 `BoardView`（含 `draftMode`、`availableCoaches`；匿名隐藏 `playerNote`） |
+| GET | `/api/tournaments/{id}/draft` | 公开（非草稿） | 返回 `BoardView`（含可空的 `sessionId`、阶段阻止原因码 `stageReason`、 `draftMode`、`availableCoaches`；匿名隐藏 `playerNote`） |
 | PUT | `/api/tournaments/{id}/draft/config` | HOST/ADMIN/超管 | `{rosterSize}`（仅 `SETUP`） |
 | POST | `/api/tournaments/{id}/draft/captains` | HOST/ADMIN/超管 | `CAPTAIN` 模式：`{registrationId, ...}`；`COACH` 模式：`{coachRegistrationId, teamName?, teamTag?, teamDescription?}`（仅 `SETUP`），自动创建草稿战队 |
 | PUT | `/api/tournaments/{id}/draft/captains/{captainId}/playing-captain` | 对应教练 / HOST / ADMIN | `{osuUserId}`（仅 `COACH` 模式且 `FINALIZED` 前）；切换队内场上队长（首签自动成为场上队长，教练始终不占参赛席位） |
@@ -320,8 +320,8 @@
 | DELETE | `/api/tournaments/{id}/draft/captains/{captainId}` | HOST/ADMIN/超管 | 移除队长/教练及其草稿队并重排顺位（仅 `SETUP`） |
 | PUT | `/api/tournaments/{id}/draft/order` | HOST/ADMIN/超管 | `{captainIds?}` 或 `{sortBy?}`（仅 `SETUP`；`COACH` 模式禁用 `BWS_*` 与 `QUALIFIER_SEED_*`，返回 400 `INVALID_SORT`） |
 | POST | `/api/tournaments/{id}/draft/start` | HOST/ADMIN/超管 | `SETUP → LIVE`（校验 ≥2 队长/教练且候选池人数充足） |
-| POST | `/api/tournaments/{id}/draft/picks` | 当轮队长/教练 / HOST / ADMIN | `{registrationId}`；管理员非本轮操作标记 `staffOverride=true` |
-| POST | `/api/tournaments/{id}/draft/picks/undo` | HOST/ADMIN/超管 | 撤销上一手（`LIVE`/`COMPLETED`），状态回到 `LIVE`（`COACH` 模式撤回首签时自动恢复占位或顺延场上队长） |
+| POST | `/api/tournaments/{id}/draft/picks` | 当轮队长/教练 / HOST / ADMIN | `{registrationId, sessionId, pickNumber, captainId}`，与确认时的盘面不符返回 409 DRAFT_CHANGED。管理员非本轮操作标记 `staffOverride=true` |
+| POST | `/api/tournaments/{id}/draft/picks/undo` | HOST/ADMIN/超管 | `{latestPickId}` 必须与当前最后一手一致，过期返回 409 DRAFT_CHANGED。撤销上一手（`LIVE`/`COMPLETED`），状态回到 `LIVE`（`COACH` 模式撤回首签时自动恢复占位或顺延场上队长） |
 | POST | `/api/tournaments/{id}/draft/complete` | HOST/ADMIN/超管 | 提前结束（`LIVE → COMPLETED`，校验每队已满足最低人数） |
 | POST | `/api/tournaments/{id}/draft/reset` | HOST/ADMIN/超管 | 清空选人并回到 `SETUP`（保留队长/教练名单与队名） |
 | POST | `/api/tournaments/{id}/draft/finalize` | HOST/ADMIN/超管 | `COMPLETED → FINALIZED`；锁定成队并创建 `TEAM` entrant（保留教练绑定与场上队长；`AFTER_QUALIFIERS` 自动按参赛成员平均个人种子计算战队种子并退休 `PLAYER` entrant） |
@@ -346,7 +346,7 @@
 | GET | `/api/osu/beatmaps/{beatmapId}` | 登录 | 返回 osu! 谱面元数据（帮助编辑器预填） |
 
 `StageView`: `{id, tournamentId, name, type, sortOrder, mappool:{id,name,published,slotCount,publishedAt,updatedAt}|null}`。
-`MappoolView`: `{id, stageId, stageName, stageType, name, description, published, publishedAt, slots:SlotView[], updatedAt}`。
+`MappoolView`: `{id, tournamentId, stageId, stageName, stageType, name, description, published, publishedAt, slots:SlotView[], updatedAt}`。
 `SlotView`: `{id, mappoolId, category, orderIndex, label, beatmapId, beatmapsetId, artist, title, version, mapper, starRating, mode, totalLength, bpm, customNote, updatedAt}`。
 
 槽位请求体（新增与 PUT 相同）：
@@ -384,7 +384,9 @@
 | GET | `/api/tournaments/{id}/seeding?stageId=&method=` | 公开（非草稿） | 实时计算榜单（不写库），默认使用赛事配置方法 |
 
 `SessionView`: `{id, tournamentId, stageId, stageName, name, mpLink, mpMatchId, status, playedAt, createdByUsername, createdAt, updatedAt, scoreCount}`。
-`SessionDetail`: `{session: SessionView, slots: SlotView[], entrants: [{entrantId, displayName, kind, osuUserId}], scores: ScoreView[]}`。
+`SessionDetail`: `{session: SessionView, slots: SlotView[], entrants: [{entrantId, displayName, kind, osuUserId}], historicalEntrants: EntrantOption[], scores: ScoreView[]}`。
+`historicalEntrants` 返回已有成绩的非活跃参赛者，字段与 `entrants` 相同，仅供查看，不计入当前录分进度。
+
 `ScoreView`: `{id, sessionId, entrantId, entrantName, slotId, slotLabel, score, accuracy, maxCombo, mods, gameIndex, source, updatedAt}`。
 
 - 场次状态：`SCHEDULED → LIVE → COMPLETED`；任意非 `VOID` 可转 `VOID`。
@@ -423,7 +425,7 @@
 | GET | `/api/matches/{matchId}` | 公开（非草稿） | MatchDetail |
 
 - 生成时取 ACTIVE entrants：有 seed 按 seed 升序，无 seed 按 id 升序，依次分配种子 1..N；对阵规模为不小于 N 的最小 2 的幂（双败至少 4）；轮空（BYE）自动晋级/落位，生成时即可自动完成轮空场次。最大 256。
-- `force=true` 仅当现有对阵没有任何 `LIVE/COMPLETED/FORFEIT` 场次时允许清空重建。
+- `force=true` 仅当淘汰赛没有 LIVE、FORFEIT 或非轮空 COMPLETED 场次时允许重建。
 - 单败：种子折叠顺序（如 8 人 `[1,8,4,5,2,7,3,6]`），胜者晋级。
 - 双败：胜者组（WB）、败者组（LB）、总决赛（GF）。WB 首轮负者进入 LB 第 1 轮；WB 后续轮负者进入 LB 对应偶数轮；LB 内部胜者按标准路径推进；LB 决赛胜者进入 GF 第二席，WB 冠军进入 GF 第一席。若 GF 第一场由败者组冠军（entrant2）获胜，自动创建 `GRAND_FINAL_RESET` 重置赛；重置赛胜者为冠军。单场 BO 由 `bestOf` 决定（奇数，1–15，默认 5）。
 - 自动创建赛段类型映射：按实际轮数使用 `FINALS/SF/QF/RO16/RO32/RO64/RO128/RO256`，双败另建 `GF` 赛段；LB 各轮复用对应 WB 赛段的图池。
@@ -553,6 +555,8 @@
 
 瑞士轮支持 4–256 个参赛席位，超限时 `start` 或 `next-round` 返回 409 `TOO_MANY_ENTRANTS`。首轮按种子安排，后续在整轮内依次最小化重赛场数、胜差超过 1 的场数、跨战绩场数和总胜差。若配对期间输入变化，服务会重新校验并拒绝写入过期方案（409 `SWISS_PAIRING_CHANGED` 或对应的阶段、名单、轮次错误）。刷新后按最新状态操作。
 
+小组赛和瑞士轮的榜单提供 `bracketExists` 和 `canReset`，并列行通过 `tieGroup` 标识同分组。破平请求体为 `{items: [{entrantId, tiebreakOrder}]}`，顺位从 1 开始。瑞士轮另有 `eligibleCount`，每场比赛带 `rematch` 标志。
+
 同一未决同分组跨越晋级区时 `readyForBracket=false`，生成签表返回 409 `UNRESOLVED_QUALIFICATION_TIE`。同区并列不阻止晋级。签表生成后修改顺位返回 409 `BRACKET_EXISTS`。
 
 分组必须覆盖全部合资格参赛者，组数须与配置相同，每组至少两人或两队。生成小组赛程、瑞士轮下一轮或淘汰赛对阵前会复核名单。若存在退赛或其他名单变化，返回 409 `PRELIM_ROSTER_CHANGED`，保留已打场次，不自动递补。
@@ -570,7 +574,7 @@
 | POST | `/rooms` | HOST/ADMIN/超管 | 创建房间（代码、名称、PP 分档、开赛时间、公开/锁定开关） |
 | POST | `/rooms/auto-assign` | HOST/ADMIN/超管 | 按 PP 降序分房，空值排在最后 |
 | GET | `/rooms/{roomId}` | 公开（严格遮蔽未揭示暗选图） | 房间详情：缩圈流程、存活与积分榜（含 Z 分和与抽奖权重）、可见图池与逐局明细 |
-| PATCH / DELETE | `/rooms/{roomId}` | HOST/ADMIN/超管 | 更新/删除（仅 `SETUP`）房间 |
+| PATCH / DELETE | `/rooms/{roomId}` | HOST/ADMIN/超管 | 更新房间，删除仅限 `SETUP` |
 | POST / PATCH / DELETE | `/rooms/{roomId}/players[/{entrantId}]` | HOST/ADMIN/超管 | 增删选手、签到切换、人工破平序 `manualTiebreakOrder` |
 | PUT | `/rooms/{roomId}/self-pick` | 本房选手 | `SETUP` 且未锁定时提交/修改本人暗选图（返回非阻塞规则提示 `ruleWarnings`） |
 | POST / PATCH / DELETE | `/rooms/{roomId}/maps[/{mapId}]` | HOST/ADMIN/超管 | 管理房主固定图（含压轴 `isFinale`）与选手暗选图审核 |
@@ -581,6 +585,8 @@
 | POST | `/rooms/{roomId}/advance-round` | HOST/ADMIN/REFEREE | 淘汰末位选手并推进轮次；决赛轮结束后加冕冠军并计算抽奖权重 |
 | POST | `/rooms/{roomId}/reset` | HOST/ADMIN/超管 | 清空对局记录与淘汰状态，回到 `SETUP` |
 
+- 房间摘要的 `fixedMapsPublished` 是实际发布标志，`canViewFixedMaps` 表示当前用户可看完整固定图池。开赛时自动发布固定图。取消发布后，已抽取的谱面仍公开。重置保留发布开关并清除抽取记录和揭示标记。
+- 录分与纠错限 LIVE 房间当前轮的非 VOID 对局。提交 `{voidGame: true}` 删除本局成绩并作废，随后可补抽。
 - `roomCount` 介于人数除以单房上限向上取整与人数除以二向下取整之间，单房上限默认 12，可选 2–15。无解时保留现有分配。移除或调房会撤回原房未用的自选图，未移房者保留。锁图后须先解锁。
 - `standings[]` 包含 `ppSnapshot`、`ppSource`、`ppRuleset`、`ppCapturedAt`。OSU 使用用户资料的 PP（`OSU_PROFILE`），其他模式或资料缺失时留空。历史值标为 `LEGACY`，不参与排序。开赛前可手动填写 `ppSnapshot`（`MANUAL`）。
 - 存在 LIVE 或 COMPLETED 房间时修改全局配置返回 409 `BR_CONFIG_LOCKED`。已抽出或完赛的赛图禁止修改和删除（`MAP_LOCKED`）。显式指定和自动抽图沿用相同的审核、去重、后续轮固定图及压轴图限制。缺图时返回 `MISSING_FIXED_MAP`、`MISSING_FINALE` 或 `NO_MAPS_AVAILABLE`。

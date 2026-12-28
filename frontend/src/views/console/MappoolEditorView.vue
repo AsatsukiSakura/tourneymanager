@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import type { SlotCategory, SlotView } from '@/api/types'
 import type { SlotInput } from '@/api/inputs'
-import type { ApiError } from '@/api/client'
+import { ApiError } from '@/api/client'
 import type { InputInstance } from 'element-plus'
 import type { MappoolView } from '@/api/types'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import { useWorkspaceAccess } from '@/composables/useWorkspaceAccess'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { mappools as mappoolsApi, osu as osuApi, tournaments as tournamentsApi, toApiError } from '@/api'
+import { mappools as mappoolsApi, osu as osuApi, toApiError } from '@/api'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import {
   SLOT_CATEGORIES,
@@ -34,8 +35,8 @@ const isMobile = useIsMobile()
 const { t, locale } = useI18n()
 const listSep = computed(() => (locale.value.startsWith('zh') || locale.value === 'ja' ? '、' : ', '))
 
-const tid = computed(() => String(route.params.id))
-const pid = computed(() => String(route.params.mappoolId))
+const tid = ref(String(route.params.id))
+const pid = ref(String(route.params.mappoolId))
 const backTo = computed(() => ({ name: 'console-stages', params: { id: tid.value } }))
 const publicTo = computed(() => ({ name: 'tournament-mappools', params: { id: tid.value } }))
 
@@ -77,7 +78,7 @@ function describeError(e: unknown, fallback = t('common.operationFailed')) {
 const pool = ref<MappoolView | null>(null)
 const loading = ref(true)
 const error = ref<ApiError | null>(null)
-const myPermissions = ref<string[] | null>(null)
+const { access, allowed } = useWorkspaceAccess(tid.value, 'mappool')
 
 const errorTitle = computed(() => {
   const s = error.value?.status
@@ -87,33 +88,33 @@ const errorTitle = computed(() => {
 })
 const errorText = computed(() => (error.value ? describeError(error.value, t('common.retryLater')) : ''))
 
+let loadVersion = 0
 async function load({ silent = false } = {}) {
+  const version = ++loadVersion
   if (!silent) loading.value = true
   try {
     const data = await mappoolsApi.get(pid.value)
+    if (version !== loadVersion) return
+    if (String(data.id) !== pid.value || String(data.tournamentId) !== tid.value) {
+      pool.value = null
+      throw new ApiError({ status: 404, code: 'NOT_FOUND' })
+    }
+    const preserve = silent && pool.value?.id === data.id && infoDirty.value
     pool.value = data
     error.value = null
-    if (!infoDirty.value) syncInfo()
+    if (!preserve) syncInfo()
   } catch (e) {
+    if (version !== loadVersion) return
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !pool.value) error.value = err
     else ElMessage.error(describeError(err, t('mappool.refreshFailed')))
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
-async function loadPermissions() {
-  try {
-    const t = await tournamentsApi.get(tid.value)
-    myPermissions.value = Array.isArray(t?.myPermissions) ? t.myPermissions : null
-  } catch {
-    myPermissions.value = null
-  }
-}
-
-const canEdit = computed(() => !myPermissions.value || myPermissions.value.includes('mappool') || myPermissions.value.includes('manage'))
+const canEdit = computed(() => allowed() && !!pool.value)
 
 const slots = computed(() => sortSlots(pool.value?.slots || []))
 const groups = computed(() =>
@@ -192,6 +193,7 @@ const infoDirty = computed(
 )
 
 async function saveInfo() {
+  if (!canEdit.value || !allowed()) return
   infoErrors.name = ''
   infoErrors.description = ''
   const name = info.name.trim()
@@ -224,7 +226,7 @@ async function saveInfo() {
   }
 }
 
-onBeforeRouteLeave(async () => {
+async function guardLeave() {
   if (!infoDirty.value && !slotDialog.open) return true
   try {
     await ElMessageBox.confirm(t('mappool.leaveConfirm'), t('common.discardTitle'), {
@@ -236,13 +238,16 @@ onBeforeRouteLeave(async () => {
   } catch {
     return false
   }
-})
+}
+onBeforeRouteLeave(guardLeave)
+onBeforeRouteUpdate((to, from) => to.path === from.path || guardLeave())
 
 /* ----------------------------------------------------- publish state */
 const publishDialog = ref(false)
 const publishing = ref(false)
 
 async function doPublish() {
+  if (!canEdit.value || !allowed()) return
   publishing.value = true
   try {
     const updated = await mappoolsApi.publish(pid.value)
@@ -258,6 +263,7 @@ async function doPublish() {
 }
 
 async function doUnpublish() {
+  if (!canEdit.value || !allowed()) return
   try {
     await ElMessageBox.confirm(
       t('mappool.unpublishConfirm'),
@@ -267,6 +273,7 @@ async function doUnpublish() {
   } catch {
     return
   }
+  if (!canEdit.value || !allowed()) return
   publishing.value = true
   try {
     const updated = await mappoolsApi.unpublish(pid.value)
@@ -385,7 +392,18 @@ const metaMissing = computed(() => {
   return !f.artist.trim() || !f.title.trim() || !f.version.trim()
 })
 
+let lookupVersion = 0
+watch([() => slotDialog.form, () => slotDialog.form.beatmapId, () => slotDialog.open],
+  ([form, beatmapId, open], [previous, oldId]) => {
+    lookupVersion++
+    if (!open || form !== previous || beatmapId === oldId) return
+    const { category, orderIndex, customNote } = form
+    Object.assign(form, { ...emptyForm(), category, orderIndex, beatmapId, customNote })
+    resetDialogState()
+  }, { flush: 'sync' })
+
 async function fetchFromOsu() {
+  const version = ++lookupVersion
   const id = intOrNull(slotDialog.form.beatmapId)
   if (!id || Number.isNaN(id) || id <= 0) {
     slotDialog.errors = { ...slotDialog.errors, beatmapId: t('mappool.beatmapIdFetchInvalid') }
@@ -397,6 +415,7 @@ async function fetchFromOsu() {
   fetchState.text = ''
   try {
     const b = await osuApi.beatmap(id)
+    if (version !== lookupVersion) return
     const f = slotDialog.form
     if (b.beatmapsetId) f.beatmapsetId = String(b.beatmapsetId)
     if (b.artist) f.artist = b.artist
@@ -415,6 +434,7 @@ async function fetchFromOsu() {
     })
     slotDialog.manualRequired = false
   } catch (e) {
+    if (version !== lookupVersion) return
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     fetchState.kind = 'error'
@@ -430,7 +450,7 @@ async function fetchFromOsu() {
       fetchState.text = describeError(err, t('mappool.fetchFailed'))
     }
   } finally {
-    fetchState.loading = false
+    if (version === lookupVersion) fetchState.loading = false
   }
 }
 
@@ -467,7 +487,7 @@ function buildSlotBody(): SlotInput | null {
   if (beatmapId === null) return null
   return {
     category: f.category,
-    orderIndex: f.category === 'TB' ? intOrNull(f.orderIndex) || 1 : intOrNull(f.orderIndex),
+    orderIndex: f.category === 'TB' ? 1 : Number(f.orderIndex),
     beatmapId,
     beatmapsetId: intOrNull(f.beatmapsetId),
     artist: strOrNull(f.artist),
@@ -483,8 +503,9 @@ function buildSlotBody(): SlotInput | null {
 }
 
 async function submitSlot() {
+  if (!canEdit.value || !allowed()) return
   slotDialog.banner = null
-  if (!validateSlot()) return
+  if (slotDialog.saving || fetchState.loading || !validateSlot()) return
   const body = buildSlotBody()
   if (!body) return
   slotDialog.saving = true
@@ -537,6 +558,7 @@ function f409Title(err: ApiError) {
 }
 
 async function removeSlot(slot: SlotView) {
+  if (!canEdit.value || !allowed()) return
   try {
     await ElMessageBox.confirm(
       t('mappool.deleteConfirm', { label: slot.label, artist: slot.artist || '—', title: slot.title || '—' }),
@@ -546,6 +568,7 @@ async function removeSlot(slot: SlotView) {
   } catch {
     return
   }
+  if (!canEdit.value || !allowed()) return
   try {
     await mappoolsApi.deleteSlot(slot.id)
     ElMessage.success(t('mappool.slotDeleted', { label: slot.label }))
@@ -566,15 +589,8 @@ function scrollToGroup(cat: SlotCategory) {
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-watch(
-  pid,
-  () => {
-    pool.value = null
-    load()
-    loadPermissions()
-  },
-  { immediate: true },
-)
+load()
+access.run()
 
 function bpmText(v: number | string | null | undefined) {
   if (v === null || v === undefined || v === '') return '—'
@@ -589,6 +605,8 @@ function bpmText(v: number | string | null | undefined) {
       <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">{{ t('mappool.backToStages') }}</TmButton>
       <span class="tm-eyebrow">CONSOLE / MAPPOOL EDITOR · #{{ pid }}</span>
     </nav>
+
+    <ErrorState v-if="access.error.value" compact :error="access.error.value" @retry="access.run()" />
 
     <div v-if="loading && !pool" class="stack">
       <LoadingSkeleton variant="header" />
@@ -619,7 +637,7 @@ function bpmText(v: number | string | null | undefined) {
           </div>
         </div>
         <div class="mpe-hero__actions">
-          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">{{ t('common.refresh') }}</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true }); access.run()">{{ t('common.refresh') }}</TmButton>
           <TmButton variant="secondary" size="sm" icon-left="external" :to="publicTo">{{ t('mappool.publicPoolPage') }}</TmButton>
           <TmButton
             v-if="pool.published"
@@ -953,7 +971,7 @@ function bpmText(v: number | string | null | undefined) {
       <template #footer>
         <div class="dialog-foot">
           <TmButton variant="ghost" @click="slotDialog.open = false">{{ t('common.cancel') }}</TmButton>
-          <TmButton variant="primary" :loading="slotDialog.saving" @click="submitSlot">
+          <TmButton variant="primary" :loading="slotDialog.saving" :disabled="fetchState.loading || !canEdit" @click="submitSlot">
             {{ slotDialog.editing ? t('mappool.saveChanges') : t('mappool.addCategory', { cat: previewLabel }) }}
           </TmButton>
         </div>

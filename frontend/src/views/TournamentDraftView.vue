@@ -129,15 +129,23 @@ async function pickPlayer(player: DraftPlayer) {
         name: player.username,
       })
     : tr('draft.pickConfirm', { team: currentTurn.value.teamName, name: player.username })
+  const sessionId = board.value?.sessionId
+  if (!sessionId) return
+  const { pickNumber, captainId } = currentTurn.value
   const ok = await confirmAction(msg, tr('draft.pickConfirmTitle'), {
     confirmText: tr('draft.pickBtn'),
     type: 'info',
   })
-  if (!ok) return
+  if (!ok || pickingId.value != null) return
+  if (board.value?.sessionId !== sessionId || currentTurn.value?.pickNumber !== pickNumber || currentTurn.value.captainId !== captainId) {
+    ElMessage.warning(tr('audit.changed'))
+    return
+  }
+  req.invalidate()
   pickingId.value = player.registrationId
   try {
-    const res = await draftApi.pick(tournament.id, player.registrationId)
-    req.data.value = res
+    const res = await draftApi.pick(tournament.id, player.registrationId, { sessionId, pickNumber, captainId })
+    req.commit(res)
     ElMessage.success(tr('draft.pickedToast', { name: player.username }))
     if (res?.status === 'COMPLETED' || res?.status === 'FINALIZED') ctx?.reload()
   } catch (error) {
@@ -184,7 +192,7 @@ async function saveTeam() {
       teamTag: editForm.teamTag.trim() || null,
       teamDescription: editForm.teamDescription.trim() || '',
     })
-    req.data.value = res
+    req.commit(res)
     editDlg.open = false
     ElMessage.success(tr('draft.teamSaved'))
   } catch (error) {
@@ -211,7 +219,7 @@ async function setPlayingCaptain(cap: DraftCaptain, member: DraftMember) {
   settingCapKey.value = `${cap.id}-${member.osuUserId}`
   try {
     const res = await draftApi.setPlayingCaptain(tournament.id, cap.id, member.osuUserId)
-    req.data.value = res
+    req.commit(res)
     ElMessage.success(tr('draft.setPlayingCaptainSuccess', { name: member.username }))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))

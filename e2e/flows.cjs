@@ -2,13 +2,16 @@
 module.exports = ({ newSession, checkPage, step, devLogin, findTournamentId, BASE }) => {
   const suites = {};
 
-  async function api(page, method, path, body) {
+  async function api(page, method, path, body, expectedStatus) {
     const res = await page.request.fetch(BASE + path, {
       method, data: body === undefined ? undefined : body,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     });
     let json = null;
     try { json = await res.json(); } catch (e) {}
+    if (expectedStatus == null ? !res.ok() : res.status() !== expectedStatus) {
+      throw new Error(method + ' ' + path + ' -> ' + res.status());
+    }
     return { status: res.status(), json };
   }
 
@@ -141,7 +144,7 @@ module.exports = ({ newSession, checkPage, step, devLogin, findTournamentId, BAS
         await page.getByText('淘汰赛对阵').first().waitFor({ timeout: 10000 });
       });
       await step(results, 'referee cannot open lifecycle-only staff pages', async () => {
-        const res = await api(page, 'POST', `/api/tournaments/${tid}/status`, { status: 'COMPLETED' });
+        const res = await api(page, 'POST', `/api/tournaments/${tid}/status`, { status: 'COMPLETED' }, 403);
         if (res.status !== 403) throw new Error('expected 403, got ' + res.status);
       });
     } finally {
@@ -367,7 +370,7 @@ module.exports = ({ newSession, checkPage, step, devLogin, findTournamentId, BAS
         await as(page, 'Mikan');
         await page.goto(BASE + '/console/tournaments/' + created + '/overview', { waitUntil: 'networkidle' });
         await page.getByText(/403|没有|无权|权限/).first().waitFor({ timeout: 10000 });
-        const res = await api(page, 'POST', '/api/tournaments/' + created + '/status', { status: 'QUALIFIERS' });
+        const res = await api(page, 'POST', '/api/tournaments/' + created + '/status', { status: 'QUALIFIERS' }, 403);
         if (res.status !== 403) throw new Error('expected 403, got ' + res.status);
       });
     } finally {

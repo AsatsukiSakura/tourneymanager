@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ApiError } from '@/api/client'
 import type { MatchDetail, TournamentDetail } from '@/api/types'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { matches as matchesApi, tournaments as tournamentsApi, toApiError } from '@/api'
@@ -22,8 +22,8 @@ import TmIcon from '@/components/TmIcon.vue'
 const { t, locale } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
-const tid = computed(() => String(route.params.id))
-const mid = computed(() => String(route.params.matchId))
+const tid = ref(String(route.params.id))
+const mid = ref(String(route.params.matchId))
 
 const match = ref<MatchDetail | null>(null)
 const tournament = ref<TournamentDetail | null>(null)
@@ -31,11 +31,14 @@ const loading = ref(true)
 const error = ref<Pick<ApiError, 'status' | 'code' | 'message'> | null>(null)
 const lastUpdated = ref<Date | null>(null)
 
+let loadVersion = 0
 async function load({ silent = false } = {}) {
+  const version = ++loadVersion
   if (!silent) loading.value = true
   try {
     const m = await matchesApi.get(mid.value)
-    if (m && m.tournamentId != null && String(m.tournamentId) !== tid.value) {
+    if (version !== loadVersion) return
+    if (String(m?.id) !== mid.value || String(m.tournamentId) !== tid.value) {
       error.value = { status: 404, code: 'NOT_FOUND', message: t('match.notInTournament') }
       match.value = null
     } else {
@@ -44,11 +47,12 @@ async function load({ silent = false } = {}) {
       lastUpdated.value = new Date()
     }
   } catch (e) {
+    if (version !== loadVersion) return
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !match.value) error.value = err
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -60,15 +64,8 @@ async function loadTournament() {
   }
 }
 
-watch(
-  () => [tid.value, mid.value],
-  () => {
-    match.value = null
-    load()
-    loadTournament()
-  },
-  { immediate: true },
-)
+load()
+loadTournament()
 
 usePolling(
   () => {

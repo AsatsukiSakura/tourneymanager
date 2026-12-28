@@ -63,7 +63,7 @@ public class MappoolService {
                            BigDecimal bpm, String customNote, LocalDateTime updatedAt) {
     }
 
-    public record MappoolView(long id, long stageId, String stageName, StageType stageType, String name,
+    public record MappoolView(long id, long tournamentId, long stageId, String stageName, StageType stageType, String name,
                               String description, boolean published, LocalDateTime publishedAt,
                               List<SlotView> slots, LocalDateTime updatedAt) {
     }
@@ -412,7 +412,7 @@ public class MappoolService {
                 .sorted(Comparator.comparingInt((MappoolSlot s) -> categoryRank(s.getCategory()))
                         .thenComparing(MappoolSlot::getOrderIndex))
                 .map(this::toSlotView).toList();
-        return new MappoolView(pool.getId(), stage.getId(), stage.getName(), stage.getType(), pool.getName(),
+        return new MappoolView(pool.getId(), stage.getTournamentId(), stage.getId(), stage.getName(), stage.getType(), pool.getName(),
                 pool.getDescription(), Boolean.TRUE.equals(pool.getPublished()), pool.getPublishedAt(), slots,
                 pool.getUpdatedAt());
     }

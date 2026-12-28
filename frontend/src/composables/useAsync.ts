@@ -55,18 +55,30 @@ export function useAsync<Args extends unknown[], T>(
     if (controller) controller.abort()
   }
 
-  function reset() {
-    seq += 1
+  function invalidate() {
+    seq++
     abort()
+    loading.value = false
+  }
+
+  function commit(value: T) {
+    invalidate()
+    data.value = value
+    error.value = null
+    loaded.value = true
+  }
+
+  function reset() {
+    invalidate()
     data.value = initialData
     error.value = null
     loading.value = false
     loaded.value = false
   }
 
-  onScopeDispose(abort)
+  onScopeDispose(invalidate)
 
   if (immediate) run(...([] as unknown as Args))
 
-  return { data, error, loading, loaded, run, abort, reset }
+  return { data, error, loading, loaded, run, abort, reset, invalidate, commit }
 }

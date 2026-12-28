@@ -69,6 +69,17 @@ class BattleRoyaleApiTest extends ApiTestBase {
                     .andExpect(status().isOk());
         }
 
+        String roomPath = "/api/tournaments/" + tid + "/battle-royale/rooms/" + roomId;
+        patch(roomPath, host, Map.of("fixedMapsPublished", false))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.summary.fixedMapsPublished").value(false))
+                .andExpect(jsonPath("$.summary.canViewFixedMaps").value(true))
+                .andExpect(jsonPath("$.maps.length()").value(5));
+        get(roomPath, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.canViewFixedMaps").value(false))
+                .andExpect(jsonPath("$.maps.length()").value(0));
+        patch(roomPath, host, Map.of("fixedMapsPublished", true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.summary.fixedMapsPublished").value(true));
+
         // Every player submits a hidden self-pick
         for (int i = 0; i < 6; i++) {
             put("/api/tournaments/" + tid + "/battle-royale/rooms/" + roomId + "/self-pick", players.get(i),

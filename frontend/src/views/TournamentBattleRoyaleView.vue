@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { ApiId } from '@/api'
-import type { BrGameView, BrMapView, BrRoomDetailView, BrRoomSummaryView } from '@/api/types'
+import type { BrGameView, BrMapView, BrRoomSummaryView } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { battleRoyale as brApi } from '@/api'
+import { useBrRoom } from '@/composables/useBrRoom'
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
 import { toastError } from '@/components/console/consoleContext'
@@ -34,17 +35,14 @@ const tid = computed(() => String(tournament.value?.id || ''))
 const enabled = computed(() => tournament.value?.format === 'BATTLE_ROYALE')
 
 const overviewReq = useAsync((id: ApiId, signal: AbortSignal) => brApi.overview(id, { signal }))
-const roomReq = useAsync((args: { tid: ApiId; roomId: ApiId }, signal: AbortSignal) =>
-  brApi.roomDetail(args.tid, args.roomId, { signal }))
+const { activeRoomId, roomReq, room, selectRoom, commitRoom } = useBrRoom(tid)
 
 const overview = computed(() => overviewReq.data.value)
 const rooms = computed<BrRoomSummaryView[]>(() => overview.value?.rooms || [])
-const activeRoomId = ref<number | null>(null)
-const room = computed<BrRoomDetailView | null>(() => roomReq.data.value)
 
 async function loadOverview() {
   if (!tid.value || !enabled.value) return
-  await overviewReq.run(tid.value)
+  if (!(await overviewReq.run(tid.value)).ok) return
   const list = overviewReq.data.value?.rooms || []
   if (!list.length) {
     activeRoomId.value = null
@@ -55,11 +53,6 @@ async function loadOverview() {
     activeRoomId.value = preferred && list.some((r) => r.id === preferred) ? preferred : list[0].id
   }
   await roomReq.run({ tid: tid.value, roomId: activeRoomId.value })
-}
-
-async function selectRoom(roomId: number) {
-  activeRoomId.value = roomId
-  await roomReq.run({ tid: tid.value, roomId })
 }
 
 function refreshAll() {
@@ -82,11 +75,16 @@ const pickForm = reactive({
   cs: undefined as number | undefined,
 })
 const savingPick = ref(false)
+const emptyPick = { ...pickForm }
+watch(() => pickForm.beatmapId, () => {
+  Object.assign(pickForm, { artist: '', title: '', version: '', starRating: undefined, totalLength: undefined, ar: undefined, cs: undefined })
+}, { flush: 'sync' })
+watch(activeRoomId, () => Object.assign(pickForm, emptyPick), { flush: 'sync' })
 
 watch(
   () => room.value?.mySelfPick,
   (p) => {
-    if (!p) return
+    if (!p) { Object.assign(pickForm, emptyPick); return }
     pickForm.beatmapId = p.beatmapId
     pickForm.artist = p.artist
     pickForm.title = p.title
@@ -102,10 +100,10 @@ watch(
 )
 
 async function saveSelfPick() {
-  if (!activeRoomId.value || !pickForm.beatmapId) return
+  if (!room.value?.canEditSelfPick || savingPick.value || !activeRoomId.value || !pickForm.beatmapId) return
   savingPick.value = true
   try {
-    roomReq.data.value = await brApi.submitSelfPick(tid.value, activeRoomId.value, {
+    if (!await commitRoom(brApi.submitSelfPick(tid.value, activeRoomId.value, {
       beatmapId: Math.trunc(pickForm.beatmapId),
       artist: pickForm.artist.trim() || undefined,
       title: pickForm.title.trim() || undefined,
@@ -116,7 +114,7 @@ async function saveSelfPick() {
       totalLength: pickForm.totalLength == null ? null : Math.trunc(pickForm.totalLength),
       ar: pickForm.ar ?? null,
       cs: pickForm.cs ?? null,
-    })
+    }))) return
     ElMessage.success(tr('br.selfPickSaved'))
   } catch (e) {
     toastError(e)
@@ -150,7 +148,7 @@ function isInDangerZone(entrantId: number) {
 }
 
 const hostMaps = computed<BrMapView[]>(() => (room.value?.maps || []).filter((m) => m.source === 'HOST_FIXED'))
-const revealedSelfMaps = computed<BrMapView[]>(() => (room.value?.maps || []).filter((m) => m.source === 'SELF_PICK'))
+const revealedSelfMaps = computed<BrMapView[]>(() => (room.value?.maps || []).filter((m) => m.source === 'SELF_PICK' && (m.revealed || m.playedGameIndex != null)))
 
 const groupedGames = computed(() => {
   const map = new Map<number, BrGameView[]>()
@@ -234,6 +232,7 @@ function modLabel(fixed: string, bonus: string, forced: string) {
 
       <EmptyState v-if="!rooms.length" icon="target" :title="tr('br.noRoomsTitle')" :description="tr('br.noRoomsDesc')" />
 
+      <ErrorState v-else-if="roomReq.error.value" :error="roomReq.error.value" :title="tr('br.loadError')" @retry="refreshAll" />
       <LoadingSkeleton v-else-if="roomReq.loading.value && !room" :rows="5" />
       <template v-else-if="room">
         <!-- Broadcast Hero Plate -->
@@ -346,7 +345,7 @@ function modLabel(fixed: string, bonus: string, forced: string) {
             <span class="tm-num tm-xs tm-muted">{{ modLabel(room.mySelfPick.fixedMod, room.mySelfPick.bonusMod, room.mySelfPick.forcedMod) }}</span>
           </div>
           <p v-if="room.mySelfPick?.ruleWarnings?.length" class="tm-xs br__warn">
-            <TmIcon name="alert" :size="14" /> {{ tr('br.warningsPrefix') }} {{ room.mySelfPick.ruleWarnings.join(', ') }}
+            <TmIcon name="alert" :size="14" /> {{ tr('br.warningsPrefix') }} {{ room.mySelfPick.ruleWarnings.map(code => tr('errors.codes.' + code)).join(', ') }}
           </p>
         </section>
 

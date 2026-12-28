@@ -55,7 +55,7 @@ const total = computed(() => list.data.value?.total ?? 0)
 const allowed = computed(() => c.can('review'))
 const isIndividual = computed(() => !c.isPremade.value)
 const isDraftFormat = computed(() => c.isDraftFormat.value)
-const windowOpen = computed(() => reviewWindowOpen(t.value))
+const windowOpen = computed(() => reviewWindowOpen(t.value) && !t.value?.draftFinalized)
 
 function load() {
   if (!allowed.value || !isIndividual.value || !tid.value) return
@@ -98,7 +98,7 @@ function openReview(row: RegistrationView, target: ReviewTarget) {
 
 async function confirmReview({ status: target, note }: ReviewDecision) {
   const row = dialog.value.row
-  if (!row) return
+  if (!row || !windowOpen.value) return
   reviewing.value = true
   reviewError.value = ''
   try {

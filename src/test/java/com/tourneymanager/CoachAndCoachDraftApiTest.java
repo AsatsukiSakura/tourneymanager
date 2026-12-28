@@ -92,7 +92,7 @@ class CoachAndCoachDraftApiTest extends ApiTestBase {
         post("/api/teams/" + teamId + "/invite", cap, "{\"osuUserId\":903}")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ROLE_CONFLICT"));
-        post("/api/teams/" + teamId + "/join-requests", premadeCoach, "{\"message\":\"hi\"}")
+        post("/api/teams/" + teamId + "/join-requests", premadeCoach, "{\"tournamentId\":" + premade + ",\"message\":\"hi\"}")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ROLE_CONFLICT"));
 
@@ -256,12 +256,12 @@ class CoachAndCoachDraftApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.totalPicks").value(4));
 
         // Pick #1 by Coach A -> player 0 auto-becomes playing captain.
-        post("/api/tournaments/" + id + "/draft/picks", coachA, "{\"registrationId\":" + playerRegs[0] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", coachA, draftPick(id, host, playerRegs[0]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.captains[0].playingCaptainOsuUserId").value(930));
 
         // Undo Pick #1 restores empty roster and clears playing captain.
-        post("/api/tournaments/" + id + "/draft/picks/undo", host, null)
+        post("/api/tournaments/" + id + "/draft/picks/undo", host, draftUndo(id, host))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.picksMade").value(0))
                 .andExpect(jsonPath("$.captains[0].members.length()").value(0));
@@ -271,13 +271,13 @@ class CoachAndCoachDraftApiTest extends ApiTestBase {
         // P2: Coach B picks p0 (seed 1) [playing cap]
         // P3: Coach B picks p1 (seed 2) -> avg seed 1.5 -> Team seed 1!
         // P4: Coach A picks p2 (seed 3) -> avg seed 3.5 -> Team seed 2!
-        post("/api/tournaments/" + id + "/draft/picks", coachA, "{\"registrationId\":" + playerRegs[3] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", coachA, draftPick(id, host, playerRegs[3]))
                 .andExpect(status().isCreated());
-        post("/api/tournaments/" + id + "/draft/picks", coachB, "{\"registrationId\":" + playerRegs[0] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", coachB, draftPick(id, host, playerRegs[0]))
                 .andExpect(status().isCreated());
-        post("/api/tournaments/" + id + "/draft/picks", coachB, "{\"registrationId\":" + playerRegs[1] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", coachB, draftPick(id, host, playerRegs[1]))
                 .andExpect(status().isCreated());
-        post("/api/tournaments/" + id + "/draft/picks", coachA, "{\"registrationId\":" + playerRegs[2] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", coachA, draftPick(id, host, playerRegs[2]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
@@ -322,7 +322,7 @@ class CoachAndCoachDraftApiTest extends ApiTestBase {
         post("/api/tournaments/" + id2 + "/draft/captains", host,
                 "{\"coachRegistrationId\":" + cB2 + ",\"teamName\":\"R2\"}").andExpect(status().isCreated());
         post("/api/tournaments/" + id2 + "/draft/start", host, null).andExpect(status().isOk());
-        post("/api/tournaments/" + id2 + "/draft/picks", coachA, "{\"registrationId\":" + r2[0] + "}")
+        post("/api/tournaments/" + id2 + "/draft/picks", coachA, draftPick(id2, host, r2[0]))
                 .andExpect(status().isCreated());
         post("/api/tournaments/" + id2 + "/draft/reset", host, null)
                 .andExpect(status().isOk())

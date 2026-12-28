@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { ApiId } from '@/api'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -7,7 +8,7 @@ import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { provideTournamentContext } from '@/composables/tournamentContext'
 import { useAuthStore } from '@/stores/auth'
-import { formatDate, formatNumber, hasCjk, needsPlainCjk, registrationWindowState } from '@/utils/format'
+import { formatDate, formatNumber, hasCjk, needsPlainCjk } from '@/utils/format'
 import { roleLabel } from '@/utils/labels'
 import CoverPattern from '@/components/CoverPattern.vue'
 import RulesetChip from '@/components/RulesetChip.vue'
@@ -108,12 +109,13 @@ const tabs = computed(() => {
   return list
 })
 
+const windowState = useRegistrationWindow(detail)
 const cta = computed(() => {
   const t = detail.value
   if (!t) return null
   const p = { id: id.value }
   if (t.status === 'REGISTRATION') {
-    const w = registrationWindowState(t)
+    const w = windowState.value
     if (w === 'open') {
       if (isPremade.value) return { label: tr('tournament.layout.ctaTeamReg'), to: { name: 'tournament-teams', params: p } }
       if (isDraftFormat.value) return { label: tr('tournament.layout.ctaDraftReg'), to: { name: 'tournament-registration', params: p } }

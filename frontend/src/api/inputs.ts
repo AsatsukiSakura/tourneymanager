@@ -118,13 +118,13 @@ export interface StageInput extends StageUpdateInput {
 }
 
 export interface MappoolInput {
-  name?: string | null
+  name: string
   description?: string | null
 }
 
 export interface SlotInput {
   category: SlotCategory
-  orderIndex?: number | null
+  orderIndex: number
   beatmapId: number
   beatmapsetId?: number | null
   artist?: string | null

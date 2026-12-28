@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { ApiId } from '@/api'
 import type { CoachProposalView, CoachRegistrationView, TeamSummary } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
@@ -11,7 +12,7 @@ import { useTournamentContext } from '@/composables/tournamentContext'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, toastError } from '@/components/console/consoleContext'
-import { formatDateTime, formatNumber, registrationWindowState } from '@/utils/format'
+import { formatDateTime, formatNumber } from '@/utils/format'
 import { JOIN_REQUEST_STATUS_KIND, OSU_USER_URL, joinRequestStatusLabel } from '@/utils/labels'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
@@ -34,7 +35,7 @@ const tid = computed(() => (t.value ? String(t.value.id) : String(route.params.i
 const coachEnabled = computed(() => !!t.value?.coachEnabled)
 const isPremade = computed(() => t.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
-const windowState = computed(() => registrationWindowState(t.value))
+const windowState = useRegistrationWindow(t)
 const isOpen = computed(() => t.value?.status === 'REGISTRATION' && windowState.value === 'open')
 const regStage = computed(() => t.value?.status === 'REGISTRATION')
 const EDITABLE_TEAM_STATUSES = ['DRAFT', 'PENDING', 'WAITLISTED', 'REJECTED']

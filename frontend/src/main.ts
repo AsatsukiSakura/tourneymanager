@@ -1,6 +1,9 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
+import {
+  ElAlert, ElButton, ElCheckbox, ElConfigProvider, ElDatePicker, ElDialog, ElDrawer, ElDropdown,
+  ElForm, ElInput, ElInputNumber, ElPagination, ElRadio, ElSelect, ElSwitch, ElTooltip,
+} from 'element-plus'
 
 import 'element-plus/dist/index.css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
@@ -25,10 +28,11 @@ const pinia = createPinia()
 
 app.use(pinia)
 app.use(i18n)
-app.use(ElementPlus)
-app.use(router)
-
-useLocaleStore(pinia).init()
+for (const component of [
+  ElAlert, ElButton, ElCheckbox, ElConfigProvider, ElDatePicker, ElDialog, ElDrawer, ElDropdown,
+  ElForm, ElInput, ElInputNumber, ElPagination, ElRadio, ElSelect, ElSwitch, ElTooltip,
+]) app.use(component)
+const localeReady = useLocaleStore(pinia).init()
 useThemeStore(pinia).init()
 
 // Last-resort safety nets: API errors are always handled in views, but never let
@@ -50,7 +54,9 @@ if (typeof window !== 'undefined') {
   })
 }
 
-router
-  .isReady()
+localeReady.then(() => {
+  app.use(router)
+  return router.isReady()
+})
   .catch(() => {})
   .finally(() => app.mount('#app'))

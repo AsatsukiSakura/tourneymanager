@@ -59,6 +59,18 @@ public abstract class ApiTestBase {
         return mvc.perform(withToken(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path), token));
     }
 
+    protected String draftPick(long id, String token, long registrationId) throws Exception {
+        JsonNode board = body(get("/api/tournaments/" + id + "/draft", token));
+        JsonNode turn = board.get("currentTurn");
+        return "{\"registrationId\":" + registrationId + ",\"sessionId\":" + board.get("sessionId")
+                + ",\"pickNumber\":" + turn.get("pickNumber") + ",\"captainId\":" + turn.get("captainId") + "}";
+    }
+
+    protected String draftUndo(long id, String token) throws Exception {
+        JsonNode picks = body(get("/api/tournaments/" + id + "/draft", token)).get("picks");
+        return "{\"latestPickId\":" + picks.get(picks.size() - 1).get("id") + "}";
+    }
+
     protected JsonNode body(ResultActions result) throws Exception {
         String text = result.andReturn().getResponse().getContentAsString();
         return text.isEmpty() ? json.nullNode() : json.readTree(text);

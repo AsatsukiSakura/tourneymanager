@@ -62,11 +62,11 @@ public class SwissStageService {
                                SwissEntrantStatus status, String record, int wins, int losses, int byes,
                                int mapsWon, int mapsLost, int mapDiff, int buchholzScore, int sbScore,
                                Integer bestDefeatedOppRank, Integer bestOppRank, QualificationZone zone,
-                               Integer tiebreakOrder, boolean tied) {
+                               Integer tiebreakOrder, Long tieGroup, boolean tied) {
     }
 
     public record SwissMatchItem(long id, long stageId, String stageName, StageType stageType, int roundNumber,
-                                 int matchNumber, String swissBucket, int bestOf, EntrantBrief entrant1,
+                                 int matchNumber, String swissBucket, boolean rematch, int bestOf, EntrantBrief entrant1,
                                  EntrantBrief entrant2, boolean slot2Bye, Integer entrant1Score, Integer entrant2Score,
                                  Long winnerEntrantId, MatchStatus status, LocalDateTime scheduledAt, String mpLink) {
     }
@@ -82,7 +82,7 @@ public class SwissStageService {
                                  int winsToAdvance, int lossesToEliminate, int bestOf, int advanceWbCount,
                                  int advanceLbCount, int pool1UntilRound, int currentRound, int totalMatches,
                                  int completedMatches, boolean canPairNextRound, boolean readyForBracket,
-                                 boolean hasUnresolvedTies, List<StandingItem> standings,
+                                 int eligibleCount, boolean bracketExists, boolean canReset, boolean hasUnresolvedTies, List<StandingItem> standings,
                                  List<BucketGroupView> buckets, List<SwissRoundView> rounds) {
     }
 
@@ -117,7 +117,7 @@ public class SwissStageService {
                     e == null ? null : e.getSeedValue(), r.initialSeed(), r.rank(), r.status(),
                     r.record(), r.wins(), r.losses(), r.byes(), r.mapsWon(), r.mapsLost(),
                     r.mapDiff(), r.buchholzScore(), r.sbScore(), r.bestDefeatedOppRank(),
-                    r.bestOppRank(), r.zone(), r.tiebreakOrder(), r.tied()
+                    r.bestOppRank(), r.zone(), r.tiebreakOrder(), r.tieGroup(), r.tied()
             );
             standings.add(item);
             bucketMap.computeIfAbsent(r.record(), k -> new ArrayList<>()).add(item);
@@ -141,14 +141,17 @@ public class SwissStageService {
         Map<Integer, List<SwissMatchItem>> byRound = new TreeMap<>();
         int completed = 0;
         int maxRound = 0;
-        for (BracketMatch m : matches) {
+        java.util.Set<List<Long>> opponents = new java.util.HashSet<>();
+        for (BracketMatch m : matches.stream().sorted(java.util.Comparator.comparingInt(BracketMatch::getRoundNumber)).toList()) {
+            Long a = m.getEntrant1Id(), b = m.getEntrant2Id();
+            boolean rematch = a != null && b != null && !opponents.add(List.of(Math.min(a, b), Math.max(a, b)));
             if (m.getStatus().terminal()) completed++;
             maxRound = Math.max(maxRound, m.getRoundNumber());
             Stage st = stageById.get(m.getStageId());
             byRound.computeIfAbsent(m.getRoundNumber(), k -> new ArrayList<>()).add(new SwissMatchItem(
                     m.getId(), m.getStageId(), st == null ? "" : st.getName(),
                     st == null ? StageType.SWISS_1 : st.getType(), m.getRoundNumber(),
-                    m.getMatchNumber(), m.getSwissBucket(), m.getBestOf(),
+                    m.getMatchNumber(), m.getSwissBucket(), rematch, m.getBestOf(),
                     brief(entrantById, m.getEntrant1Id()), brief(entrantById, m.getEntrant2Id()),
                     Boolean.TRUE.equals(m.getSlot2Bye()), m.getEntrant1Score(), m.getEntrant2Score(),
                     m.getWinnerEntrantId(), m.getStatus(), m.getScheduledAt(), m.getMpLink()
@@ -167,18 +170,21 @@ public class SwissStageService {
         int currentRound = Math.max(cfg.getCurrentRound(), maxRound);
         boolean allMatchesDone = !matches.isEmpty() && completed == matches.size();
         boolean stageDone = SwissRoundCalculator.isStageCompleted(cfg, currentRound, allMatchesDone, computed);
-        boolean rosterValid = PrelimRoster.matches(entries.stream().map(SwissEntry::getEntrantId).toList(),
-                roster.eligibleEntrants(tournament));
+        List<Entrant> eligible = roster.eligibleEntrants(tournament);
+        boolean rosterValid = PrelimRoster.matches(entries.stream().map(SwissEntry::getEntrantId).toList(), eligible);
         boolean canPairNext = rosterValid && !entries.isEmpty() && currentRound > 0 && allMatchesDone && !stageDone;
         PrelimStageStatus effectiveStatus = matches.isEmpty()
                 ? PrelimStageStatus.SETUP
                 : (stageDone ? PrelimStageStatus.COMPLETED : PrelimStageStatus.LIVE);
 
+        boolean bracketExists = matchMapper.countKnockoutByTournament(tournamentId) > 0;
+        boolean canReset = !bracketExists && !tournament.isSeedingStale()
+                && matchMapper.countPlayedBySection(tournamentId, BracketSection.SWISS.name()) == 0;
         return new SwissBoardView(
                 tournamentId, effectiveStatus, cfg.getMode(), cfg.getTotalRounds(),
                 cfg.getWinsToAdvance(), cfg.getLossesToEliminate(), cfg.getBestOf(),
                 cfg.getAdvanceWbCount(), cfg.getAdvanceLbCount(), cfg.getPool1UntilRound(),
-                currentRound, matches.size(), completed, canPairNext, stageDone && rosterValid && !QualificationTie.crossesBoundary(computed), anyTies,
+                currentRound, matches.size(), completed, canPairNext, stageDone && rosterValid && !QualificationTie.crossesBoundary(computed), eligible.size(), bracketExists, canReset, anyTies,
                 standings, buckets, roundViews
         );
     }

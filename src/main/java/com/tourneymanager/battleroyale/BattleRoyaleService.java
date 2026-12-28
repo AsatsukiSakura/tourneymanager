@@ -61,7 +61,7 @@ public class BattleRoyaleService {
 
     public record RoomSummaryView(
             long id, String code, String name, String ppBandLabel, LocalDateTime scheduledAt,
-            String mpLink, BrRoomStatus status, boolean selfPicksLocked, boolean fixedMapsPublished,
+            String mpLink, BrRoomStatus status, boolean selfPicksLocked, boolean fixedMapsPublished, boolean canViewFixedMaps,
             Integer startingPlayerCount, int currentRound, int totalRounds,
             int playerCount, int aliveCount, int fixedMapCount, int selfPickCount, int hiddenSelfPickCount,
             int completedGames, int totalPlannedGames,
@@ -301,7 +301,6 @@ public class BattleRoyaleService {
                 visible = true;
             } else if (m.getSource() == BrMapSource.HOST_FIXED) {
                 visible = Boolean.TRUE.equals(room.getFixedMapsPublished())
-                        || Boolean.TRUE.equals(m.getRevealed())
                         || m.getPlayedGameIndex() != null;
             } else {
                 boolean isOwner = viewerEntrantId != null && viewerEntrantId.equals(m.getOwnerEntrantId());
@@ -727,7 +726,7 @@ public class BattleRoyaleService {
         m.setIsFinale(source == BrMapSource.HOST_FIXED && Boolean.TRUE.equals(cmd.isFinale()));
         m.setApproved(cmd.approved() == null || cmd.approved());
         m.setReviewNote(cmd.reviewNote() == null ? "" : cmd.reviewNote().trim());
-        m.setRevealed(source == BrMapSource.HOST_FIXED);
+        m.setRevealed(false);
         mapMapper.insert(m);
     }
 
@@ -1247,6 +1246,7 @@ public class BattleRoyaleService {
                 room.getId(), room.getCode(), room.getName(), room.getPpBandLabel(),
                 room.getScheduledAt(), room.getMpLink(), room.getStatus(),
                 Boolean.TRUE.equals(room.getSelfPicksLocked()),
+                Boolean.TRUE.equals(room.getFixedMapsPublished()),
                 isStaff || Boolean.TRUE.equals(room.getFixedMapsPublished()),
                 room.getStartingPlayerCount(), room.getCurrentRound(), room.getTotalRounds(),
                 players.size(), aliveCount, fixedMapCount, selfPickCount, hiddenSelf,

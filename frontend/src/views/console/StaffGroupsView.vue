@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TiebreakEditor from '@/components/console/TiebreakEditor.vue'
+import type { TiebreakItemInput } from '@/api/inputs'
 import type { ApiId } from '@/api'
 import type { DualMappoolMode, GroupAssignMode, GroupMatchItem } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
@@ -69,13 +71,31 @@ watch(board, (b) => {
 }, { immediate: true })
 
 const hasMatches = computed(() => (board.value?.totalMatches ?? 0) > 0)
+const dirty = computed(() => {
+  const saved = board.value
+  return !saved || (Object.keys(cfg) as (keyof typeof cfg)[]).some(k => cfg[k] !== saved[k])
+})
+const blocked = computed(() => dirty.value || !!busy.value || req.loading.value || !!c.tournament.value?.seedingStale)
+async function saveTie(items: TiebreakItemInput[]) {
+  if (!canWrite.value || board.value?.bracketExists || busy.value) return
+  busy.value = 'tie'
+  try {
+    req.commit(await groupsApi.updateTiebreak(tid.value, items))
+  } catch (e) {
+    toastError(e)
+    await load()
+  } finally {
+    busy.value = ''
+  }
+}
+
 const isSetup = computed(() => !hasMatches.value)
 const BEST_OFS = [1, 3, 5, 7, 9, 11, 13, 15]
 
 async function saveConfig() {
   busy.value = 'config'
   try {
-    req.data.value = await groupsApi.updateConfig(tid.value, { ...cfg })
+    req.commit(await groupsApi.updateConfig(tid.value, { ...cfg }))
     ElMessage.success(tr('groups.console.configSaved'))
   } catch (e) {
     toastError(e)
@@ -85,9 +105,10 @@ async function saveConfig() {
 }
 
 async function runAssign() {
+  if (blocked.value) return
   busy.value = 'assign'
   try {
-    req.data.value = await groupsApi.assign(tid.value, { mode: assignMode.value })
+    req.commit(await groupsApi.assign(tid.value, { mode: assignMode.value }))
     ElMessage.success(tr('groups.console.assigned'))
   } catch (e) {
     toastError(e)
@@ -97,14 +118,15 @@ async function runAssign() {
 }
 
 async function generateMatches() {
+  if (blocked.value) return
   const ok = await confirmAction(tr('groups.console.genConfirm'), tr('groups.console.genBtn'), {
     confirmText: tr('groups.console.genBtn'),
     type: 'info',
   })
-  if (!ok) return
+  if (!ok || blocked.value) return
   busy.value = 'gen'
   try {
-    req.data.value = await groupsApi.generateMatches(tid.value)
+    req.commit(await groupsApi.generateMatches(tid.value))
     ElMessage.success(tr('groups.console.generated'))
     c.reload()
   } catch (e) {
@@ -122,7 +144,7 @@ async function resetGroups() {
   if (!ok) return
   busy.value = 'reset'
   try {
-    req.data.value = await groupsApi.reset(tid.value)
+    req.commit(await groupsApi.reset(tid.value))
     ElMessage.success(tr('groups.console.resetDone'))
   } catch (e) {
     toastError(e)
@@ -194,6 +216,12 @@ const allMatches = computed(() => (board.value?.groups || []).flatMap((g) => g.m
           {{ tr('groups.tiebreakDesc') }}
         </ConsoleNotice>
 
+        <template v-if="canWrite && board.status === 'COMPLETED' && !board.bracketExists">
+          <TiebreakEditor v-for="pool in board.groups" :key="pool.groupCode"
+            :rows="pool.standings" :disabled="blocked" @save="saveTie" />
+        </template>
+        <ConsoleNotice v-if="canWrite && dirty" tone="warn" :title="tr('audit.saveFirst')" />
+        <ConsoleNotice v-if="c.tournament.value?.seedingStale" tone="warn" :title="tr('audit.stale')" />
         <!-- Config & Assignment Panel -->
         <section v-if="canWrite" class="panel panel--pad sg__cfg">
           <div class="sg__cfg-grid">
@@ -244,14 +272,14 @@ const allMatches = computed(() => (board.value?.groups || []).flatMap((g) => g.m
                 <el-option value="SNAKE_SEED" :label="tr('groups.console.assignSnake')" />
                 <el-option value="RANDOM" :label="tr('groups.console.assignRandom')" />
               </el-select>
-              <TmButton size="sm" variant="primary" icon-left="shuffle" :loading="busy === 'assign'" :disabled="!!busy" @click="runAssign">
+              <TmButton size="sm" variant="primary" icon-left="shuffle" :loading="busy === 'assign'" :disabled="blocked" @click="runAssign">
                 {{ tr('groups.console.assignBtn') }}
               </TmButton>
-              <TmButton size="sm" variant="signal" icon-right="arrowRight" :loading="busy === 'gen'" :disabled="!!busy" @click="generateMatches">
+              <TmButton size="sm" variant="signal" icon-right="arrowRight" :loading="busy === 'gen'" :disabled="blocked" @click="generateMatches">
                 {{ tr('groups.console.genBtn') }}
               </TmButton>
             </template>
-            <TmButton v-else size="sm" variant="danger" :loading="busy === 'reset'" :disabled="board.completedMatches > 0 || !!busy" @click="resetGroups">
+            <TmButton v-else size="sm" variant="danger" :loading="busy === 'reset'" :disabled="!board.canReset || !!busy" @click="resetGroups">
               {{ tr('groups.console.resetBtn') }}
             </TmButton>
           </div>

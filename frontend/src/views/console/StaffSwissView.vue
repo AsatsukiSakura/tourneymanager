@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TiebreakEditor from '@/components/console/TiebreakEditor.vue'
+import type { TiebreakItemInput } from '@/api/inputs'
 import type { ApiId } from '@/api'
 import type { SwissMatchItem, SwissMode } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
@@ -65,14 +67,34 @@ watch(board, (b) => {
   cfg.pool1UntilRound = b.pool1UntilRound
 }, { immediate: true })
 
+const dirty = computed(() => {
+  const saved = board.value
+  return !saved || (Object.keys(cfg) as (keyof typeof cfg)[]).some(k => cfg[k] !== saved[k])
+})
+const blocked = computed(() => dirty.value || !!busy.value || req.loading.value || !!c.tournament.value?.seedingStale)
+async function saveTie(items: TiebreakItemInput[]) {
+  if (!canWrite.value || board.value?.bracketExists || busy.value) return
+  busy.value = 'tie'
+  try {
+    req.commit(await swissApi.updateTiebreak(tid.value, items))
+  } catch (e) {
+    toastError(e)
+    await load()
+  } finally {
+    busy.value = ''
+  }
+}
+
 const isSetup = computed(() => (board.value?.totalMatches ?? 0) === 0)
+const startBlocked = computed(() => blocked.value || !board.value || board.value.eligibleCount < 4 ||
+  board.value.eligibleCount > 256 || !['QUALIFIERS', 'BRACKET'].includes(c.tournament.value?.status ?? ''))
 const isBucketMode = computed(() => cfg.mode === 'WIN_LOSS_BUCKET')
 const BEST_OFS = [1, 3, 5, 7, 9, 11, 13, 15]
 
 async function saveConfig() {
   busy.value = 'config'
   try {
-    req.data.value = await swissApi.updateConfig(tid.value, { ...cfg })
+    req.commit(await swissApi.updateConfig(tid.value, { ...cfg }))
     ElMessage.success(tr('swiss.console.configSaved'))
   } catch (e) {
     toastError(e)
@@ -82,14 +104,15 @@ async function saveConfig() {
 }
 
 async function startSwiss() {
+  if (startBlocked.value) return
   const ok = await confirmAction(tr('swiss.console.startConfirm'), tr('swiss.console.startBtn'), {
     confirmText: tr('swiss.console.startBtn'),
     type: 'info',
   })
-  if (!ok) return
+  if (!ok || startBlocked.value) return
   busy.value = 'start'
   try {
-    req.data.value = await swissApi.start(tid.value)
+    req.commit(await swissApi.start(tid.value))
     ElMessage.success(tr('swiss.console.started'))
     c.reload()
   } catch (e) {
@@ -100,9 +123,10 @@ async function startSwiss() {
 }
 
 async function pairNext() {
+  if (blocked.value || !board.value?.canPairNextRound) return
   busy.value = 'next'
   try {
-    req.data.value = await swissApi.nextRound(tid.value)
+    req.commit(await swissApi.nextRound(tid.value))
     ElMessage.success(tr('swiss.console.pairedNext'))
   } catch (e) {
     toastError(e)
@@ -119,7 +143,7 @@ async function resetSwiss() {
   if (!ok) return
   busy.value = 'reset'
   try {
-    req.data.value = await swissApi.reset(tid.value)
+    req.commit(await swissApi.reset(tid.value))
     ElMessage.success(tr('groups.console.resetDone'))
   } catch (e) {
     toastError(e)
@@ -185,6 +209,12 @@ const publicTo = (m: SwissMatchItem) => ({ name: 'match-detail', params: { id: t
           </template>
         </ConsoleNotice>
 
+        <ConsoleNotice v-if="canWrite && isSetup && (board.eligibleCount < 4 || board.eligibleCount > 256)"
+          tone="warn" :title="tr('audit.fieldSize', { count: board.eligibleCount })" />
+        <TiebreakEditor v-if="canWrite && board.status === 'COMPLETED' && !board.bracketExists"
+          :rows="board.standings" :disabled="blocked" @save="saveTie" />
+        <ConsoleNotice v-if="canWrite && dirty" tone="warn" :title="tr('audit.saveFirst')" />
+        <ConsoleNotice v-if="c.tournament.value?.seedingStale" tone="warn" :title="tr('audit.stale')" />
         <!-- Config & Controls -->
         <section v-if="canWrite" class="panel panel--pad ss__cfg">
           <div class="ss__cfg-grid">
@@ -233,7 +263,7 @@ const publicTo = (m: SwissMatchItem) => ({ name: 'match-detail', params: { id: t
               <TmButton size="sm" variant="secondary" :loading="busy === 'config'" :disabled="!!busy" @click="saveConfig">
                 {{ tr('common.save') }}
               </TmButton>
-              <TmButton size="sm" variant="signal" icon-right="arrowRight" :loading="busy === 'start'" :disabled="!!busy" @click="startSwiss">
+              <TmButton size="sm" variant="signal" icon-right="arrowRight" :loading="busy === 'start'" :disabled="startBlocked" @click="startSwiss">
                 {{ tr('swiss.console.startBtn') }}
               </TmButton>
             </template>
@@ -244,12 +274,12 @@ const publicTo = (m: SwissMatchItem) => ({ name: 'match-detail', params: { id: t
                 variant="signal"
                 icon-left="shuffle"
                 :loading="busy === 'next'"
-                :disabled="!!busy"
+                :disabled="blocked"
                 @click="pairNext"
               >
                 {{ tr('swiss.console.pairNextBtn') }}
               </TmButton>
-              <TmButton size="sm" variant="danger" :loading="busy === 'reset'" :disabled="board.completedMatches > 0 || !!busy" @click="resetSwiss">
+              <TmButton size="sm" variant="danger" :loading="busy === 'reset'" :disabled="!board.canReset || !!busy" @click="resetSwiss">
                 {{ tr('groups.console.resetBtn') }}
               </TmButton>
             </template>
@@ -315,7 +345,7 @@ const publicTo = (m: SwissMatchItem) => ({ name: 'match-detail', params: { id: t
                 </thead>
                 <tbody>
                   <tr v-for="m in r.matches" :key="m.id">
-                    <td><span class="ss__bpill tm-num">{{ m.swissBucket || '—' }}</span></td>
+                    <td><span class="ss__bpill tm-num">{{ m.swissBucket || '—' }} {{ m.rematch ? tr('audit.rematch') : '' }}</span></td>
                     <td>
                       {{ m.entrant1?.displayName || 'TBD' }} <span class="tm-xs tm-muted">vs</span>
                       {{ m.slot2Bye ? 'BYE' : (m.entrant2?.displayName || 'TBD') }}

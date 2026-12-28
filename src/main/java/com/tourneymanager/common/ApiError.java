@@ -14,7 +14,7 @@ public record ApiError(
         String path,
         List<FieldIssue> errors
 ) {
-    public record FieldIssue(String field, String message) {
+    public record FieldIssue(String field, String message, String code) {
     }
 
     public static ApiError of(int status, String code, String message, String path) {

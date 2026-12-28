@@ -170,9 +170,11 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.members.length()").value(2));
 
         // Join request: applicant asks, captain approves → team at max size (3).
-        JsonNode request = body(post("/api/teams/" + teamId + "/join-requests", applicant, "{\"message\":\"pls\"}")
+        post("/api/teams/" + teamId + "/join-requests", applicant, "{\"tournamentId\":" + (id + 1) + "}")
+                .andExpect(status().isNotFound());
+        JsonNode request = body(post("/api/teams/" + teamId + "/join-requests", applicant, "{\"tournamentId\":" + id + ",\"message\":\"pls\"}")
                 .andExpect(status().isCreated()));
-        post("/api/teams/" + teamId + "/join-requests", applicant, "{}").andExpect(status().isConflict())
+        post("/api/teams/" + teamId + "/join-requests", applicant, "{\"tournamentId\":" + id + "}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("JOIN_REQUEST_PENDING"));
         get("/api/teams/" + teamId + "/join-requests", outsider).andExpect(status().isForbidden());
         post("/api/teams/" + teamId + "/join-requests/" + request.get("id").asLong() + "/review", friend,
@@ -183,7 +185,7 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
                 "{\"decision\":\"APPROVE\"}").andExpect(status().isOk()).andExpect(jsonPath("$.members.length()").value(3));
 
         // Full team rejects further members.
-        post("/api/teams/" + teamId + "/join-requests", outsider, "{}").andExpect(status().isConflict())
+        post("/api/teams/" + teamId + "/join-requests", outsider, "{\"tournamentId\":" + id + "}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TEAM_FULL"));
 
         // Members can't remove the captain; captain removes then re-adds via invite to stay within limits.
@@ -197,11 +199,11 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         delete("/api/teams/" + teamId + "/members/" + captainMemberId, captain).andExpect(status().isConflict());
         delete("/api/teams/" + teamId + "/members/" + applicantMemberId, captain).andExpect(status().isNoContent());
         String requests = "/api/teams/" + teamId + "/join-requests";
-        long reapplied = body(post(requests, applicant, "{}").andExpect(status().isCreated())
+        long reapplied = body(post(requests, applicant, "{\"tournamentId\":" + id + "}").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))).get("id").asLong();
         post(requests + "/" + reapplied + "/review", captain, "{\"decision\":\"APPROVE\"}").andExpect(status().isOk());
         post("/api/teams/" + teamId + "/leave", applicant, null).andExpect(status().isNoContent());
-        post(requests, applicant, "{}").andExpect(status().isCreated());
+        post(requests, applicant, "{\"tournamentId\":" + id + "}").andExpect(status().isCreated());
         post(requests + "/" + reapplied + "/cancel", applicant, null).andExpect(status().isOk());
         post("/api/teams/" + teamId + "/leave", captain, null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CAPTAIN_CANNOT_LEAVE"));
@@ -256,7 +258,7 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         String stranger = login(333L);
         long id = teamTournament(host);
         long teamId = body(post("/api/tournaments/" + id + "/teams", captain, "{\"name\":\"Recruiters\"}")).get("id").asLong();
-        long requestId = body(post("/api/teams/" + teamId + "/join-requests", applicant, "{\"message\":\"hi\"}")
+        long requestId = body(post("/api/teams/" + teamId + "/join-requests", applicant, "{\"tournamentId\":" + id + ",\"message\":\"hi\"}")
                 .andExpect(status().isCreated())).get("id").asLong();
         post("/api/teams/" + teamId + "/join-requests/" + requestId + "/cancel", stranger, null).andExpect(status().isForbidden());
         post("/api/teams/" + teamId + "/join-requests/" + requestId + "/cancel", captain, null).andExpect(status().isForbidden());
@@ -266,7 +268,7 @@ class RegistrationAndTeamApiTest extends ApiTestBase {
         post("/api/teams/" + teamId + "/join-requests/" + requestId + "/review", captain, "{\"decision\":\"APPROVE\"}")
                 .andExpect(status().isConflict());
         get("/api/teams/" + teamId, applicant).andExpect(jsonPath("$.myJoinRequestStatus").value("CANCELLED"));
-        post("/api/teams/" + teamId + "/join-requests", applicant, "{\"message\":\"again\"}").andExpect(status().isCreated())
+        post("/api/teams/" + teamId + "/join-requests", applicant, "{\"tournamentId\":" + id + ",\"message\":\"again\"}").andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.id").value(requestId));
     }

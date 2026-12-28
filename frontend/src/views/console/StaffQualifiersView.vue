@@ -35,7 +35,8 @@ const c = useConsole()
 const isMobile = useIsMobile()
 const t = computed(() => c.tournament.value)
 const tid = computed(() => c.id.value)
-const canQualifier = computed(() => c.can('qualifier') && !c.isArchived.value)
+const locked = computed(() => t.value?.draftFinalized && t.value.draftTiming === 'AFTER_QUALIFIERS')
+const canQualifier = computed(() => c.can('qualifier') && !c.isArchived.value && !locked.value)
 const canCreateStage = computed(() => c.can('mappool') && !c.isArchived.value)
 
 /* ---------------------------------------------------------------- stages */
@@ -195,7 +196,10 @@ async function setStatus(s: QualifierSession, status: QualifierSessionStatus) {
   } finally {
     busy.value = ''
     sessionsReq.run(tid.value)
-    if (status === 'VOID' || status === 'COMPLETED') loadSeeding()
+    if (status === 'VOID' || status === 'COMPLETED') {
+      loadSeeding()
+      c.reload()
+    }
   }
 }
 
@@ -203,6 +207,7 @@ async function setStatus(s: QualifierSession, status: QualifierSessionStatus) {
 const generating = ref(false)
 const canGenerate = computed(() => canQualifier.value && t.value?.status === 'QUALIFIERS' && !!qStage.value)
 const generateReason = computed(() => {
+  if (locked.value) return tr('audit.locked')
   if (!c.can('qualifier')) return tr('console.qualifiers.needRole')
   if (c.isArchived.value) return tr('console.qualifiers.archived')
   if (t.value?.status !== 'QUALIFIERS') return tr('console.qualifiers.onlyQualifiersPhase', { status: tournamentStatusLabel(t.value?.status, tr) })
@@ -217,11 +222,11 @@ async function generate() {
     tr('console.qualifiers.generate'),
     { confirmText: tr('console.qualifiers.generate'), type: 'warning' },
   )
-  if (!ok) return
+  if (!ok || !canGenerate.value || generating.value) return
   generating.value = true
   try {
     const res = await seedingApi.generate(tid.value, { stageId: qStage.value?.id ?? null, method: method.value || null })
-    if (res && Array.isArray(res.standings)) seedingReq.data.value = res
+    if (res && Array.isArray(res.standings)) seedingReq.commit(res)
     ElMessage.success(res && res.generated === false ? tr('console.qualifiers.generatedEmpty') : tr('console.qualifiers.generatedOk'))
     c.reload()
   } catch (error) {
@@ -336,9 +341,9 @@ function refresh() {
               <TmButton size="sm" variant="secondary" icon-left="pencil" :to="{ name: 'console-qualifier-session', params: { id: tid, sessionId: String(s.id) } }">
                 {{ canQualifier && s.status !== 'VOID' ? tr('console.qualifiers.enterScores') : tr('console.qualifiers.viewScores') }}
               </TmButton>
-              <template v-if="canQualifier">
+              <template v-if="c.can('qualifier') && !c.isArchived.value">
                 <TmButton
-                  v-for="a in sessionActions(s)"
+                  v-for="a in locked ? [] : sessionActions(s)"
                   :key="a.status"
                   size="sm"
                   :variant="a.variant"

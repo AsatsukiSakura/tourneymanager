@@ -28,6 +28,29 @@ function slug(s) {
   return s.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
 }
 
+function observeRequests(page, log) {
+  page.on('requestfailed', req => {
+    const reason = req.failure()?.errorText || '';
+    if (/ERR_ABORTED/.test(reason)) return;
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith('/api/') || ['script', 'document', 'stylesheet', 'xhr', 'fetch'].includes(req.resourceType())) {
+      log.failedRequests.push([req.method(), path, reason].join(' '));
+    }
+  });
+  // Record synchronously. A response body can still be pending when the page closes.
+  page.on('response', res => {
+    const path = new URL(res.url()).pathname;
+    if (path.startsWith('/api/') && res.status() >= 400) {
+      log.apiErrors.push([res.request().method(), path, '->', res.status()].join(' '));
+    }
+  });
+}
+
+function hasFailures(log) {
+  return !!(log.pageErrors.length || log.failedRequests.length || log.apiErrors.length
+    || log.console.some(c => c.startsWith('[error]') || c.includes('[app] unhandled component error') || c.includes('Failed to resolve component')));
+}
+
 async function newSession(browser, vpName, theme) {
   const context = await browser.newContext({
     ...VIEWPORTS[vpName], locale: 'zh-CN', timezoneId: 'Asia/Shanghai', colorScheme: theme,
@@ -42,19 +65,7 @@ async function newSession(browser, vpName, theme) {
     }
   });
   page.on('pageerror', (err) => log.pageErrors.push(String(err && err.stack || err).slice(0, 600)));
-  page.on('requestfailed', (req) => {
-    const reason = req.failure() ? req.failure().errorText : '';
-    // Aborted polling/navigation requests are not failures.
-    if (!/ERR_ABORTED/.test(reason)) log.failedRequests.push(`${req.method()} ${req.url()} ${reason}`);
-  });
-  page.on('response', async (res) => {
-    const url = res.url();
-    if (url.includes('/api/') && res.status() >= 400) {
-      let body = '';
-      try { body = (await res.text()).slice(0, 200); } catch (e) {}
-      log.apiErrors.push(`${res.request().method()} ${url.replace(BASE, '')} -> ${res.status()} ${body}`);
-    }
-  });
+  observeRequests(page, log);
   return { context, page, log };
 }
 
@@ -98,8 +109,14 @@ async function devLogin(page, username) {
   await page.waitForLoadState('networkidle').catch(() => {});
 }
 
+async function checkedGet(page, url) {
+  const response = await page.request.get(url);
+  if (!response.ok()) throw new Error('GET ' + url + ' -> ' + response.status());
+  return response;
+}
+
 async function findTournamentId(page, name) {
-  const res = await page.request.get(BASE + '/api/tournaments?size=50');
+  const res = await checkedGet(page, BASE + '/api/tournaments?size=50');
   const json = await res.json();
   const t = json.items.find((x) => x.name === name);
   if (!t) throw new Error('tournament not found: ' + name);
@@ -143,7 +160,7 @@ suites.public = async (browser, vp, theme, dir) => {
       await page.getByText('AoiSora').first().waitFor({ timeout: 10000 });
     });
     const matchId = await step(results, 'bracket renders and links to a match', async () => {
-      const res = await page.request.get(`${BASE}/api/tournaments/${soloId}/matches`);
+      const res = await checkedGet(page, `${BASE}/api/tournaments/${soloId}/matches`);
       const matches = await res.json();
       const done = matches.find((m) => m.status === 'COMPLETED' && !m.slot1Bye && !m.slot2Bye);
       if (!done) throw new Error('no completed match');
@@ -163,8 +180,8 @@ suites.public = async (browser, vp, theme, dir) => {
     }
     await step(results, 'team roster shows approved teams only', async () => {
       // State-independent: every approved team is listed, and no recruiting (DRAFT) team leaks in.
-      const approved = (await (await page.request.get(`${BASE}/api/tournaments/${teamId}/teams?size=50`)).json()).items;
-      const recruiting = (await (await page.request.get(`${BASE}/api/tournaments/${teamId}/teams?recruiting=true&size=50`)).json()).items;
+      const approved = (await (await checkedGet(page, `${BASE}/api/tournaments/${teamId}/teams?size=50`)).json()).items;
+      const recruiting = (await (await checkedGet(page, `${BASE}/api/tournaments/${teamId}/teams?recruiting=true&size=50`)).json()).items;
       if (!approved.length) throw new Error('no approved teams in demo data');
       await page.goto(`${BASE}/tournaments/${teamId}/roster`, { waitUntil: 'networkidle' });
       await page.getByText(approved[0].name).first().waitFor({ timeout: 10000 });
@@ -209,7 +226,7 @@ suites.public = async (browser, vp, theme, dir) => {
   return { results, pages, log };
 };
 
-module.exports = { suites, newSession, checkPage, step, devLogin, findTournamentId, BASE };
+module.exports = { observeRequests, hasFailures, suites, newSession, checkPage, step, devLogin, findTournamentId, BASE };
 
 // ---------------------------------------------------------------- runner
 if (require.main === module) {
@@ -221,7 +238,7 @@ if (require.main === module) {
     const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox'] });
     try {
       for (const name of SUITES) {
-        if (!suites[name]) { console.log('skip unknown suite ' + name); continue; }
+        if (!suites[name]) throw new Error('Unknown suite ' + name);
         for (const vp of ['desktop', 'mobile']) {
           for (const theme of (name === 'public' ? ['light', 'dark'] : [vp === 'desktop' ? 'light' : 'dark'])) {
             const dir = path.join(OUT, name);
@@ -238,8 +255,7 @@ if (require.main === module) {
             run.log.pageErrors.forEach((c) => console.log(`   PAGEERROR ${c}`));
             run.log.failedRequests.forEach((c) => console.log(`   REQFAIL ${c}`));
             run.log.apiErrors.forEach((c) => console.log(`   API ${c}`));
-            if (failed.length || pageIssues.length || run.log.pageErrors.length
-                || run.log.console.some((c) => c.startsWith('[error]'))) {
+            if (failed.length || pageIssues.length || hasFailures(run.log)) {
               report.problems.push(key);
             }
           }

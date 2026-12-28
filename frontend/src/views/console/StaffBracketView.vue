@@ -41,7 +41,8 @@ const bracketReq = useAsync((id: ApiId, signal: AbortSignal) => bracketApi.get(i
 const matchesReq = useAsync((id: ApiId, signal: AbortSignal) => bracketApi.matches(id, {}, { signal }))
 const data = computed(() => bracketReq.data.value)
 const rounds = computed(() => (Array.isArray(data.value?.rounds) ? data.value.rounds : []))
-const matchList = computed(() => (Array.isArray(matchesReq.data.value) ? matchesReq.data.value : []))
+const matchList = computed(() => (Array.isArray(matchesReq.data.value)
+  ? matchesReq.data.value.filter(m => ['WINNERS', 'LOSERS', 'GRAND_FINAL', 'GRAND_FINAL_RESET'].includes(m.section)) : []))
 const exists = computed(() => (data.value?.totalMatches ?? 0) > 0 || matchList.value.length > 0)
 
 const isBye = (m: MatchSummary) => !!(m.slot1Bye || m.slot2Bye)
@@ -77,6 +78,10 @@ watch(
 )
 
 const generateBlock = computed(() => {
+  if (!data.value || !matchesReq.loaded.value || bracketReq.loading.value || matchesReq.loading.value) return tr('common.loading')
+  if (bracketReq.error.value || matchesReq.error.value) return tr('common.retryLater')
+  if (t.value?.seedingStale) return tr('audit.stale')
+  if (t.value?.format === 'TEAM_DRAFT' && !t.value.draftFinalized) return tr('audit.draftPending')
   if (!c.can('bracket')) return tr('console.bracket.needRole')
   if (c.isArchived.value) return tr('console.bracket.archived')
   if (t.value?.status !== 'BRACKET') return tr('console.bracket.onlyBracketPhase', { status: tournamentStatusLabel(t.value?.status, tr) })
@@ -86,7 +91,10 @@ const generateBlock = computed(() => {
 })
 
 async function generate() {
-  if (generateBlock.value) return
+  if (generateBlock.value || generating.value) return
+  const force = exists.value && gen.force
+  const snapshot = JSON.stringify(gen)
+  const target = tid.value
   const typeLabel = bracketTypeLabel(gen.bracketType, tr)
   const msg = exists.value
     ? tr('console.bracket.regenConfirm', { count: matchList.value.length, type: typeLabel, bo: gen.bestOf })
@@ -95,16 +103,16 @@ async function generate() {
     confirmText: exists.value ? tr('console.bracket.forceLabel') : tr('console.bracket.generate'),
     type: exists.value ? 'warning' : 'info',
   })
-  if (!ok) return
+  if (!ok || generating.value || generateBlock.value || target !== tid.value || exists.value !== force || JSON.stringify(gen) !== snapshot) return
   generating.value = true
   try {
     const res = await bracketApi.generate(tid.value, {
       bracketType: gen.bracketType,
       bestOf: gen.bestOf,
       grandFinalResetEnabled: gen.bracketType === 'SINGLE_ELIMINATION' ? true : gen.grandFinalResetEnabled,
-      force: exists.value ? true : undefined,
+      force: force || undefined,
     })
-    if (res && Array.isArray(res.rounds)) bracketReq.data.value = res
+    if (res && Array.isArray(res.rounds)) bracketReq.commit(res)
     gen.force = false
     ElMessage.success(tr('console.bracket.generatedToast', { count: res?.totalMatches ?? '—' }))
     c.reload()

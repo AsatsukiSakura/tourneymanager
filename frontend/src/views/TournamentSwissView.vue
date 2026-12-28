@@ -242,7 +242,7 @@ const isBucketMode = computed(() => board.value?.mode === 'WIN_LOSS_BUCKET')
                   </thead>
                   <tbody>
                     <tr v-for="m in r.matches" :key="m.id" class="sw__mrow" @click="openMatch(m)">
-                      <td><span class="sw__bpill tm-num">{{ m.swissBucket || '—' }}</span></td>
+                      <td><span class="sw__bpill tm-num">{{ m.swissBucket || '—' }} {{ m.rematch ? tr('audit.rematch') : '' }}</span></td>
                       <td>
                         <span :class="{ 'is-win': m.winnerEntrantId != null && m.winnerEntrantId === m.entrant1?.entrantId }">
                           {{ m.entrant1?.displayName || 'TBD' }}

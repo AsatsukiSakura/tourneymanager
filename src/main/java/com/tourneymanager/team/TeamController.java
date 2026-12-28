@@ -95,7 +95,7 @@ public class TeamController {
     @ResponseStatus(HttpStatus.CREATED)
     public TeamService.JoinRequestView requestJoin(@PathVariable long teamId,
                                                    @Valid @RequestBody JoinRequestInput request) {
-        return service.requestJoin(teamId, new TeamService.JoinRequestCommand(request.message()));
+        return service.requestJoin(teamId, new TeamService.JoinRequestCommand(request.tournamentId(), request.message()));
     }
 
     @PostMapping("/api/teams/{teamId}/join-requests/{requestId}/cancel")
@@ -140,7 +140,7 @@ public class TeamController {
             @Size(max = 64, message = "用户名不能超过 64 个字符") String username) {
     }
 
-    public record JoinRequestInput(@Size(max = 500, message = "申请留言不能超过 500 个字符") String message) {
+    public record JoinRequestInput(@NotNull @Positive Long tournamentId, @Size(max = 500, message = "申请留言不能超过 500 个字符") String message) {
     }
 
     public record JoinDecisionRequest(@NotBlank(message = "请选择处理结果") String decision) {

@@ -234,7 +234,7 @@ const transitions = computed(() => {
   const cur = t.value?.status
   const allowed = cur ? TOURNAMENT_EDGES[cur] : []
   return TOURNAMENT_STATUSES.filter((s): s is Exclude<TournamentStatus, 'DRAFT'> => s !== 'DRAFT' && s !== cur).map((s) => {
-    const ok = allowed.includes(s)
+    let ok = allowed.includes(s)
     let reason = ''
     if (!ok) {
       if (cur === 'ARCHIVED') reason = tr('console.overview.archivedImmutable')
@@ -246,6 +246,13 @@ const transitions = computed(() => {
           ? tr('console.overview.cannotRollback')
           : tr('console.overview.needNextFirst', { label: nextAllowed ? tournamentStatusLabel(nextAllowed, tr) : tr('console.overview.nextStageFallback') })
       }
+    }
+    if (ok && s === 'BRACKET') {
+      if (t.value?.seedingStale) reason = tr('audit.stale')
+      else if (t.value?.format === 'TEAM_DRAFT' && t.value.draftTiming !== 'AFTER_QUALIFIERS' && !t.value.draftFinalized) {
+        reason = tr('audit.draftPending')
+      }
+      ok = !reason
     }
     return { status: s, label: tournamentStatusLabel(s, tr), ok, reason, hint: STEP_HINTS.value[s], danger: s === 'ARCHIVED' }
   })
@@ -266,7 +273,7 @@ async function transition(target: Exclude<TournamentStatus, 'DRAFT'>) {
       { confirmText: tr('console.overview.changeTo', { label }), type: 'info' },
     )
   }
-  if (!ok) return
+  if (!ok || !transitions.value.some(x => x.status === target && x.ok)) return
   transitioning.value = target
   try {
     await tournamentsApi.transitionStatus(t.value.id, target)

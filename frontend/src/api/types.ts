@@ -130,6 +130,8 @@ export interface TournamentDetail {
   approvedTeamCount: number
   myRoles: string[]
   myPermissions: string[]
+  seedingStale: boolean
+  draftFinalized: boolean
   createdAt: string
   updatedAt: string
 }
@@ -454,6 +456,7 @@ export interface DraftTurn {
 }
 
 export interface DraftBoard {
+  sessionId: number | null
   tournamentId: number
   draftTiming: DraftTiming
   draftMode: DraftMode
@@ -522,6 +525,7 @@ export interface SlotView {
 }
 
 export interface MappoolView {
+  tournamentId: number
   id: number
   stageId: number
   stageName: string
@@ -591,6 +595,7 @@ export interface QualifierDetail {
   session: QualifierSession
   slots: SlotView[]
   entrants: QualifierEntrant[]
+  historicalEntrants: QualifierEntrant[]
   scores: QualifierScore[]
 }
 
@@ -829,6 +834,7 @@ export interface GroupStandingItem {
   mapDiff: number
   zone: QualificationZone
   tiebreakOrder: number | null
+  tieGroup: number | null
   tied: boolean
   tiebreakReason: string
 }
@@ -874,6 +880,8 @@ export interface GroupBoardView {
   totalMatches: number
   completedMatches: number
   readyForBracket: boolean
+  bracketExists: boolean
+  canReset: boolean
   hasUnresolvedTies: boolean
   groups: GroupPoolView[]
   unassignedEntrants: PrelimEntrantBrief[]
@@ -899,10 +907,12 @@ export interface SwissStandingItem {
   bestOppRank: number | null
   zone: QualificationZone
   tiebreakOrder: number | null
+  tieGroup: number | null
   tied: boolean
 }
 
 export interface SwissMatchItem {
+  rematch: boolean
   id: number
   stageId: number
   stageName: string
@@ -938,6 +948,7 @@ export interface SwissBucketGroupView {
 }
 
 export interface SwissBoardView {
+  eligibleCount: number
   tournamentId: number
   status: PrelimStageStatus
   mode: SwissMode
@@ -953,6 +964,8 @@ export interface SwissBoardView {
   completedMatches: number
   canPairNextRound: boolean
   readyForBracket: boolean
+  bracketExists: boolean
+  canReset: boolean
   hasUnresolvedTies: boolean
   standings: SwissStandingItem[]
   buckets: SwissBucketGroupView[]
@@ -1002,6 +1015,7 @@ export interface BrRoomSummaryView {
   status: BrRoomStatus
   selfPicksLocked: boolean
   fixedMapsPublished: boolean
+  canViewFixedMaps: boolean
   startingPlayerCount: number | null
   currentRound: number
   totalRounds: number

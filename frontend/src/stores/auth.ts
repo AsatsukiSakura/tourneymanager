@@ -1,6 +1,7 @@
 import type { ApiId } from '@/api'
 import type { AuthMe, AuthUser, StaffRole } from '@/api/types'
-import { computed, ref } from 'vue'
+import { bindSession } from '@/api/client'
+import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { auth as authApi, toApiError } from '@/api'
 
@@ -35,6 +36,37 @@ export const useAuthStore = defineStore('auth', () => {
   const me = ref(anonymousMe())
   const loaded = ref(false)
   let inflight: Promise<AuthState> | null = null
+  // A failed lookup can finish the loading UI without caching an anonymous session.
+  let retryNeeded = false
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let locallySignedOut = false
+
+  let generation = 0
+  const identityVersion = ref(0)
+  const loggingOut = ref(false)
+  onScopeDispose(() => {
+    generation++
+    clearTimeout(retryTimer)
+  })
+
+  function invalidate() {
+    generation++
+    inflight = null
+    clearTimeout(retryTimer)
+    retryNeeded = false
+    locallySignedOut = false
+    bindSession()
+    return generation
+  }
+
+  function apply(next: AuthState) {
+    if (me.value.user?.osuUserId !== next.user?.osuUserId || me.value.authenticated !== next.authenticated
+        || me.value.superAdmin !== next.superAdmin || JSON.stringify(me.value.staffRoles) !== JSON.stringify(next.staffRoles)) {
+      identityVersion.value++
+    }
+    me.value = next
+    bindSession(next.authenticated ? () => { void ensureLoaded(true) } : undefined, locallySignedOut)
+  }
 
   const isAuthenticated = computed(() => me.value.authenticated && !!me.value.user)
   const user = computed(() => me.value.user)
@@ -56,22 +88,38 @@ export const useAuthStore = defineStore('auth', () => {
    * @param {boolean} force bypass the cached result
    */
   async function ensureLoaded(force = false) {
-    if (loaded.value && !force) return me.value
+    if (loggingOut.value || locallySignedOut || (loaded.value && !force && !retryNeeded)) return me.value
     if (inflight) return inflight
+    const version = generation
     inflight = (async () => {
       try {
         const raw = await authApi.me()
-        me.value = normalizeMe(raw)
+        if (version === generation) {
+          clearTimeout(retryTimer)
+          retryNeeded = false
+          apply(normalizeMe(raw))
+        }
       } catch (error) {
         // 401 / network failures must never bubble up as unhandled rejections.
         const err = toApiError(error)
-        me.value = anonymousMe(me.value)
+        if (version === generation) {
+          const transient = err.isNetwork || err.isTimeout || err.status >= 500
+          // One automatic retry per outage. Later navigations can retry without a polling loop.
+          if (!transient) clearTimeout(retryTimer)
+          else if (!retryNeeded) {
+            retryTimer = setTimeout(() => { void ensureLoaded() }, 1500)
+          }
+          retryNeeded = transient
+          apply(anonymousMe(me.value))
+        }
         if (err.code !== 'ABORTED' && import.meta.env.DEV) {
           console.warn('[auth] /api/auth/me failed:', err.code, err.message)
         }
       } finally {
-        loaded.value = true
-        inflight = null
+        if (version === generation) {
+          loaded.value = true
+          inflight = null
+        }
       }
       return me.value
     })()
@@ -85,26 +133,34 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Dev-profile quick login. Throws ApiError so the caller can display it. */
   async function devLogin(osuUserId: ApiId, username?: string) {
-    const res = await authApi.devLogin(Number(osuUserId), username)
-    if (res && res.authenticated && res.user) {
-      // Optimistically merge, then hydrate roles / flags from /api/auth/me.
-      me.value = normalizeMe({ ...me.value, authenticated: true, user: res.user })
-      await ensureLoaded(true)
+    if (loggingOut.value) return me.value
+    const version = invalidate()
+    try {
+      await authApi.devLogin(Number(osuUserId), username)
+    } finally {
+      if (version === generation) await ensureLoaded(true)
     }
     return me.value
   }
 
-  /** Logout — idempotent and never throws. */
   async function logout() {
+    if (loggingOut.value) return false
+    loggingOut.value = true
+    invalidate()
+    let confirmed = false
     try {
       await authApi.logout()
+      confirmed = true
     } catch (error) {
-      // Still clear local state; the cookie may already be invalid.
-      if (import.meta.env.DEV) console.warn('[auth] logout failed:', toApiError(error).code)
+      confirmed = toApiError(error).status === 401
+    } finally {
+      // A failed logout may leave a valid HttpOnly cookie. Do not use it for public reads.
+      locallySignedOut = !confirmed
+      apply(anonymousMe(me.value))
+      loaded.value = true
+      loggingOut.value = false
     }
-    me.value = anonymousMe(me.value)
-    loaded.value = true
-    return true
+    return confirmed
   }
 
   function isSuperAdmin() {
@@ -137,6 +193,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     me,
+    identityVersion,
+    loggingOut,
     loaded,
     isAuthenticated,
     user,

@@ -96,7 +96,7 @@ public class QualifierService {
     }
 
     public record SessionDetail(SessionView session, List<MappoolService.SlotView> slots,
-                                List<EntrantOption> entrants, List<ScoreView> scores) {
+                                List<EntrantOption> entrants, List<EntrantOption> historicalEntrants, List<ScoreView> scores) {
     }
 
     public record ImportSummary(long sessionId, String mpLink, long matchId, int gamesFetched, int imported,
@@ -211,7 +211,10 @@ public class QualifierService {
         List<ScoreView> scores = scoreMapper.findBySessionId(sessionId).stream()
                 .map(sc -> toScoreView(sc, entrantById.get(sc.getEntrantId()), slotById.get(sc.getSlotId())))
                 .toList();
-        return new SessionDetail(toSessionView(session), slots.stream().map(this::toSlotView).toList(), entrantOptions, scores);
+        List<EntrantOption> historical = scores.stream().map(ScoreView::entrantId).distinct()
+                .map(entrantById::get).filter(e -> e != null && !"ACTIVE".equals(e.getStatus()))
+                .map(e -> new EntrantOption(e.getId(), e.getDisplayName(), e.getKind(), e.getOsuUserId())).toList();
+        return new SessionDetail(toSessionView(session), slots.stream().map(this::toSlotView).toList(), entrantOptions, historical, scores);
     }
 
     @Transactional

@@ -76,12 +76,12 @@ public class DraftController {
     @ResponseStatus(HttpStatus.CREATED)
     public DraftService.BoardView makePick(@PathVariable long tournamentId,
                                            @Valid @RequestBody PickRequest request) {
-        return service.makePick(tournamentId, request.registrationId());
+        return service.makePick(tournamentId, request.registrationId(), request.sessionId(), request.pickNumber(), request.captainId());
     }
 
     @PostMapping("/picks/undo")
-    public DraftService.BoardView undoLastPick(@PathVariable long tournamentId) {
-        return service.undoLastPick(tournamentId);
+    public DraftService.BoardView undoLastPick(@PathVariable long tournamentId, @Valid @RequestBody UndoRequest request) {
+        return service.undoLastPick(tournamentId, request.latestPickId());
     }
 
     @PostMapping("/complete")
@@ -129,6 +129,10 @@ public class DraftController {
 
     public record PickRequest(
             @NotNull(message = "请选择要选中的选手") @Positive(message = "registrationId 必须为正整数")
-            Long registrationId) {
+            Long registrationId, @NotNull @Positive Long sessionId, @NotNull @Positive Integer pickNumber,
+            @NotNull @Positive Long captainId) {
+    }
+
+    public record UndoRequest(@NotNull @Positive Long latestPickId) {
     }
 }

@@ -55,27 +55,37 @@ let disposed = false
 async function poll() {
   if (disposed) return
   if (controller) controller.abort()
-  controller = new AbortController()
+  const request = new AbortController()
+  controller = request
   try {
     const data = await obsApi.snapshot(
       tournamentId.value,
       pinnedMatch.value ? { matchId: pinnedMatch.value } : {},
       { signal: controller.signal },
     )
-    if (disposed) return
+    if (disposed || controller !== request) return
     snapshot.value = data
     lastOk.value = new Date()
     lastError.value = null
     ready.value = true
   } catch (e) {
     const err = toApiError(e)
-    if (err.code === 'ABORTED' || disposed) return
+    if (err.code === 'ABORTED' || disposed || controller !== request) return
     lastError.value = err
     if (debug.value) console.warn('[obs] snapshot failed:', err.status, err.code)
   } finally {
-    if (!disposed) timer = setTimeout(poll, POLL_MS)
+    if (!disposed && controller === request) timer = setTimeout(poll, POLL_MS)
   }
 }
+
+watch([tournamentId, pinnedMatch], () => {
+  clearTimeout(timer)
+  snapshot.value = null
+  ready.value = false
+  lastError.value = null
+  lastOk.value = null
+  poll()
+})
 
 function fit() {
   scale.value = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H)

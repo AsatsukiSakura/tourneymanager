@@ -317,7 +317,9 @@ public class TournamentService {
                 t.getMinRank(), t.getMaxRank(), t.getMinBws(), t.getMaxBws(), t.getTeamMinSize(), t.getTeamMaxSize(),
                 t.getSeedingMethod(), t.getPrelimFormat() == null ? PrelimFormat.NONE : t.getPrelimFormat(),
                 t.getBracketType(), Boolean.TRUE.equals(t.getGrandFinalResetEnabled()), creatorView, entrantCount, registrationCount,
-                approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.getCreatedAt(), t.getUpdatedAt());
+                approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.isSeedingStale(),
+                t.getFormat() == TournamentFormat.TEAM_DRAFT && draftSessionMapper.findByTournamentId(t.getId())
+                        .filter(s -> s.getStatus() == DraftStatus.FINALIZED).isPresent(), t.getCreatedAt(), t.getUpdatedAt());
     }
 
     private TournamentSummary toSummary(Tournament t, TournamentMapper.PageStats stats) {
@@ -487,7 +489,7 @@ public class TournamentService {
                                    SeedingMethod seedingMethod, PrelimFormat prelimFormat, BracketType bracketType,
                                    boolean grandFinalResetEnabled, CreatorView creator,
                                    long entrantCount, long registrationCount, long approvedTeamCount,
-                                   List<String> myRoles, List<String> myPermissions,
+                                   List<String> myRoles, List<String> myPermissions, boolean seedingStale, boolean draftFinalized,
                                    LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 

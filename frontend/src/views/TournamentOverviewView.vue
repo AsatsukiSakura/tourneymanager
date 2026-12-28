@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { ApiId } from '@/api'
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
-import { formatDate, formatDateTime, formatDecimal, formatNumber, registrationWindowState } from '@/utils/format'
+import { formatDate, formatDateTime, formatDecimal, formatNumber } from '@/utils/format'
 import {
   RULESET_LABELS,
   STAFF_ROLES,
@@ -114,7 +115,7 @@ const eligibility = computed(() => {
   return list
 })
 
-const windowState = computed(() => registrationWindowState(t.value))
+const windowState = useRegistrationWindow(t)
 const stats = computed(() => {
   const d = t.value
   if (!d) return []

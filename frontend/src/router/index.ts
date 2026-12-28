@@ -196,7 +196,7 @@ router.beforeEach(async (to) => {
   const needsAuth = to.matched.some((r) => r.meta && r.meta.requiresAuth)
   if (!needsAuth) {
     // Hydrate in the background for public pages; never blocks navigation.
-    if (!auth.loaded) auth.ensureLoaded()
+    void auth.ensureLoaded()
     return true
   }
   await auth.ensureLoaded()
@@ -213,7 +213,11 @@ export function updateDocumentTitle(to = router.currentRoute.value) {
   document.title = title ? `${title} · Tourney Manager` : 'Tourney Manager'
 }
 
-router.afterEach((to) => {
+const recoveryKey = 'tm-chunk-reload'
+router.afterEach((to, _from, failure) => {
+  if (!failure) {
+    try { sessionStorage.removeItem(recoveryKey) } catch { /* storage disabled */ }
+  }
   updateDocumentTitle(to)
 })
 
@@ -225,10 +229,15 @@ watch(i18n.global.locale, () => {
 router.onError((error, to) => {
   const msg = String(error && error.message ? error.message : error)
   if (/Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg)) {
-    if (!sessionStorage.getItem('tm-chunk-reload')) {
-      sessionStorage.setItem('tm-chunk-reload', '1')
-      window.location.assign(to.fullPath)
-    }
+    const marker = JSON.stringify([import.meta.url, to.fullPath])
+    try {
+      if (sessionStorage.getItem(recoveryKey) !== marker) {
+        sessionStorage.setItem(recoveryKey, marker)
+        window.location.assign(router.resolve(to).href)
+        return
+      }
+    } catch { /* storage disabled: no automatic reload loop */ }
+    window.alert(t('audit.reload'))
   }
 })
 

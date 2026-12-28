@@ -74,7 +74,7 @@ public interface BrRoomMapMapper {
 
     @Update("""
             UPDATE br_room_maps SET
-                revealed = CASE WHEN source = 'HOST_FIXED' THEN TRUE ELSE FALSE END,
+                revealed = FALSE,
                 played_in_round = NULL,
                 played_game_index = NULL,
                 updated_at = CURRENT_TIMESTAMP

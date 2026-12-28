@@ -5,9 +5,10 @@ import type { ApiError } from '@/api/client'
 import type { MatchDetail, MappoolView } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useWorkspaceAccess } from '@/composables/useWorkspaceAccess'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { matches as matchesApi, stages as stagesApi, tournaments as tournamentsApi, toApiError } from '@/api'
+import { matches as matchesApi, stages as stagesApi, toApiError } from '@/api'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import {
   OSU_BEATMAP_URL,
@@ -36,8 +37,8 @@ const isCjkLocale = computed(() => locale.value.startsWith('zh') || locale.value
 const listSep = computed(() => (isCjkLocale.value ? '、' : ', '))
 const noteColon = computed(() => (isCjkLocale.value ? '：' : ': '))
 
-const tid = computed(() => String(route.params.id))
-const mid = computed(() => String(route.params.matchId))
+const tid = ref(String(route.params.id))
+const mid = ref(String(route.params.matchId))
 const backTo = computed(() => ({ name: 'console-bracket', params: { id: tid.value } }))
 const publicTo = computed(() => ({ name: 'match-detail', params: { id: tid.value, matchId: mid.value } }))
 
@@ -73,7 +74,7 @@ const match = ref<MatchDetail | null>(null)
 const loading = ref(true)
 const error = ref<Pick<ApiError, 'status' | 'code' | 'message'> | null>(null)
 const lastUpdated = ref<Date | null>(null)
-const myPermissions = ref<string[] | null>(null)
+const { access, allowed } = useWorkspaceAccess(tid.value, 'match')
 const stagePool = ref<MappoolView | null>(null)
 const stagePoolFor = ref<number | null>(null)
 
@@ -84,11 +85,14 @@ const errorTitle = computed(() => {
   return tr('referee.errLoadFailed')
 })
 
+let loadVersion = 0
 async function load({ silent = false } = {}) {
+  const version = ++loadVersion
   if (!silent) loading.value = true
   try {
     const m = await matchesApi.get(mid.value)
-    if (m && m.tournamentId != null && String(m.tournamentId) !== tid.value) {
+    if (version !== loadVersion) return
+    if (String(m?.id) !== mid.value || String(m.tournamentId) !== tid.value) {
       error.value = { status: 404, code: 'NOT_FOUND', message: tr('referee.errNotInTournament') }
       match.value = null
       return
@@ -99,12 +103,13 @@ async function load({ silent = false } = {}) {
     if (!importForm.touched) importForm.mpLink = m?.mpLink || ''
     loadStagePool()
   } catch (e) {
+    if (version !== loadVersion) return
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !match.value) error.value = err
     else ElMessage.error(describeError(err, tr('referee.refreshFailed')))
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -121,17 +126,7 @@ async function loadStagePool() {
   }
 }
 
-async function loadPermissions() {
-  try {
-    const t = await tournamentsApi.get(tid.value)
-    myPermissions.value = Array.isArray(t?.myPermissions) ? t.myPermissions : null
-  } catch {
-    myPermissions.value = null
-  }
-}
-const canAct = computed(
-  () => !myPermissions.value || myPermissions.value.includes('match') || myPermissions.value.includes('manage'),
-)
+const canAct = computed(() => allowed() && !!match.value)
 
 /* ------------------------------------------------------------ derived */
 const m = computed(() => match.value)
@@ -213,6 +208,7 @@ async function run<T>(
   successText: string | ((result: T) => string),
   { onError }: { onError?: (error: ApiError) => boolean } = {},
 ): Promise<{ ok: true; data: T } | { ok: false; error?: ApiError }> {
+  if (busy.value || !canAct.value || !allowed()) return { ok: false }
   busy.value = key
   try {
     const res = await fn()
@@ -225,8 +221,7 @@ async function run<T>(
     ElMessage.error(describeError(err))
     return { ok: false, error: err }
   } finally {
-    busy.value = ''
-    await load({ silent: true })
+    try { await load({ silent: true }) } finally { busy.value = '' }
   }
 }
 
@@ -375,6 +370,7 @@ function scoresInvalid(a: number | null | undefined, b: number | null | undefine
   return bad(a) || bad(b)
 }
 async function submitGame() {
+  if (busy.value || !gameDialog.open || !isLive.value) return
   const d = gameDialog
   d.error = ''
   let beatmapId = null
@@ -507,7 +503,7 @@ function suggestNextActor() {
   return last.side === 1 ? e2.value.entrantId : e1.value.entrantId
 }
 watch(
-  () => [banPicks.value.length, e1.value?.entrantId, e2.value?.entrantId],
+  [() => JSON.stringify(banPicks.value), () => e1.value?.entrantId, () => e2.value?.entrantId],
   () => {
     bpForm.actionOrder = nextOrder.value
     bpForm.entrantId = suggestNextActor()
@@ -621,20 +617,8 @@ function sideLetter(side?: number) {
   return side === 1 ? 'A' : side === 2 ? 'B' : '—'
 }
 
-watch(
-  mid,
-  () => {
-    match.value = null
-    stagePool.value = null
-    stagePoolFor.value = null
-    importForm.summary = null
-    importForm.touched = false
-    finalizeError.value = ''
-    load()
-    loadPermissions()
-  },
-  { immediate: true },
-)
+load()
+access.run()
 </script>
 
 <template>
@@ -643,6 +627,8 @@ watch(
       <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">{{ tr('referee.backToBracket') }}</TmButton>
       <span class="tm-eyebrow">CONSOLE / REFEREE · MATCH #{{ mid }}</span>
     </nav>
+
+    <ErrorState v-if="access.error.value" compact :error="access.error.value" @retry="access.run()" />
 
     <div v-if="loading && !match" class="stack">
       <LoadingSkeleton variant="block" :height="220" />
@@ -665,7 +651,7 @@ watch(
           </p>
         </div>
         <div class="cluster">
-          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">{{ tr('common.refresh') }}</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true }); access.run()">{{ tr('common.refresh') }}</TmButton>
           <TmButton variant="secondary" size="sm" icon-left="external" :to="publicTo">{{ tr('console.bracket.publicMatch') }}</TmButton>
         </div>
       </div>

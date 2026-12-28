@@ -172,6 +172,14 @@ function resolveUrl(path: string) {
   return `${API_BASE}${p}`
 }
 
+// Capture the auth generation when a request starts, before any session change.
+let unauthorized: (() => void) | undefined
+let omitSession = false
+export function bindSession(onUnauthorized?: () => void, localLogout = false) {
+  unauthorized = onUnauthorized
+  omitSession = localLogout
+}
+
 /**
  * Core request function.
  *
@@ -199,23 +207,10 @@ export async function request(path: string, options: RequestOptions = {}): Promi
   } = options
 
   const url = `${resolveUrl(path)}${buildQuery(query)}`
+  const handleUnauthorized = unauthorized
   const controller = new AbortController()
   let timedOut = false
   let timer = null
-
-  const onExternalAbort = () => controller.abort()
-  if (signal) {
-    if (signal.aborted) {
-      throw new ApiError({ status: 0, code: 'ABORTED', message: t('errors.codes.ABORTED'), path })
-    }
-    signal.addEventListener('abort', onExternalAbort, { once: true })
-  }
-  if (timeout > 0) {
-    timer = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, timeout)
-  }
 
   const finalHeaders: Record<string, string> = { Accept: 'application/json', ...headers }
   let payload: BodyInit | undefined
@@ -231,17 +226,39 @@ export async function request(path: string, options: RequestOptions = {}): Promi
     }
   }
 
+  const onExternalAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) {
+      throw new ApiError({ status: 0, code: 'ABORTED', message: t('errors.codes.ABORTED'), path })
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+  if (timeout > 0) {
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeout)
+  }
+
   let response
   try {
     response = await fetch(url, {
       method,
-      credentials: 'include',
+      credentials: omitSession && !path.startsWith('/api/auth/') ? 'omit' : 'include',
       headers: finalHeaders,
       body: payload,
       signal: controller.signal,
       cache: 'no-store',
     })
+    if (response.status === 401 && !path.startsWith('/api/auth/') && handleUnauthorized === unauthorized) {
+      handleUnauthorized?.()
+    }
+    if (raw) return response
+    const result = await decodeResponse(response, path)
+    controller.signal.throwIfAborted()
+    return result
   } catch (error) {
+    if (isApiError(error)) throw error
     if (timedOut) {
       throw new ApiError({ status: 0, code: 'TIMEOUT', message: t('errors.codes.TIMEOUT'), path })
     }
@@ -258,9 +275,9 @@ export async function request(path: string, options: RequestOptions = {}): Promi
     if (timer) clearTimeout(timer)
     if (signal) signal.removeEventListener('abort', onExternalAbort)
   }
+}
 
-  if (raw) return response
-
+async function decodeResponse(response: Response, path: string) {
   if (response.status === 204 || response.status === 205) return null
 
   const contentType = response.headers.get('content-type') || ''
@@ -277,7 +294,7 @@ export async function request(path: string, options: RequestOptions = {}): Promi
       }
     }
   } else {
-    const text = await response.text().catch(() => '')
+    const text = await response.text()
     data = text || null
   }
 
@@ -297,7 +314,7 @@ export async function request(path: string, options: RequestOptions = {}): Promi
     })
   }
 
-  if (parseFailed) {
+  if (parseFailed || (!isJson && data !== null)) {
     throw new ApiError({ status: response.status, code: 'INVALID_RESPONSE', message: t('errors.codes.INVALID_RESPONSE'), path })
   }
   return data

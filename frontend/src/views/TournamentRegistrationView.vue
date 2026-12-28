@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { ApiId } from '@/api'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +9,7 @@ import { registrations as registrationsApi, errorMessage, toApiError } from '@/a
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
 import { useAuthStore } from '@/stores/auth'
-import { formatDateTime, formatDecimal, formatNumber, previewBws, registrationWindowState } from '@/utils/format'
+import { formatDateTime, formatDecimal, formatNumber, previewBws } from '@/utils/format'
 import SectionHeading from '@/components/SectionHeading.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
 import TmButton from '@/components/TmButton.vue'
@@ -42,7 +43,7 @@ watch(
   { immediate: true },
 )
 
-const windowState = computed(() => registrationWindowState(t.value))
+const windowState = useRegistrationWindow(t)
 const isOpen = computed(() => t.value?.status === 'REGISTRATION' && windowState.value === 'open')
 const ACTIVE = ['PENDING', 'APPROVED', 'WAITLISTED']
 const hasActive = computed(() => registration.value && ACTIVE.includes(registration.value.status))
@@ -90,7 +91,7 @@ async function submit() {
   fieldErrors.value = {}
   submitError.value = ''
   const rank = Number(form.rank)
-  if (!Number.isInteger(rank) || rank <= 0) {
+  if (!Number.isInteger(rank) || rank <= 0 || rank > 2147483647) {
     fieldErrors.value = { rank: tr('tournament.registration.rankInvalid') }
     return
   }
@@ -229,7 +230,7 @@ const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPa
             <el-form label-position="top" @submit.prevent="submit">
               <div class="reg__grid">
                 <el-form-item :label="tr('tournament.registration.rankLabel')" :error="fieldErrors.rank" required>
-                  <el-input-number v-model="form.rank" :min="1" :step="1" step-strictly controls-position="right" style="width: 100%" :placeholder="tr('tournament.registration.rankPlaceholder')" />
+                  <el-input-number v-model="form.rank" :max="2147483647" :min="1" :step="1" step-strictly controls-position="right" style="width: 100%" :placeholder="tr('tournament.registration.rankPlaceholder')" />
                 </el-form-item>
                 <el-form-item :label="tr('tournament.registration.badgesLabel')" :error="fieldErrors.badgeCount">
                   <el-input-number v-model="form.badgeCount" :min="0" :max="20" :step="1" step-strictly style="width: 100%" />

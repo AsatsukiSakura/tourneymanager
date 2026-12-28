@@ -36,22 +36,29 @@ const emit = defineEmits(['update:modelValue', 'changed'])
 const { t } = useI18n()
 const isMobile = useIsMobile()
 const req = useAsync((id: ApiId, signal: AbortSignal) => teamsApi.get(id, { signal }))
-const team = computed(() => req.data.value)
+const team = computed(() => {
+  const result = req.data.value
+  return result && result.id === Number(props.teamId) && result.tournamentId === props.tournament.id ? result : null
+})
+let generation = 0
 
 const message = ref('')
 const joining = ref(false)
 const joinError = ref('')
 
 watch(
-  () => [props.modelValue, props.teamId] as const,
+  [() => props.modelValue, () => props.teamId, () => props.tournament.id],
   ([open, id]) => {
+    generation++
+    req.reset()
+    joining.value = false
     if (open && id) {
       message.value = ''
       joinError.value = ''
       req.run(id)
     }
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 const members = computed(() =>
@@ -63,7 +70,7 @@ const RECRUITING = ['DRAFT', 'PENDING', 'WAITLISTED', 'REJECTED']
 
 /** Teams under review are hidden from outsiders (404); a known ID can still receive a join request. */
 const limited = computed(() => !team.value && !!req.error.value && [403, 404].includes(req.error.value.status))
-const targetId = computed(() => (team.value ? team.value.id : props.teamId ? Number(props.teamId) : null))
+const targetId = computed(() => (props.teamId ? Number(props.teamId) : null))
 
 const myRequest = computed(() => {
   if (!targetId.value) return null
@@ -92,20 +99,23 @@ async function join() {
     return
   }
   const id = targetId.value
-  if (!id) return
+  if (!id || joining.value || block.value || !props.modelValue || (!team.value && !limited.value)) return
+  const version = generation
   joining.value = true
   try {
-    await teamsApi.createJoinRequest(id, { message: message.value.trim() || null })
+    await teamsApi.createJoinRequest(id, { tournamentId: props.tournament.id, message: message.value.trim() || null })
+    if (version !== generation) return
     ElMessage.success(t('team.drawer.requestSent'))
     message.value = ''
     emit('changed')
     if (team.value) req.run(id)
   } catch (error) {
+    if (version !== generation) return
     const err = toApiError(error)
     joinError.value = errorMessage(err, t('team.drawer.requestFailed'))
     if (err.status === 409) emit('changed')
   } finally {
-    joining.value = false
+    if (version === generation) joining.value = false
   }
 }
 </script>

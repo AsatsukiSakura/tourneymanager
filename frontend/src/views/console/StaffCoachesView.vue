@@ -95,6 +95,7 @@ const reviewing = ref(false)
 const reviewError = ref('')
 
 function actionsFor(row: CoachRegistrationView) {
+  if (t.value?.draftFinalized && row.status === 'APPROVED') return []
   const edges = REVIEW_EDGES[row.status] || []
   return REVIEW_ACTIONS.filter((a) => edges.includes(a.status))
 }

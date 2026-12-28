@@ -5,13 +5,13 @@ import type {
   BrGameView,
   BrMapSource,
   BrOverviewView,
-  BrRoomDetailView,
   BrScoringFormula,
 } from '@/api/types'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { battleRoyale as brApi } from '@/api'
+import { useBrRoom } from '@/composables/useBrRoom'
 import { useAsync } from '@/composables/useAsync'
 import { confirmAction, toastError, useConsole } from '@/components/console/consoleContext'
 import {
@@ -38,16 +38,13 @@ const { t: tr } = useI18n()
 const c = useConsole()
 const tid = computed(() => c.id.value)
 const enabled = computed(() => c.isBattleRoyale.value)
-const canWrite = computed(() => (c.can('bracket') || c.can('match')) && !c.isArchived.value)
+const canWrite = computed(() => c.can('match') && !c.isArchived.value)
 const canConfig = computed(() => c.can('bracket') && !c.isArchived.value)
 
 const overviewReq = useAsync((id: ApiId, signal: AbortSignal) => brApi.overview(id, { signal }))
-const roomReq = useAsync((args: { tid: ApiId; roomId: ApiId }, signal: AbortSignal) =>
-  brApi.roomDetail(args.tid, args.roomId, { signal }))
+const { activeRoomId, roomReq, room, selectRoom, commitRoom } = useBrRoom(tid)
 
 const overview = computed<BrOverviewView | null>(() => overviewReq.data.value)
-const room = computed<BrRoomDetailView | null>(() => roomReq.data.value)
-const activeRoomId = ref<number | null>(null)
 const showFlowTable = ref(false)
 const busy = ref('')
 
@@ -76,11 +73,11 @@ const newMap = reactive({
   forcedMod: '',
   isFinale: false,
 })
-const scoreDrafts = reactive<Record<number, { rawScore: number; playedMods: string; disconnected: boolean }>>({})
+const scoreDrafts = reactive<Record<number, { rawScore: number | null; playedMods: string; disconnected: boolean; proofNote?: string }>>({})
 
 async function loadOverview() {
   if (!tid.value || !enabled.value) return
-  await overviewReq.run(tid.value)
+  if (!(await overviewReq.run(tid.value)).ok) return
   const ov = overviewReq.data.value
   if (ov) {
     Object.assign(cfgForm, {
@@ -105,32 +102,46 @@ async function loadOverview() {
   }
 }
 
-async function selectRoom(roomId: number) {
-  activeRoomId.value = roomId
-  await roomReq.run({ tid: tid.value, roomId })
-}
-
 watch([tid, enabled], loadOverview, { immediate: true })
 
-const pendingGame = computed<BrGameView | null>(() =>
-  (room.value?.games || []).find((g) => g.status === 'PENDING') || null)
+const editingGameId = ref<number | null>(null)
+const roundGames = computed(() => {
+  const r = room.value
+  return r?.summary.status === 'LIVE'
+    ? r.games.filter(g => g.roundNumber === r.summary.currentRound && g.status !== 'VOID') : []
+})
+const planned = computed(() => room.value?.roundPlans.find(p => p.roundNumber === room.value?.summary.currentRound)?.gamesCount)
+const pendingGame = computed(() => roundGames.value.find(g => g.status === 'PENDING'))
+const scoringGame = computed(() => roundGames.value.find(g => g.id === editingGameId.value) ?? pendingGame.value)
+const canDraw = computed(() => !scoringGame.value && !!planned.value && roundGames.value.length < planned.value)
+const canAdvance = computed(() => !scoringGame.value && !!planned.value && roundGames.value.length === planned.value)
+const aliveStandings = computed(() => (room.value?.standings ?? []).filter(x => x.status === 'ALIVE'))
+const complete = computed(() => aliveStandings.value.length === scoringGame.value?.aliveCount &&
+  aliveStandings.value.every(p => {
+    const draft = scoreDrafts[p.entrantId]
+    return draft && (draft.rawScore == null ? draft.disconnected : Number.isSafeInteger(draft.rawScore) && draft.rawScore >= 0)
+  }))
 
-const aliveStandings = computed(() =>
-  (room.value?.standings || []).filter((x) => x.status === 'ALIVE'))
+const blankMap = { ...newMap }
+watch(activeRoomId, () => {
+  editingGameId.value = null
+  Object.assign(newMap, blankMap)
+}, { flush: 'sync' })
+watch(() => newMap.beatmapId, () => {
+  Object.assign(newMap, { artist: '', title: '', version: '' })
+}, { flush: 'sync' })
 
-watch(
-  [pendingGame, () => room.value?.standings],
-  ([g, standings]) => {
-    if (!g || !standings) return
-    for (const p of standings) {
-      if (p.status !== 'ALIVE') continue
-      if (!scoreDrafts[p.entrantId]) {
-        scoreDrafts[p.entrantId] = { rawScore: 0, playedMods: 'NF', disconnected: false }
-      }
-    }
-  },
-  { immediate: true },
-)
+// A refresh of the same game preserves input. A new game never inherits scores.
+watch([activeRoomId, () => scoringGame.value?.id, () => aliveStandings.value.map(p => p.entrantId).sort().join(',')], () => {
+  for (const key of Object.keys(scoreDrafts)) delete scoreDrafts[Number(key)]
+  const game = scoringGame.value
+  if (!game) return
+  for (const p of aliveStandings.value) {
+    const old = game.scores?.find(s => s.entrantId === p.entrantId)
+    scoreDrafts[p.entrantId] = { rawScore: old?.rawScore ?? null, playedMods: old?.playedMods ?? 'NF',
+      disconnected: old?.disconnected ?? false, proofNote: old?.proofNote }
+  }
+}, { immediate: true })
 
 const flowRows = computed(() => {
   const table = overview.value?.flowTable || {}
@@ -138,6 +149,7 @@ const flowRows = computed(() => {
 })
 
 async function saveConfig() {
+  if (busy.value) return
   busy.value = 'config'
   try {
     await brApi.updateConfig(tid.value, { ...cfgForm })
@@ -151,6 +163,7 @@ async function saveConfig() {
 }
 
 async function createRoom() {
+  if (busy.value) return
   if (!newRoom.code.trim() || !newRoom.name.trim()) return
   busy.value = 'createRoom'
   try {
@@ -174,6 +187,7 @@ async function createRoom() {
 }
 
 async function autoAssign() {
+  if (busy.value) return
   const ok = await confirmAction(tr('br.console.autoAssignConfirm'), tr('br.console.autoAssignBtn'))
   if (!ok) return
   busy.value = 'autoAssign'
@@ -189,12 +203,13 @@ async function autoAssign() {
 }
 
 async function toggleLockPicks() {
+  if (busy.value) return
   if (!room.value) return
   busy.value = 'lock'
   try {
-    roomReq.data.value = await brApi.updateRoom(tid.value, room.value.summary.id, {
+    if (!await commitRoom(brApi.updateRoom(tid.value, room.value.summary.id, {
       selfPicksLocked: !room.value.summary.selfPicksLocked,
-    })
+    }))) return
   } catch (e) {
     toastError(e)
   } finally {
@@ -203,12 +218,13 @@ async function toggleLockPicks() {
 }
 
 async function togglePublishFixed() {
+  if (busy.value) return
   if (!room.value) return
   busy.value = 'publish'
   try {
-    roomReq.data.value = await brApi.updateRoom(tid.value, room.value.summary.id, {
+    if (!await commitRoom(brApi.updateRoom(tid.value, room.value.summary.id, {
       fixedMapsPublished: !room.value.summary.fixedMapsPublished,
-    })
+    }))) return
   } catch (e) {
     toastError(e)
   } finally {
@@ -217,10 +233,11 @@ async function togglePublishFixed() {
 }
 
 async function addMap() {
+  if (busy.value) return
   if (!room.value || !newMap.beatmapId) return
   busy.value = 'addMap'
   try {
-    roomReq.data.value = await brApi.addMap(tid.value, room.value.summary.id, {
+    if (!await commitRoom(brApi.addMap(tid.value, room.value.summary.id, {
       source: newMap.source,
       ownerEntrantId: newMap.source === 'SELF_PICK' ? newMap.ownerEntrantId ?? null : null,
       beatmapId: Math.trunc(newMap.beatmapId),
@@ -232,7 +249,7 @@ async function addMap() {
       forcedMod: newMap.forcedMod.trim(),
       isFinale: newMap.source === 'HOST_FIXED' && newMap.isFinale,
       approved: true,
-    })
+    }))) return
     newMap.beatmapId = undefined
     newMap.artist = ''
     newMap.title = ''
@@ -248,46 +265,60 @@ async function addMap() {
 }
 
 async function removeMap(mapId: number) {
+  if (busy.value) return
   if (!room.value) return
+  busy.value = 'removeMap'
   try {
-    roomReq.data.value = await brApi.deleteMap(tid.value, room.value.summary.id, mapId)
+    if (!await commitRoom(brApi.deleteMap(tid.value, room.value.summary.id, mapId))) return
   } catch (e) {
     toastError(e)
+  } finally {
+    busy.value = ''
   }
 }
 
 async function editPp(entrantId: number, current: number | null) {
+  if (busy.value) return
   if (!room.value) return
-  const roomId = room.value.summary.id
+  busy.value = 'pp'
+  const target = room.value
+  const roomId = target.summary.id
   try {
     const { value } = await ElMessageBox.prompt(tr('br.console.editPp'), 'PP', {
       inputValue: current?.toString() ?? '',
       inputPattern: /^[0-9]{1,8}(?:[.][0-9]{1,2})?$/,
       inputErrorMessage: '0 – 99999999.99',
     })
-    const updated = await brApi.updatePlayer(tid.value, roomId, entrantId, { ppSnapshot: Number(value) })
-    if (room.value?.summary.id === roomId) roomReq.data.value = updated
+    if (room.value !== target) return
+    await commitRoom(brApi.updatePlayer(tid.value, roomId, entrantId, { ppSnapshot: Number(value) }))
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') toastError(e)
+  } finally {
+    busy.value = ''
   }
 }
 
 async function toggleCheckIn(entrantId: number, checkedIn: boolean) {
+  if (busy.value) return
   if (!room.value) return
+  busy.value = 'toggleCheckIn'
   try {
-    roomReq.data.value = await brApi.updatePlayer(tid.value, room.value.summary.id, entrantId, { checkedIn })
+    if (!await commitRoom(brApi.updatePlayer(tid.value, room.value.summary.id, entrantId, { checkedIn }))) return
   } catch (e) {
     toastError(e)
+  } finally {
+    busy.value = ''
   }
 }
 
 async function startRoom() {
-  if (!room.value) return
+  const target = room.value
+  if (!target || busy.value) return
   const ok = await confirmAction(tr('br.console.startConfirm'), tr('br.console.startBtn'))
-  if (!ok) return
+  if (!ok || busy.value || !room.value || room.value !== target) return
   busy.value = 'start'
   try {
-    roomReq.data.value = await brApi.startRoom(tid.value, room.value.summary.id)
+    if (!await commitRoom(brApi.startRoom(tid.value, room.value.summary.id))) return
     ElMessage.success(tr('br.console.started'))
     await overviewReq.run(tid.value)
   } catch (e) {
@@ -298,10 +329,11 @@ async function startRoom() {
 }
 
 async function drawNext() {
-  if (!room.value) return
+  if (busy.value) return
+  if (!room.value || !canDraw.value) return
   busy.value = 'draw'
   try {
-    roomReq.data.value = await brApi.drawNext(tid.value, room.value.summary.id)
+    if (!await commitRoom(brApi.drawNext(tid.value, room.value.summary.id))) return
     ElMessage.success(tr('br.console.drawn'))
   } catch (e) {
     toastError(e)
@@ -311,16 +343,19 @@ async function drawNext() {
 }
 
 async function submitScores() {
-  if (!room.value || !pendingGame.value) return
+  if (busy.value) return
+  if (!room.value || !scoringGame.value || !complete.value) return
   busy.value = 'scores'
   try {
     const scores = aliveStandings.value.map((p) => ({
       entrantId: p.entrantId,
-      rawScore: Number(scoreDrafts[p.entrantId]?.rawScore || 0),
+      rawScore: scoreDrafts[p.entrantId].rawScore ?? 0,
+      proofNote: scoreDrafts[p.entrantId].proofNote,
       playedMods: scoreDrafts[p.entrantId]?.playedMods || 'NF',
       disconnected: Boolean(scoreDrafts[p.entrantId]?.disconnected),
     }))
-    roomReq.data.value = await brApi.saveScores(tid.value, room.value.summary.id, pendingGame.value.id, { scores })
+    if (!await commitRoom(brApi.saveScores(tid.value, room.value.summary.id, scoringGame.value.id, { scores }))) return
+    editingGameId.value = null
     ElMessage.success(tr('br.console.scoresSaved'))
   } catch (e) {
     toastError(e)
@@ -329,13 +364,32 @@ async function submitScores() {
   }
 }
 
+async function voidGame(game: BrGameView) {
+  const target = room.value
+  if (!target || busy.value) return
+  const ok = await confirmAction(tr('audit.voidConfirm', { code: target.summary.code, game: game.gameIndex }), tr('audit.voidGame'))
+  if (!ok || busy.value || room.value !== target || !roundGames.value.includes(game)) return
+  busy.value = 'void'
+  try {
+    if (await commitRoom(brApi.saveScores(tid.value, target.summary.id, game.id, { voidGame: true }))) {
+      editingGameId.value = null
+    }
+  } catch (e) {
+    toastError(e)
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function advanceRound() {
-  if (!room.value) return
+  const target = room.value
+  if (!target || busy.value) return
   const ok = await confirmAction(tr('br.console.advanceConfirm'), tr('br.console.advanceBtn'))
-  if (!ok) return
+  if (!ok || busy.value || !room.value || room.value !== target) return
+  if (!canAdvance.value) return
   busy.value = 'advance'
   try {
-    roomReq.data.value = await brApi.advanceRound(tid.value, room.value.summary.id)
+    if (!await commitRoom(brApi.advanceRound(tid.value, room.value.summary.id))) return
     ElMessage.success(tr('br.console.advanced'))
     await overviewReq.run(tid.value)
   } catch (e) {
@@ -346,12 +400,14 @@ async function advanceRound() {
 }
 
 async function resetRoom() {
-  if (!room.value) return
-  const ok = await confirmAction(tr('br.console.resetConfirm'), tr('br.console.resetBtn'), { type: 'warning' })
-  if (!ok) return
+  const target = room.value
+  if (!target || busy.value) return
+  const label = target.summary.code + ' · ' + target.summary.name
+  const ok = await confirmAction(label + ' — ' + tr('br.console.resetConfirm'), tr('br.console.resetBtn'), { type: 'warning' })
+  if (!ok || busy.value || !room.value || room.value !== target) return
   busy.value = 'reset'
   try {
-    roomReq.data.value = await brApi.resetRoom(tid.value, room.value.summary.id)
+    if (!await commitRoom(brApi.resetRoom(tid.value, room.value.summary.id))) return
     ElMessage.success(tr('br.console.resetDone'))
     await overviewReq.run(tid.value)
   } catch (e) {
@@ -531,7 +587,9 @@ function fmtZ(v: number | null | undefined) {
         </section>
 
         <!-- Active Room Console -->
-        <template v-if="room">
+        <ErrorState v-if="roomReq.error.value" :error="roomReq.error.value" :title="tr('br.loadError')" @retry="loadOverview" />
+        <LoadingSkeleton v-else-if="roomReq.loading.value && !room" :rows="5" />
+        <template v-else-if="room">
           <section class="panel panel--pad sb__card">
             <div class="sb__card-head">
               <div class="cluster">
@@ -543,7 +601,7 @@ function fmtZ(v: number | null | undefined) {
               </div>
               <div class="cluster">
                 <TmButton v-if="canConfig" variant="secondary" size="sm" :loading="busy === 'publish'" @click="togglePublishFixed">
-                  {{ room.summary.fixedMapsPublished ? tr('br.console.fixedPublished') : tr('br.console.publishFixed') }}
+                  {{ room.summary.fixedMapsPublished ? tr('audit.unpublishFixed') : tr('br.console.publishFixed') }}
                 </TmButton>
                 <TmButton v-if="canConfig" variant="secondary" size="sm" :loading="busy === 'lock'" @click="toggleLockPicks">
                   {{ room.summary.selfPicksLocked ? tr('br.console.picksLocked') : tr('br.console.lockPicks') }}
@@ -551,10 +609,10 @@ function fmtZ(v: number | null | undefined) {
                 <TmButton v-if="canWrite && room.summary.status === 'SETUP'" variant="signal" size="sm" icon-right="arrowRight" :loading="busy === 'start'" @click="startRoom">
                   {{ tr('br.console.startBtn') }}
                 </TmButton>
-                <TmButton v-if="canWrite && room.summary.status === 'LIVE' && !pendingGame" variant="signal" size="sm" icon-left="shuffle" :loading="busy === 'draw'" @click="drawNext">
+                <TmButton v-if="canWrite && canDraw" variant="signal" size="sm" icon-left="shuffle" :loading="busy === 'draw'" @click="drawNext">
                   {{ tr('br.console.drawBtn') }}
                 </TmButton>
-                <TmButton v-if="canWrite && room.summary.status === 'LIVE' && !pendingGame" variant="primary" size="sm" :loading="busy === 'advance'" @click="advanceRound">
+                <TmButton v-if="canWrite && canAdvance" variant="primary" size="sm" :loading="busy === 'advance'" @click="advanceRound">
                   {{ tr('br.console.advanceBtn') }}
                 </TmButton>
                 <TmButton v-if="canConfig && room.summary.status !== 'SETUP'" variant="danger" size="sm" :loading="busy === 'reset'" @click="resetRoom">
@@ -563,15 +621,26 @@ function fmtZ(v: number | null | undefined) {
               </div>
             </div>
 
+            <div v-if="canWrite" class="cluster">
+              <template v-for="game in roundGames" :key="game.id">
+                <TmButton v-if="game.status === 'COMPLETED'" size="sm" :disabled="!!busy || !!pendingGame"
+                  @click="editingGameId = editingGameId === game.id ? null : game.id">
+                  G{{ game.gameIndex }} · {{ editingGameId === game.id ? tr('common.cancel') : tr('common.edit') }}
+                </TmButton>
+                <TmButton size="sm" variant="danger" :disabled="!!busy" @click="voidGame(game)">
+                  G{{ game.gameIndex }} · {{ tr('audit.voidGame') }}
+                </TmButton>
+              </template>
+            </div>
             <!-- Pending Game Referee Scoring Form -->
-            <div v-if="pendingGame && canWrite" class="sb__live-desk">
+            <div v-if="scoringGame && canWrite" class="sb__live-desk" :key="scoringGame.id">
               <div class="sb__live-head">
                 <div class="cluster">
-                  <StatusStamp kind="live" :label="`G${pendingGame.gameIndex}`" size="sm" />
-                  <strong class="break-anywhere">{{ pendingGame.mapArtist }} - {{ pendingGame.mapTitle }} [{{ pendingGame.mapVersion }}]</strong>
-                  <span class="tm-num tm-xs tm-muted">{{ pendingGame.fixedMod }} / +{{ pendingGame.bonusMod }}</span>
+                  <StatusStamp kind="live" :label="`G${scoringGame.gameIndex}`" size="sm" />
+                  <strong class="break-anywhere">{{ scoringGame.mapArtist }} - {{ scoringGame.mapTitle }} [{{ scoringGame.mapVersion }}]</strong>
+                  <span class="tm-num tm-xs tm-muted">{{ scoringGame.fixedMod }} / +{{ scoringGame.bonusMod }}</span>
                 </div>
-                <TmButton variant="primary" size="sm" :loading="busy === 'scores'" @click="submitScores">
+                <TmButton variant="primary" size="sm" :loading="busy === 'scores'" :disabled="!complete || !!busy" @click="submitScores">
                   {{ tr('br.console.saveScoresBtn') }}
                 </TmButton>
               </div>
@@ -705,12 +774,14 @@ function fmtZ(v: number | null | undefined) {
                         <strong class="break-anywhere">{{ m.artist }} - {{ m.title }}</strong>
                         <span class="tm-xs tm-muted"> [{{ m.version }}]</span>
                         <div v-if="m.ruleWarnings.length" class="tm-xs sb__warn">
-                          <TmIcon name="alert" :size="12" /> {{ m.ruleWarnings.join(', ') }}
+                          <TmIcon name="alert" :size="12" /> {{ m.ruleWarnings.map(code => tr('errors.codes.' + code)).join(', ') }}
                         </div>
                       </td>
                       <td class="tm-num tm-xs">{{ m.fixedMod }} / {{ m.forcedMod ? `${m.forcedMod}!` : `+${m.bonusMod}` }}</td>
                       <td>
                         <StatusStamp v-if="m.playedGameIndex != null" kind="success" :label="`R${m.playedInRound} G${m.playedGameIndex}`" size="sm" />
+                        <StatusStamp v-else-if="m.source === 'HOST_FIXED'" :kind="room.summary.fixedMapsPublished ? 'neutral' : 'warning'"
+                          :label="room.summary.fixedMapsPublished ? tr('br.mapRevealed') : tr('br.mapHidden')" size="sm" />
                         <StatusStamp v-else :kind="m.revealed ? 'neutral' : 'warning'" :label="m.revealed ? tr('br.mapRevealed') : tr('br.mapHidden')" size="sm" />
                       </td>
                       <td class="align-right">

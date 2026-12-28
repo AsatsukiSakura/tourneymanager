@@ -54,10 +54,10 @@ async function onCommand(cmd: unknown) {
 }
 
 async function logout() {
-  await auth.logout()
-  ElMessage.success(t('auth.loggedOut'))
+  if (auth.loggingOut) return
+  if (await auth.logout()) ElMessage.success(t('auth.loggedOut'))
+  else ElMessage.warning(t('audit.logoutFailed'))
   menuOpen.value = false
-  if (route.matched.some((r) => r.meta?.requiresAuth)) router.push({ name: 'home' })
 }
 </script>
 

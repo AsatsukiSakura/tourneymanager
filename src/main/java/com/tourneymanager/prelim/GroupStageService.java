@@ -66,7 +66,7 @@ public class GroupStageService {
     public record StandingItem(long entrantId, String displayName, Integer seed, String groupCode, int slotNumber,
                                int rank, int matchesPlayed, int wins, int losses, int closeWins, int closeLosses,
                                int points, int mapsWon, int mapsLost, int mapDiff, QualificationZone zone,
-                               Integer tiebreakOrder, boolean tied, String tiebreakReason) {
+                               Integer tiebreakOrder, Long tieGroup, boolean tied, String tiebreakReason) {
     }
 
     public record GroupMatchItem(long id, long stageId, String stageName, StageType stageType, String groupCode,
@@ -83,7 +83,7 @@ public class GroupStageService {
                                  int winPoints, int closeWinPoints, int closeLossPoints, int lossPoints,
                                  int advanceWbPerGroup, int advanceLbPerGroup, DualMappoolMode dualMappoolMode,
                                  int totalMatches, int completedMatches, boolean readyForBracket,
-                                 boolean hasUnresolvedTies, List<GroupPoolView> groups,
+                                 boolean bracketExists, boolean canReset, boolean hasUnresolvedTies, List<GroupPoolView> groups,
                                  List<EntrantBrief> unassignedEntrants) {
     }
 
@@ -145,7 +145,7 @@ public class GroupStageService {
                         e == null ? null : e.getSeedValue(), r.groupCode(), r.slotNumber(), r.rank(),
                         r.matchesPlayed(), r.wins(), r.losses(), r.closeWins(), r.closeLosses(),
                         r.points(), r.mapsWon(), r.mapsLost(), r.mapDiff(), r.zone(),
-                        r.tiebreakOrder(), r.tied(), r.tiebreakReason()
+                        r.tiebreakOrder(), r.tieGroup(), r.tied(), r.tiebreakReason()
                 ));
             }
             groups.add(new GroupPoolView(code, items, matchesByGroup.getOrDefault(code, List.of()), groupTied));
@@ -164,11 +164,14 @@ public class GroupStageService {
                 && computed.values().stream().noneMatch(QualificationTie::crossesBoundary)
                 && unassigned.isEmpty() && eligible.size() == entries.size()
                 && validGroupSizes(config.getGroupCount(), entries.stream().map(GroupEntry::getGroupCode).toList());
+        boolean bracketExists = matchMapper.countKnockoutByTournament(tournamentId) > 0;
+        boolean canReset = !bracketExists && !tournament.isSeedingStale()
+                && matchMapper.countPlayedBySection(tournamentId, BracketSection.GROUP.name()) == 0;
         return new GroupBoardView(
                 tournamentId, effectiveStatus, config.getGroupCount(), config.getBestOf(),
                 config.getWinPoints(), config.getCloseWinPoints(), config.getCloseLossPoints(), config.getLossPoints(),
                 config.getAdvanceWbPerGroup(), config.getAdvanceLbPerGroup(), config.getDualMappoolMode(),
-                matches.size(), completed, ready, anyTies, groups, unassigned
+                matches.size(), completed, ready, bracketExists, canReset, anyTies, groups, unassigned
         );
     }
 

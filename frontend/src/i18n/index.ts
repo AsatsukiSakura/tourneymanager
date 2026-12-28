@@ -1,9 +1,5 @@
 import { createI18n } from 'vue-i18n'
 import zhCN from './locales/zh-CN.json'
-import zhTW from './locales/zh-TW.json'
-import en from './locales/en.json'
-import ja from './locales/ja.json'
-
 export const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'] as const
 export type Locale = typeof SUPPORTED_LOCALES[number]
 
@@ -71,17 +67,18 @@ export function resolveInitialLocale() {
   return readStoredLocale() || detectNavigatorLocale() || DEFAULT_LOCALE
 }
 
+const loaders = {
+  'zh-TW': () => import('./locales/zh-TW.json'),
+  en: () => import('./locales/en.json'),
+  ja: () => import('./locales/ja.json'),
+}
+
 export const i18n = createI18n({
   legacy: false,
   globalInjection: true,
-  locale: resolveInitialLocale(),
+  locale: DEFAULT_LOCALE,
   fallbackLocale: DEFAULT_LOCALE,
-  messages: {
-    'zh-CN': zhCN,
-    'zh-TW': zhTW,
-    en,
-    ja,
-  },
+  messages: { 'zh-CN': zhCN } as Partial<Record<Locale, typeof zhCN>>,
   missingWarn: import.meta.env.DEV,
   fallbackWarn: import.meta.env.DEV,
 })
@@ -115,8 +112,20 @@ function ensureDisplayFont(locale: Locale) {
   })
 }
 
-export function setI18nLocale(next: unknown) {
+let version = 0
+export async function setI18nLocale(next: unknown) {
+  const token = ++version
   const resolved = normalizeLocale(next) || DEFAULT_LOCALE
+  if (resolved !== DEFAULT_LOCALE && !i18n.global.availableLocales.includes(resolved)) {
+    try {
+      const messages = await loaders[resolved]()
+      i18n.global.setLocaleMessage(resolved, messages.default)
+    } catch {
+      if (token === version) window.alert(t('audit.reload'))
+      return getI18nLocale()
+    }
+  }
+  if (token !== version) return getI18nLocale()
   i18n.global.locale.value = resolved
   if (typeof document !== 'undefined') {
     document.documentElement.lang = resolved

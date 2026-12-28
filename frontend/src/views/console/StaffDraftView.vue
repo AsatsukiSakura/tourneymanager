@@ -64,6 +64,7 @@ const latestPick = computed(() => (picks.value.length ? picks.value[picks.value.
 /* ----------------------------------------------------------- roster size */
 const rosterSize = ref(2)
 const savingSize = ref(false)
+const dirtySize = computed(() => rosterSize.value !== board.value?.rosterSize)
 watch(
   () => board.value?.rosterSize,
   (v) => {
@@ -76,7 +77,7 @@ async function saveRosterSize() {
   savingSize.value = true
   try {
     const res = await draftApi.updateConfig(tid.value, { rosterSize: rosterSize.value })
-    req.data.value = res
+    req.commit(res)
     ElMessage.success(tr('draft.console.rosterSizeSaved', { size: res.rosterSize }))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -154,7 +155,7 @@ async function submitAppoint() {
           teamDescription: appointForm.teamDescription.trim() || '',
         }
     const res = await draftApi.addCaptain(tid.value, payload)
-    req.data.value = res
+    req.commit(res)
     appointDlg.open = false
     ElMessage.success(tr('draft.console.appointSuccess'))
   } catch (error) {
@@ -175,7 +176,7 @@ async function removeCaptain(cap: DraftCaptain) {
   if (!ok) return
   try {
     const res = await draftApi.removeCaptain(tid.value, cap.id)
-    req.data.value = res
+    req.commit(res)
     ElMessage.success(tr('draft.console.removeCaptainSuccess'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -211,7 +212,7 @@ async function saveTeam() {
       teamTag: editForm.teamTag.trim() || null,
       teamDescription: editForm.teamDescription.trim() || '',
     })
-    req.data.value = res
+    req.commit(res)
     editDlg.open = false
     ElMessage.success(tr('draft.teamSaved'))
   } catch (error) {
@@ -253,7 +254,7 @@ async function moveCaptain(index: number, delta: number) {
   ids[target] = tmp
   reordering.value = true
   try {
-    req.data.value = await draftApi.reorder(tid.value, { captainIds: ids })
+    req.commit(await draftApi.reorder(tid.value, { captainIds: ids }))
     ElMessage.success(tr('draft.console.orderUpdated'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -267,7 +268,7 @@ async function applyAutoSort() {
   if (!sortBy) return
   reordering.value = true
   try {
-    req.data.value = await draftApi.reorder(tid.value, { sortBy })
+    req.commit(await draftApi.reorder(tid.value, { sortBy }))
     ElMessage.success(tr('draft.console.orderUpdated'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -284,10 +285,10 @@ async function startDraft() {
     confirmText: tr('draft.console.startBtn'),
     type: 'info',
   })
-  if (!ok) return
+  if (!ok || dirtySize.value || savingSize.value || busy.value || !allReady.value) return
   busy.value = 'start'
   try {
-    req.data.value = await draftApi.start(tid.value)
+    req.commit(await draftApi.start(tid.value))
     ElMessage.success(tr('draft.console.startedToast'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -297,18 +298,24 @@ async function startDraft() {
 }
 
 async function undoPick() {
-  if (!latestPick.value) return
+  if (!latestPick.value || busy.value) return
+  const latestPickId = latestPick.value.id
   const ok = await confirmAction(
     tr('draft.console.undoConfirm', { pick: latestPick.value.pickNumber, name: latestPick.value.pickedUsername }),
     tr('draft.console.undoTitle'),
     { confirmText: tr('draft.console.undoBtn'), type: 'warning' },
   )
-  if (!ok) return
+  if (!ok || busy.value) return
+  if (latestPick.value?.id !== latestPickId) {
+    ElMessage.warning(tr('audit.changed'))
+    return
+  }
   busy.value = 'undo'
   try {
-    req.data.value = await draftApi.undo(tid.value)
+    req.commit(await draftApi.undo(tid.value, latestPickId))
     ElMessage.success(tr('draft.console.undoneToast'))
   } catch (error) {
+    load()
     toastError(error, tr('common.operationFailed'))
   } finally {
     busy.value = ''
@@ -323,7 +330,7 @@ async function completeEarly() {
   if (!ok) return
   busy.value = 'complete'
   try {
-    req.data.value = await draftApi.complete(tid.value)
+    req.commit(await draftApi.complete(tid.value))
     ElMessage.success(tr('draft.console.completedToast'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -340,7 +347,7 @@ async function resetDraft() {
   if (!ok) return
   busy.value = 'reset'
   try {
-    req.data.value = await draftApi.reset(tid.value)
+    req.commit(await draftApi.reset(tid.value))
     ElMessage.success(tr('draft.console.resetToast'))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -350,6 +357,7 @@ async function resetDraft() {
 }
 
 async function finalizeDraft() {
+  if (t.value?.seedingStale || busy.value) return
   const msg = isAfterQualifiers.value
     ? tr('draft.console.finalizeConfirmAfter')
     : tr('draft.console.finalizeConfirmBefore')
@@ -360,7 +368,7 @@ async function finalizeDraft() {
   if (!ok) return
   busy.value = 'finalize'
   try {
-    req.data.value = await draftApi.finalize(tid.value)
+    req.commit(await draftApi.finalize(tid.value))
     ElMessage.success(tr('draft.console.finalizedToast'))
     c.reload()
   } catch (error) {
@@ -390,15 +398,23 @@ async function overridePick(player: DraftPlayer) {
         name: player.username,
       })
     : tr('draft.pickConfirm', { team: currentTurn.value.teamName, name: player.username })
+  const sessionId = board.value?.sessionId
+  if (!sessionId) return
+  const { pickNumber, captainId } = currentTurn.value
   const ok = await confirmAction(
     msg,
     tr('draft.pickConfirmTitle'),
     { confirmText: tr('draft.pickBtn'), type: 'info' },
   )
-  if (!ok) return
+  if (!ok || busy.value) return
+  if (board.value?.sessionId !== sessionId || currentTurn.value?.pickNumber !== pickNumber || currentTurn.value.captainId !== captainId) {
+    ElMessage.warning(tr('audit.changed'))
+    return
+  }
+  req.invalidate()
   busy.value = `pick-${player.registrationId}`
   try {
-    req.data.value = await draftApi.pick(tid.value, player.registrationId)
+    req.commit(await draftApi.pick(tid.value, player.registrationId, { sessionId, pickNumber, captainId }))
     ElMessage.success(tr('draft.pickedToast', { name: player.username }))
   } catch (error) {
     toastError(error, tr('common.operationFailed'))
@@ -440,7 +456,8 @@ async function overridePick(player: DraftPlayer) {
       <ErrorState v-else-if="req.error.value && !board" :title="tr('draft.loadError')" :error="req.error.value" @retry="load" />
 
       <template v-else-if="board">
-        <ConsoleNotice v-if="board.stageReason && !isFinalized" tone="warn" :title="board.stageReason">
+        <ConsoleNotice v-if="t?.seedingStale" tone="warn" :title="tr('audit.stale')" />
+        <ConsoleNotice v-if="board.stageReason && !isFinalized" tone="warn" :title="tr('errors.codes.' + board.stageReason)">
           <template #actions>
             <TmButton size="sm" :to="{ name: 'console-registrations', params: { id: tid } }" icon-right="arrowRight">{{ tr('draft.console.goToRegs') }}</TmButton>
           </template>
@@ -526,6 +543,7 @@ async function overridePick(player: DraftPlayer) {
           </ul>
 
           <div class="cluster">
+            <span v-if="dirtySize" role="status">{{ tr('audit.saveFirst') }}</span>
             <TmButton v-if="canWrite" variant="primary" icon-left="plus" @click="openAppoint">
               {{ isCoachDraft ? tr('draft.console.appointCoach') : tr('draft.console.appointCaptain') }}
             </TmButton>
@@ -533,7 +551,7 @@ async function overridePick(player: DraftPlayer) {
               v-if="canManage"
               variant="signal"
               icon-right="arrowRight"
-              :disabled="!allReady || !stageReady || !!busy"
+              :disabled="dirtySize || savingSize || !allReady || !stageReady || !!busy"
               :loading="busy === 'start'"
               @click="startDraft"
             >
@@ -590,7 +608,7 @@ async function overridePick(player: DraftPlayer) {
               variant="signal"
               size="sm"
               icon-left="check"
-              :disabled="!stageReady || !!busy"
+              :disabled="!stageReady || !!busy || t?.seedingStale"
               :loading="busy === 'finalize'"
               @click="finalizeDraft"
             >

@@ -105,7 +105,7 @@ public class DraftService {
                                   long captainOsuUserId, String captainUsername) {
     }
 
-    public record BoardView(long tournamentId, DraftTiming draftTiming, DraftMode draftMode, DraftStatus status,
+    public record BoardView(long tournamentId, Long sessionId, DraftTiming draftTiming, DraftMode draftMode, DraftStatus status,
                             int teamMinSize, int teamMaxSize, int rosterSize,
                             int currentPickNumber, int totalPicks, int picksMade, int availablePoolCount,
                             boolean stageReady, String stageReason,
@@ -484,13 +484,13 @@ public class DraftService {
     }
 
     @Transactional
-    public BoardView makePick(long tournamentId, long registrationId) {
+    public BoardView makePick(long tournamentId, long registrationId, long sessionId, int pickNumber, long captainId) {
         Tournament tournament = requireDraftTournament(tournamentId);
         AuthUser current = auth.requireAuthUser();
         auth.requireNotArchived(tournament);
         requireStageReady(tournament);
         boolean isManager = auth.hasPermission(tournamentId, current, TournamentAuthService.PERM_MANAGE);
-        makePickInternal(tournament, registrationId, current.id(), isManager);
+        makePickInternal(tournament, registrationId, current.id(), isManager, sessionId, pickNumber, captainId);
         return buildBoard(tournament, current);
     }
 
@@ -506,7 +506,8 @@ public class DraftService {
         recordPick(tournament, session, captains, totalPicks, slot, onClock, registrationId, actorUserId, staffOverride);
     }
 
-    private void makePickInternal(Tournament tournament, long registrationId, long actorUserId, boolean isManager) {
+    private void makePickInternal(Tournament tournament, long registrationId, long actorUserId, boolean isManager,
+                                  long sessionId, int pickNumber, long captainId) {
         long tournamentId = tournament.getId();
         DraftSession session = requireLiveSession(tournamentId);
         List<DraftCaptain> captains = captainMapper.findBySessionId(session.getId());
@@ -521,6 +522,9 @@ public class DraftService {
         SnakeDraftPlan.PickSlot slot = SnakeDraftPlan.slotAt(captains.size(), session.getRosterSize(), mode,
                 session.getCurrentPickNumber());
         DraftCaptain onClock = findCaptainByOrder(captains, slot.draftOrder());
+        if (session.getId() != sessionId || slot.pickNumber() != pickNumber || onClock.getId() != captainId) {
+            throw ApiException.conflict("DRAFT_CHANGED", "选秀顺位已变化，请刷新并重新确认");
+        }
         boolean isOwnTurn = onClock.getUserId().equals(actorUserId);
         if (!isOwnTurn && !isManager) {
             throw ApiException.forbidden("NOT_YOUR_TURN",
@@ -593,7 +597,7 @@ public class DraftService {
     }
 
     @Transactional
-    public BoardView undoLastPick(long tournamentId) {
+    public BoardView undoLastPick(long tournamentId, long latestPickId) {
         Tournament tournament = requireManageReady(tournamentId);
         DraftSession session = sessionMapper.findByTournamentId(tournamentId)
                 .orElseThrow(() -> ApiException.notFound("选秀会话尚未初始化"));
@@ -602,6 +606,9 @@ public class DraftService {
         }
         DraftPick latest = pickMapper.findLatestBySessionId(session.getId())
                 .orElseThrow(() -> ApiException.conflict("NO_PICKS_TO_UNDO", "当前没有可撤销的选人记录"));
+        if (latest.getId() != latestPickId) {
+            throw ApiException.conflict("DRAFT_CHANGED", "最后一手已变化，请刷新并重新确认");
+        }
         pickMapper.deleteById(latest.getId());
         DraftMode mode = draftModeOf(tournament);
         if (mode == DraftMode.COACH) {
@@ -1020,7 +1027,7 @@ public class DraftService {
                 && (canManage || (viewerCaptain != null && viewerCaptain.getId().equals(currentTurn.captainId())));
 
         return new BoardView(
-                tournamentId,
+                tournamentId, session == null ? null : session.getId(),
                 tournament.getDraftTiming() == null ? DraftTiming.BEFORE_QUALIFIERS : tournament.getDraftTiming(),
                 mode,
                 status, min, max, rosterSize, currentPickNumber, totalPicks, picks.size(),
@@ -1078,44 +1085,44 @@ public class DraftService {
     private void requireStageReady(Tournament tournament) {
         String reason = stageBlockReason(tournament);
         if (reason != null) {
-            throw ApiException.conflict("DRAFT_STAGE_BLOCKED", reason);
+            throw ApiException.conflict("DRAFT_STAGE_BLOCKED", "当前赛事阶段不能进行选秀");
         }
     }
 
     private String stageBlockReason(Tournament tournament) {
         if (tournament.getStatus() == TournamentStatus.ARCHIVED) {
-            return "赛事已归档，选秀已只读";
+            return "DRAFT_ARCHIVED";
         }
         if (tournament.getStatus() == TournamentStatus.COMPLETED) {
-            return "赛事已结束，选秀已只读";
+            return "DRAFT_FINISHED";
         }
         boolean hasBracket = bracketMatchMapper.countByTournament(tournament.getId()) > 0;
         DraftTiming timing = tournament.getDraftTiming() == null
                 ? DraftTiming.BEFORE_QUALIFIERS : tournament.getDraftTiming();
         if (timing == DraftTiming.BEFORE_QUALIFIERS) {
             if (tournament.getStatus() == TournamentStatus.DRAFT) {
-                return "请先将赛事推进到报名阶段（REGISTRATION）再进行选秀";
+                return "DRAFT_NEED_REG";
             }
             if (hasBracket) {
-                return "淘汰赛对阵已生成，无法再修改选秀";
+                return "DRAFT_BRACKET";
             }
             if (tournament.getStatus() != TournamentStatus.REGISTRATION
                     && tournament.getStatus() != TournamentStatus.QUALIFIERS) {
-                return "资格赛前选秀仅允许在报名或资格赛阶段操作";
+                return "DRAFT_BEFORE_PHASE";
             }
             return null;
         }
         // AFTER_QUALIFIERS
         if (tournament.getStatus() == TournamentStatus.DRAFT
                 || tournament.getStatus() == TournamentStatus.REGISTRATION) {
-            return "当前为资格赛后选秀模式，请先进入资格赛阶段（QUALIFIERS）再进行选秀";
+            return "DRAFT_NEED_QUAL";
         }
         if (hasBracket) {
-            return "淘汰赛对阵已生成，无法再修改选秀";
+            return "DRAFT_BRACKET";
         }
         if (tournament.getStatus() != TournamentStatus.QUALIFIERS
                 && tournament.getStatus() != TournamentStatus.BRACKET) {
-            return "资格赛后选秀仅允许在资格赛或对阵生成前操作";
+            return "DRAFT_AFTER_PHASE";
         }
         return null;
     }

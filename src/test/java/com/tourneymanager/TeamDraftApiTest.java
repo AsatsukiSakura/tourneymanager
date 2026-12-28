@@ -124,20 +124,24 @@ class TeamDraftApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.code").value("TEAM_SIZE_INVALID"));
 
         // Non-captain and out-of-turn captain rejected.
-        post("/api/tournaments/" + id + "/draft/picks", tokens[2], "{\"registrationId\":" + regIds[3] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[2], draftPick(id, host, regIds[3]))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_YOUR_TURN"));
-        post("/api/tournaments/" + id + "/draft/picks", tokens[1], "{\"registrationId\":" + regIds[3] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[1], draftPick(id, host, regIds[3]))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("NOT_YOUR_TURN"));
 
         // P1: cap1 self-pick regIds[2] -> next is P2 (cap2).
-        post("/api/tournaments/" + id + "/draft/picks", tokens[0], "{\"registrationId\":" + regIds[2] + "}")
+        String stalePick = draftPick(id, host, regIds[3]);
+        post("/api/tournaments/" + id + "/draft/picks", tokens[0], draftPick(id, host, regIds[2]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currentTurn.pickNumber").value(2))
                 .andExpect(jsonPath("$.currentTurn.captainId").value(cap2Id))
                 .andExpect(jsonPath("$.picks[0].staffOverride").value(false));
+        post("/api/tournaments/" + id + "/draft/picks", host, stalePick)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_CHANGED"));
+        String staleUndo = draftUndo(id, host);
 
         // P2: cap2 self-pick regIds[3] -> snake reverse! P3 is cap2 again!
-        post("/api/tournaments/" + id + "/draft/picks", tokens[1], "{\"registrationId\":" + regIds[3] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[1], draftPick(id, host, regIds[3]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currentTurn.pickNumber").value(3))
                 .andExpect(jsonPath("$.currentTurn.captainId").value(cap2Id))
@@ -149,21 +153,23 @@ class TeamDraftApiTest extends ApiTestBase {
         post("/api/tournaments/" + id + "/registrations/" + regIds[2] + "/review", host, "{\"status\":\"WITHDRAWN\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAYER_IN_DRAFT"));
 
+        post("/api/tournaments/" + id + "/draft/picks/undo", host, staleUndo)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_CHANGED"));
         // P3: cap2 picks regIds[4]; undo by host; host override picks regIds[5] (staffOverride=true).
-        post("/api/tournaments/" + id + "/draft/picks", tokens[1], "{\"registrationId\":" + regIds[4] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[1], draftPick(id, host, regIds[4]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currentTurn.pickNumber").value(4));
-        post("/api/tournaments/" + id + "/draft/picks/undo", host, null)
+        post("/api/tournaments/" + id + "/draft/picks/undo", host, draftUndo(id, host))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentTurn.pickNumber").value(3));
-        post("/api/tournaments/" + id + "/draft/picks", host, "{\"registrationId\":" + regIds[5] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", host, draftPick(id, host, regIds[5]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.picks[2].staffOverride").value(true))
                 .andExpect(jsonPath("$.currentTurn.pickNumber").value(4))
                 .andExpect(jsonPath("$.currentTurn.captainId").value(cap1Id));
 
         // P4: cap1 picks regIds[4] -> auto COMPLETED.
-        post("/api/tournaments/" + id + "/draft/picks", tokens[0], "{\"registrationId\":" + regIds[4] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[0], draftPick(id, host, regIds[4]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
@@ -252,7 +258,7 @@ class TeamDraftApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.captains[0].qualifierSeed").value(5));
 
         post("/api/tournaments/" + id + "/draft/start", host, null).andExpect(status().isOk());
-        post("/api/tournaments/" + id + "/draft/picks", tokens[4], "{\"registrationId\":" + regIds[2] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[4], draftPick(id, host, regIds[2]))
                 .andExpect(status().isCreated());
         // Reset back to SETUP, restart, pick again.
         post("/api/tournaments/" + id + "/draft/reset", host, null)
@@ -263,10 +269,10 @@ class TeamDraftApiTest extends ApiTestBase {
 
         post("/api/tournaments/" + id + "/draft/start", host, null).andExpect(status().isOk());
         // Team Four (seed 5) picks player 0 (seed 1) -> avg seed 3.0 -> Team seed 1!
-        post("/api/tournaments/" + id + "/draft/picks", tokens[4], "{\"registrationId\":" + regIds[0] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[4], draftPick(id, host, regIds[0]))
                 .andExpect(status().isCreated());
         // Team FiveSix (seed 6) picks player 3 (seed 4) -> avg seed 5.0 -> Team seed 2!
-        post("/api/tournaments/" + id + "/draft/picks", tokens[5], "{\"registrationId\":" + regIds[3] + "}")
+        post("/api/tournaments/" + id + "/draft/picks", tokens[5], draftPick(id, host, regIds[3]))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
@@ -286,6 +292,12 @@ class TeamDraftApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.entrants.length()").value(2))
                 .andExpect(jsonPath("$.entrants[0].kind").value("TEAM"))
                 .andExpect(jsonPath("$.entrants[0].seed").value(1));
+
+        get("/api/qualifier-sessions/" + sessionId + "/detail", host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.historicalEntrants.length()").value(6))
+                .andExpect(jsonPath("$.historicalEntrants[0].kind").value("PLAYER"));
+        get("/api/tournaments/" + id, host).andExpect(jsonPath("$.draftFinalized").value(true));
 
         // Individual qualifier standings are STILL preserved publicly!
         get("/api/tournaments/" + id + "/seeding?stageId=" + stageId, null)

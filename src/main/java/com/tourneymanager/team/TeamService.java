@@ -53,7 +53,7 @@ public class TeamService {
     public record InviteCommand(Long osuUserId, String username) {
     }
 
-    public record JoinRequestCommand(String message) {
+    public record JoinRequestCommand(long tournamentId, String message) {
     }
 
     public record JoinDecisionCommand(String decision) {
@@ -418,6 +418,7 @@ public class TeamService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public JoinRequestView requestJoin(long teamId, JoinRequestCommand command) {
         Tournament tournament = tournamentService.lockTeamTournament(teamId);
+        if (tournament.getId() != command.tournamentId()) throw ApiException.notFound("队伍不存在");
         Team team = requireTeam(teamId);
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);

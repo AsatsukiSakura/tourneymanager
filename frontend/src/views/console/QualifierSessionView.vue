@@ -4,10 +4,11 @@ import type { SessionUpdateInput } from '@/api/inputs'
 import type { ApiError } from '@/api/client'
 import type { QualifierDetail } from '@/api/types'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import { useWorkspaceAccess } from '@/composables/useWorkspaceAccess'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { qualifiers as qualifiersApi, tournaments as tournamentsApi, toApiError } from '@/api'
+import { qualifiers as qualifiersApi, toApiError } from '@/api'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { OSU_MATCH_URL, qualifierSessionStatusLabel, sortSlots } from '@/utils/labels'
 import { formatDateTime, formatDecimal, formatScore } from '@/utils/format'
@@ -24,8 +25,8 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const wide = useMediaQuery('(min-width: 900px)')
 
-const tid = computed(() => String(route.params.id))
-const sid = computed(() => String(route.params.sessionId))
+const tid = ref(String(route.params.id))
+const sid = ref(String(route.params.sessionId))
 const backTo = computed(() => ({ name: 'console-qualifiers', params: { id: tid.value } }))
 const standingsTo = computed(() => ({ name: 'tournament-standings', params: { id: tid.value } }))
 
@@ -48,7 +49,7 @@ const detail = ref<QualifierDetail | null>(null)
 const loading = ref(true)
 const error = ref<Pick<ApiError, 'status' | 'code' | 'message'> | null>(null)
 const lastUpdated = ref<Date | null>(null)
-const myPermissions = ref<string[] | null>(null)
+const { access, allowed } = useWorkspaceAccess(tid.value, 'qualifier')
 
 const errorTitle = computed(() => {
   const s = error.value?.status
@@ -57,11 +58,14 @@ const errorTitle = computed(() => {
   return t('qualifier.errLoadTitle')
 })
 
+let loadVersion = 0
 async function load({ silent = false } = {}) {
+  const version = ++loadVersion
   if (!silent) loading.value = true
   try {
     const data = await qualifiersApi.detail(sid.value)
-    if (data?.session && data.session.tournamentId != null && String(data.session.tournamentId) !== tid.value) {
+    if (version !== loadVersion) return
+    if (String(data?.session?.id) !== sid.value || String(data.session.tournamentId) !== tid.value) {
       error.value = { status: 404, code: 'NOT_FOUND', message: t('qualifier.errNotInTournament') }
       detail.value = null
       return
@@ -69,28 +73,21 @@ async function load({ silent = false } = {}) {
     detail.value = data
     error.value = null
     lastUpdated.value = new Date()
-    if (!importForm.touched && data?.session?.mpLink) importForm.mpLink = data.session.mpLink
+    if (!importForm.touched) importForm.mpLink = data.session.mpLink ?? ''
   } catch (e) {
+    if (version !== loadVersion) return
     const err = toApiError(e)
     if (err.code === 'ABORTED') return
     if (!silent || !detail.value) error.value = err
     else ElMessage.error(describeError(err, t('qualifier.refreshFailed')))
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
-async function loadPermissions() {
-  try {
-    const t = await tournamentsApi.get(tid.value)
-    myPermissions.value = Array.isArray(t?.myPermissions) ? t.myPermissions : null
-  } catch {
-    myPermissions.value = null
-  }
-}
-const canEdit = computed(
-  () => !myPermissions.value || myPermissions.value.includes('qualifier') || myPermissions.value.includes('manage'),
-)
+const canManageSession = computed(() => allowed() && !!session.value && session.value.status !== 'VOID')
+const locked = computed(() => access.data.value?.draftFinalized && access.data.value.draftTiming === 'AFTER_QUALIFIERS')
+const canEdit = computed(() => canManageSession.value && !locked.value)
 
 const session = computed(() => detail.value?.session || null)
 const slots = computed(() => sortSlots(detail.value?.slots || []))
@@ -102,8 +99,9 @@ const scoreMap = computed(() => {
 })
 const cell = (entrantId: number, slotId: number) => scoreMap.value.get(`${entrantId}:${slotId}`) || null
 
+const historical = computed(() => detail.value?.historicalEntrants ?? [])
 const rows = computed(() =>
-  entrants.value.map((e) => {
+  [...entrants.value, ...historical.value].map((e) => {
     let total = 0
     let filled = 0
     for (const s of slots.value) {
@@ -113,7 +111,7 @@ const rows = computed(() =>
         filled += 1
       }
     }
-    return { ...e, total, filled }
+    return { ...e, total, filled, historical: historical.value.includes(e) }
   }),
 )
 
@@ -133,7 +131,7 @@ const visibleRows = computed(() => {
 const expected = computed(() => entrants.value.length * slots.value.length)
 const filledCount = computed(() => {
   let n = 0
-  for (const r of rows.value) n += r.filled
+  for (const r of rows.value) if (!r.historical) n += r.filled
   return n
 })
 const completion = computed(() => (expected.value ? Math.round((filledCount.value / expected.value) * 100) : 0))
@@ -175,6 +173,7 @@ async function changeStatus(status: SessionTransition) {
       return
     }
   }
+  if (!allowed() || !canEdit.value || statusBusy.value) return
   statusBusy.value = status
   try {
     await qualifiersApi.updateSession(sid.value, { status })
@@ -201,7 +200,7 @@ function openSessionEdit() {
 }
 async function saveSession() {
   const s = session.value
-  if (!s) return
+  if (!s || !canManageSession.value || sessionDialog.saving) return
   const errors: Record<string, string> = {}
   const name = sessionDialog.name.trim()
   if (!name) errors.name = t('qualifier.sessionNameRequired')
@@ -235,12 +234,23 @@ async function saveSession() {
 
 /* ------------------------------------------------------------ import */
 const importForm = reactive({ mpLink: '', touched: false, loading: false, error: '', summary: null as QualifierImportSummary | null })
+watch(() => importForm.mpLink, () => {
+  importForm.error = ''
+  importForm.summary = null
+}, { flush: 'sync' })
 async function runImport() {
+  if (!canEdit.value || importForm.loading) return
   const link = importForm.mpLink.trim()
   importForm.error = ''
   if (!link) {
     importForm.error = t('qualifier.mpRequired')
     return
+  }
+  if (filledCount.value) {
+    try {
+      await ElMessageBox.confirm(t('audit.importOverwrite'), t('qualifier.importTitle'), { type: 'warning' })
+    } catch { return }
+    if (!allowed() || !canEdit.value || importForm.loading || link !== importForm.mpLink.trim()) return
   }
   importForm.loading = true
   try {
@@ -285,6 +295,7 @@ function toFormRow(slot: SlotView, entrantId: number) {
 }
 
 async function openEditor(entrant: QualifierEntrant, focusSlotId: number | null = null) {
+  if (!canEdit.value || editor.open || editorBusy.value || !entrants.value.some(e => e.entrantId === entrant.entrantId)) return
   editor.entrant = entrant
   editor.focusSlotId = focusSlotId
   editor.rows = slots.value.map((s) => toFormRow(s, entrant.entrantId))
@@ -292,6 +303,7 @@ async function openEditor(entrant: QualifierEntrant, focusSlotId: number | null 
   if (focusSlotId) {
     await nextTick()
     setTimeout(() => {
+      if (!allowed() || !editor.open || editor.entrant?.entrantId !== entrant.entrantId) return
       const el = document.getElementById(`qs-edit-${focusSlotId}`)
       if (el) {
         el.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -319,25 +331,39 @@ function validateRow(r: ScoreFormRow) {
   return ''
 }
 
-async function saveRow(r: ScoreFormRow, { reload = true } = {}) {
-  r.error = validateRow(r)
+const editorBusy = computed(() => editor.savingAll || editor.rows.some(r => r.saving || r.deleting))
+
+function snapshot(r: ScoreFormRow) {
+  const { score, accuracy, maxCombo, mods } = r
+  return { r, sessionId: sid.value, entrantId: editor.entrant!.entrantId, slotId: r.slot.id,
+    values: { score, accuracy, maxCombo, mods }, validation: validateRow(r) }
+}
+
+async function saveRow(r: ScoreFormRow) {
+  if (!canEdit.value || editorBusy.value || !editor.entrant || !editor.rows.includes(r)) return
+  await submitRow(snapshot(r), true)
+}
+
+async function submitRow(job: ReturnType<typeof snapshot>, reload = false) {
+  const { r, sessionId, entrantId, slotId, values, validation } = job
+  r.error = validation
   r.saved = false
-  if (r.error || r.score == null || !editor.entrant) return false
+  if (!allowed() || !canEdit.value || validation || values.score == null) return false
   r.saving = true
   const body = {
-    score: r.score,
-    accuracy: r.accuracy != null ? Math.round(r.accuracy * 10000) / 10000 : null,
-    maxCombo: r.maxCombo != null ? r.maxCombo : null,
-    mods: (r.mods || '').trim() ? r.mods.trim().toUpperCase() : null,
+    score: values.score,
+    accuracy: values.accuracy != null ? Math.round(values.accuracy * 10000) / 10000 : null,
+    maxCombo: values.maxCombo ?? null,
+    mods: values.mods.trim().toUpperCase() || null,
   }
   try {
-    const saved = await qualifiersApi.upsertScore(sid.value, editor.entrant.entrantId, r.slot.id, body)
-    r.mods = body.mods || ''
-    r.accuracy = body.accuracy
-    r.original = { score: r.score, accuracy: r.accuracy, maxCombo: r.maxCombo, mods: r.mods }
+    const saved = await qualifiersApi.upsertScore(sessionId, entrantId, slotId, body)
+    if (r.mods === values.mods) r.mods = body.mods || ''
+    if (r.accuracy === values.accuracy) r.accuracy = body.accuracy
+    r.original = { ...body, mods: body.mods || '' }
     r.exists = true
     r.source = saved?.source || 'MANUAL'
-    r.saved = true
+    r.saved = !isDirty(r)
     if (reload) await load({ silent: true })
     return true
   } catch (e) {
@@ -350,26 +376,31 @@ async function saveRow(r: ScoreFormRow, { reload = true } = {}) {
 }
 
 async function saveAll() {
-  const list = dirtyRows.value
+  if (!canEdit.value || editorBusy.value || !editor.entrant) return
+  const list = dirtyRows.value.map(snapshot)
   if (!list.length) return
   editor.savingAll = true
   let ok = 0
-  for (const r of list) {
-    if (await saveRow(r, { reload: false })) ok += 1
+  try {
+    for (const job of list) {
+      if (await submitRow(job)) ok += 1
+    }
+    await load({ silent: true })
+  } finally {
+    editor.savingAll = false
   }
-  editor.savingAll = false
-  await load({ silent: true })
   if (ok === list.length) ElMessage.success(t('qualifier.savedAll', { count: ok }))
   else ElMessage.warning(t('qualifier.savedPartial', { ok, total: list.length }))
 }
 
 function resetRow(r: ScoreFormRow) {
+  if (editorBusy.value) return
   Object.assign(r, { ...r.original, error: '', saved: false })
 }
 
 async function deleteRow(r: ScoreFormRow) {
   const entrant = editor.entrant
-  if (!entrant) return
+  if (!entrant || !canEdit.value || editorBusy.value) return
   if (!r.exists) {
     resetRow(r)
     return
@@ -392,6 +423,7 @@ async function deleteRow(r: ScoreFormRow) {
   } catch {
     return
   }
+  if (!allowed() || !canEdit.value || editorBusy.value || !editor.open || !editor.rows.includes(r)) return
   r.deleting = true
   r.error = ''
   try {
@@ -408,7 +440,8 @@ async function deleteRow(r: ScoreFormRow) {
 }
 
 async function closeEditor(done?: () => void) {
-  if (anyDirty.value && !editor.savingAll) {
+  if (editorBusy.value) return
+  if (anyDirty.value) {
     try {
       await ElMessageBox.confirm(t('qualifier.closeDirtyConfirm'), t('common.discardChanges'), {
         confirmButtonText: t('common.discardChanges'),
@@ -423,7 +456,8 @@ async function closeEditor(done?: () => void) {
   else editor.open = false
 }
 
-onBeforeRouteLeave(async () => {
+async function guardLeave() {
+  if (editorBusy.value) return false
   if (!editor.open || !anyDirty.value) return true
   try {
     await ElMessageBox.confirm(t('qualifier.leaveDirtyConfirm'), t('common.discardChanges'), {
@@ -435,7 +469,9 @@ onBeforeRouteLeave(async () => {
   } catch {
     return false
   }
-})
+}
+onBeforeRouteLeave(guardLeave)
+onBeforeRouteUpdate((to, from) => to.path === from.path || guardLeave())
 
 /* ------------------------------------------------------------- misc */
 const expandedCards = ref(new Set<number>())
@@ -450,18 +486,8 @@ function accText(v: number | null | undefined) {
   return v === null || v === undefined ? '' : `${formatDecimal(v, 2)}%`
 }
 
-watch(
-  sid,
-  () => {
-    detail.value = null
-    importForm.summary = null
-    importForm.touched = false
-    importForm.mpLink = ''
-    load()
-    loadPermissions()
-  },
-  { immediate: true },
-)
+load()
+access.run()
 </script>
 
 <template>
@@ -470,6 +496,8 @@ watch(
       <TmButton variant="link" size="sm" icon-left="arrowLeft" :to="backTo">{{ t('qualifier.backToQualifiers') }}</TmButton>
       <span class="tm-eyebrow">CONSOLE / QUALIFIER SESSION · #{{ sid }}</span>
     </nav>
+
+    <ErrorState v-if="access.error.value" compact :error="access.error.value" @retry="access.run()" />
 
     <div v-if="loading && !detail" class="stack">
       <LoadingSkeleton variant="header" />
@@ -498,8 +526,8 @@ watch(
           </div>
         </div>
         <div class="qs-hero__actions">
-          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true })">{{ t('common.refresh') }}</TmButton>
-          <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canEdit || session.status === 'VOID'" @click="openSessionEdit">{{ t('qualifier.editSession') }}</TmButton>
+          <TmButton variant="ghost" size="sm" icon-left="refresh" :loading="loading" @click="load({ silent: true }); access.run()">{{ t('common.refresh') }}</TmButton>
+          <TmButton variant="secondary" size="sm" icon-left="pencil" :disabled="!canManageSession" @click="openSessionEdit">{{ t('qualifier.editSession') }}</TmButton>
           <TmButton
             v-for="tr in transitions"
             :key="tr"
@@ -513,7 +541,8 @@ watch(
         </div>
       </header>
 
-      <p v-if="!canEdit" class="qs-note" role="note">
+      <p v-if="locked" class="qs-note" role="note">{{ t('audit.locked') }}</p>
+      <p v-else-if="!allowed() && !access.loading.value" class="qs-note" role="note">
         <TmIcon name="info" :size="16" /> {{ t('qualifier.noPermNote') }}
       </p>
       <p v-if="session.status === 'VOID'" class="qs-note" role="note">
@@ -557,7 +586,7 @@ watch(
                 v-model="importForm.mpLink"
                 :placeholder="t('qualifier.mpPlaceholder')"
                 clearable
-                :disabled="!canEdit"
+                :disabled="!canEdit || importForm.loading"
                 @input="importForm.touched = true"
               />
             </label>
@@ -600,7 +629,7 @@ watch(
         <EmptyState v-if="!slots.length" icon="music" :title="t('qualifier.emptySlotsTitle')" :description="t('qualifier.emptySlotsDesc')">
           <TmButton size="sm" :to="{ name: 'console-stages', params: { id: tid } }">{{ t('console.qualifiers.goToStages') }}</TmButton>
         </EmptyState>
-        <EmptyState v-else-if="!entrants.length" icon="users" :title="t('qualifier.emptyEntrantsTitle')" :description="t('qualifier.emptyEntrantsDesc')" />
+        <EmptyState v-else-if="!rows.length" icon="users" :title="t('qualifier.emptyEntrantsTitle')" :description="t('qualifier.emptyEntrantsDesc')" />
 
         <template v-else>
           <div class="qs-toolbar">
@@ -635,7 +664,7 @@ watch(
               <tbody>
                 <tr v-for="r in visibleRows" :key="r.entrantId">
                   <th scope="row" class="qs-grid__name">
-                    <span class="qs-grid__entrant break-anywhere">{{ r.displayName }}</span>
+                    <span class="qs-grid__entrant break-anywhere">{{ r.displayName }}{{ r.historical ? ' · ' + t('common.readonly') : '' }}</span>
                     <span class="tm-xs tm-muted tm-num">{{ r.kind === 'TEAM' ? t('common.team') : r.osuUserId ? `#${r.osuUserId}` : '' }}</span>
                   </th>
                   <td v-for="s in slots" :key="s.id" class="qs-grid__cell">
@@ -643,7 +672,7 @@ watch(
                       type="button"
                       class="qs-cell"
                       :class="{ 'is-empty': !cell(r.entrantId, s.id), 'is-mp': cell(r.entrantId, s.id)?.source === 'MP_IMPORT' }"
-                      :disabled="!canEdit"
+                      :disabled="!canEdit || r.historical"
                       :aria-label="t('qualifier.cellAria', { name: r.displayName, slot: s.label, score: cell(r.entrantId, s.id) ? formatScore(cell(r.entrantId, s.id)?.score) : t('qualifier.notEntered') })"
                       @click="openEditor(r, s.id)"
                     >
@@ -662,7 +691,7 @@ watch(
                     <span class="tm-xs tm-muted tm-num" :class="{ 'qs-missing': r.filled < slots.length }">{{ r.filled }}/{{ slots.length }}</span>
                   </td>
                   <td class="qs-grid__act">
-                    <TmButton variant="ghost" size="sm" icon-left="pencil" :disabled="!canEdit" :aria-label="t('qualifier.editRowAria', { name: r.displayName })" @click="openEditor(r)">{{ t('qualifier.editRow') }}</TmButton>
+                    <TmButton variant="ghost" size="sm" icon-left="pencil" :disabled="!canEdit || r.historical" :aria-label="t('qualifier.editRowAria', { name: r.displayName })" @click="openEditor(r)">{{ t('qualifier.editRow') }}</TmButton>
                   </td>
                 </tr>
               </tbody>
@@ -679,7 +708,7 @@ watch(
                 @click="toggleCard(r.entrantId)"
               >
                 <span class="qs-card__name">
-                  <strong class="break-anywhere">{{ r.displayName }}</strong>
+                  <strong class="break-anywhere">{{ r.displayName }}{{ r.historical ? ' · ' + t('common.readonly') : '' }}</strong>
                   <span class="tm-xs tm-muted tm-num" :class="{ 'qs-missing': r.filled < slots.length }">{{ t('qualifier.filledRatio', { filled: r.filled, total: slots.length }) }}</span>
                 </span>
                 <span class="tm-num qs-total">{{ formatScore(r.total) }}</span>
@@ -698,7 +727,7 @@ watch(
                     </span>
                   </li>
                 </ul>
-                <TmButton variant="primary" size="sm" block icon-left="pencil" :disabled="!canEdit" @click="openEditor(r)">{{ t('qualifier.editScoresBtn') }}</TmButton>
+                <TmButton variant="primary" size="sm" block icon-left="pencil" :disabled="!canEdit || r.historical" @click="openEditor(r)">{{ t('qualifier.editScoresBtn') }}</TmButton>
               </div>
             </li>
           </ul>
@@ -758,7 +787,7 @@ watch(
             <span v-if="r.error" class="qs-ed__err" role="alert">{{ r.error }}</span>
             <span v-else-if="r.saved && !isDirty(r)" class="qs-ed__ok"><TmIcon name="check" :size="14" /> {{ t('common.saved') }}</span>
             <span v-else-if="isDirty(r)" class="qs-ed__dirty">{{ t('qualifier.unsaved') }}</span>
-            <TmButton v-if="isDirty(r) && r.exists" variant="ghost" size="sm" @click="resetRow(r)">{{ t('common.reset') }}</TmButton>
+            <TmButton v-if="isDirty(r) && r.exists" variant="ghost" size="sm" :disabled="editorBusy" @click="resetRow(r)">{{ t('common.reset') }}</TmButton>
             <TmButton
               v-if="r.exists"
               variant="danger"
@@ -766,17 +795,17 @@ watch(
               icon-left="close"
               :loading="r.deleting"
               :aria-label="t('qualifier.deleteScoreAria', { slot: r.slot.label })"
-              @click="deleteRow(r)"
+              :disabled="!canEdit || editorBusy" @click="deleteRow(r)"
             >{{ t('common.delete') }}</TmButton>
-            <TmButton variant="secondary" size="sm" :loading="r.saving" :disabled="!isDirty(r) || editor.savingAll" @click="saveRow(r)">{{ t('common.save') }}</TmButton>
+            <TmButton variant="secondary" size="sm" :loading="r.saving" :disabled="!canEdit || !isDirty(r) || editorBusy" @click="saveRow(r)">{{ t('common.save') }}</TmButton>
           </div>
         </li>
       </ul>
       <template #footer>
         <div class="dialog-foot">
           <span class="tm-xs tm-muted">{{ dirtyRows.length ? t('qualifier.pendingSave', { count: dirtyRows.length }) : t('qualifier.noUnsaved') }}</span>
-          <TmButton variant="ghost" @click="closeEditor()">{{ t('common.close') }}</TmButton>
-          <TmButton variant="primary" :loading="editor.savingAll" :disabled="!dirtyRows.length" @click="saveAll">{{ t('qualifier.saveAll') }}</TmButton>
+          <TmButton variant="ghost" :disabled="editorBusy" @click="closeEditor()">{{ t('common.close') }}</TmButton>
+          <TmButton variant="primary" :loading="editor.savingAll" :disabled="!canEdit || editorBusy || !dirtyRows.length" @click="saveAll">{{ t('qualifier.saveAll') }}</TmButton>
         </div>
       </template>
     </el-dialog>

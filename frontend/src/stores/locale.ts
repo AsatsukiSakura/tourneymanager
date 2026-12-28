@@ -5,7 +5,7 @@ import {
   LOCALE_OPTIONS,
   LOCALE_STORAGE_KEY,
   SUPPORTED_LOCALES,
-  getI18nLocale,
+  resolveInitialLocale,
   isLocale,
   normalizeLocale,
   setI18nLocale,
@@ -13,7 +13,7 @@ import {
 import type { Locale } from '@/i18n'
 
 export const useLocaleStore = defineStore('locale', () => {
-  const locale = ref(getI18nLocale())
+  const locale = ref<Locale>(resolveInitialLocale())
   const override = ref<Locale | null>(null)
 
   const effectiveLocale = computed(() => override.value || locale.value)
@@ -21,8 +21,13 @@ export const useLocaleStore = defineStore('locale', () => {
     () => LOCALE_OPTIONS.find((opt) => opt.code === effectiveLocale.value) || LOCALE_OPTIONS[0],
   )
 
-  function apply() {
-    setI18nLocale(effectiveLocale.value)
+  async function apply() {
+    const next = effectiveLocale.value
+    const result = await setI18nLocale(next)
+    if (next === effectiveLocale.value && result !== next) {
+      if (override.value) override.value = result
+      else { locale.value = result; persist(result) }
+    }
   }
 
   function persist(value: Locale) {
@@ -66,10 +71,10 @@ export const useLocaleStore = defineStore('locale', () => {
   }
 
   function init() {
-    apply()
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', onStorage)
     }
+    return apply()
   }
 
   function dispose() {

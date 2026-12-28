@@ -159,10 +159,10 @@ export const draft = {
     request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/order`, { method: 'PUT', body }),
   start: (tournamentId: ApiId) =>
     request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/start`, { method: 'POST' }),
-  pick: (tournamentId: ApiId, registrationId: ApiId) =>
-    request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/picks`, { method: 'POST', body: { registrationId } }),
-  undo: (tournamentId: ApiId) =>
-    request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/picks/undo`, { method: 'POST' }),
+  pick: (tournamentId: ApiId, registrationId: ApiId, turn: { sessionId: number; pickNumber: number; captainId: number }) =>
+    request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/picks`, { method: 'POST', body: { registrationId, ...turn } }),
+  undo: (tournamentId: ApiId, latestPickId: number) =>
+    request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/picks/undo`, { method: 'POST', body: { latestPickId } }),
   complete: (tournamentId: ApiId) =>
     request<DraftBoard>(`/api/tournaments/${enc(tournamentId)}/draft/complete`, { method: 'POST' }),
   reset: (tournamentId: ApiId) =>
@@ -226,7 +226,7 @@ export const teams = {
   leave: (teamId: ApiId) => request<null>(`/api/teams/${enc(teamId)}/leave`, { method: 'POST' }),
   removeMember: (teamId: ApiId, memberId: ApiId) =>
     request<null>(`/api/teams/${enc(teamId)}/members/${enc(memberId)}`, { method: 'DELETE' }),
-  createJoinRequest: (teamId: ApiId, body: { message?: string | null }) =>
+  createJoinRequest: (teamId: ApiId, body: { tournamentId: number; message?: string | null }) =>
     request<JoinRequestView>(`/api/teams/${enc(teamId)}/join-requests`, { method: 'POST', body }),
   listJoinRequests: (teamId: ApiId, opts: EndpointOptions = {}) => request<JoinRequestView[]>(`/api/teams/${enc(teamId)}/join-requests`, opts),
   cancelJoinRequest: (teamId: ApiId, requestId: ApiId) =>

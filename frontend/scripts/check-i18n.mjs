@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -310,6 +310,33 @@ function main() {
     }
   }
 
+  // Include dynamic business messages, even if the same key is missing from all locales.
+  const required = new Set();
+  const java = resolve(__dirname, '../../src/main/java');
+  for (const file of readdirSync(java, { recursive: true }).filter(f => f.endsWith('.java'))) {
+    const src = readFileSync(resolve(java, file), 'utf8');
+    for (const [, code] of src.matchAll(/(?:ApiException\.\w+\(|new ApiException\([^,]+,|throwBadRequest\(|warnings\.add\(|build\(HttpStatus\.\w+,)\s*"([A-Z0-9_]+)"/g)) {
+      required.add('errors.codes.' + code);
+    }
+    if (file.endsWith('DraftService.java') || file.endsWith('ApiExceptionHandler.java')) {
+      for (const [, code] of src.matchAll(/(?:return |-> )"((?:DRAFT|FIELD)_[A-Z_]+)"/g)) required.add('errors.codes.' + code);
+    }
+  }
+  const root = resolve(__dirname, '../src');
+  for (const file of readdirSync(root, { recursive: true }).filter(f => /\.(vue|ts)$/.test(f))) {
+    const src = readFileSync(resolve(root, file), 'utf8');
+    for (const [, key] of src.matchAll(/['"]((?:audit|labels|errors\.codes)\.[\w.]*\w)['"]/g)) required.add(key);
+    if (file.endsWith('api/types.ts') || file.endsWith('api\\types.ts')) {
+      const prefixes = { BrRoomStatus: 'brRoomStatus', BrGameStatus: 'brGameStatus', BrPlayerStatus: 'brPlayerStatus', PrelimStageStatus: 'prelimStatus' };
+      for (const [, name, values] of src.matchAll(/^export type (\w+) = (.*)$/gm)) {
+        if (prefixes[name]) for (const [, value] of values.matchAll(/'(\w+)'/g)) required.add('labels.' + prefixes[name] + '.' + value);
+      }
+    }
+  }
+  for (const locale of LOCALES) {
+    for (const key of required) if (!dicts[locale][key]) errors.push('[' + locale + '] Missing contract key ' + key);
+  }
+  console.log('Checked ' + required.size + ' contract keys.');
   reportAndExit(errors);
 }
 

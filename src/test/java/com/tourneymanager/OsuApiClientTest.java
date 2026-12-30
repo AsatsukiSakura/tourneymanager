@@ -198,7 +198,7 @@ class OsuApiClientTest {
         stub.setDefault("/api/v2/matches/555", StubResponse.json(200, """
                 {"match":{"id":555},
                  "games":[
-                   {"id":1,"beatmap_id":100,"mods":["HD"],"beatmap":{"title":"Song"},
+                   {"id":1,"beatmap_id":100,"start_time":"2026-12-29T11:00:00Z","end_time":"2026-12-29T11:03:30Z","mods":["HD"],"beatmap":{"title":"Song"},
                     "scores":[{"user_id":10,"score":500000,"accuracy":0.9876,"max_combo":800,"pass":true,"mods":[]},
                               {"user_id":20,"score":400000,"accuracy":0.95,"max_combo":700,"pass":false,"mods":[]}]},
                    {"id":2,"beatmap_id":200,"mods":[{"acronym":"DT"},{"acronym":"HR"}],"scores":[]}]}
@@ -209,6 +209,8 @@ class OsuApiClientTest {
         OsuModels.GameInfo first = match.games().get(0);
         assertThat(first.beatmapId()).isEqualTo(100);
         assertThat(first.mods()).isEqualTo("HD");
+        assertThat(first.startTime()).isEqualTo(java.time.Instant.parse("2026-12-29T11:00:00Z"));
+        assertThat(first.endTime()).isEqualTo(java.time.Instant.parse("2026-12-29T11:03:30Z"));
         assertThat(first.scores()).hasSize(2);
         assertThat(first.scores().get(0).accuracy()).isCloseTo(98.76, org.assertj.core.data.Offset.offset(0.001));
         assertThat(first.scores().get(1).pass()).isFalse();

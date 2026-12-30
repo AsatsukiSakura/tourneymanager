@@ -748,7 +748,8 @@ public class TeamService {
     }
 
     private static void requireTeamFormat(Tournament tournament) {
-        if (tournament.getFormat() != TournamentFormat.TEAM_PREMADE) {
+        if (tournament.getFormat() != TournamentFormat.TEAM_PREMADE
+                && tournament.getFormat() != TournamentFormat.ICPC) {
             String message = tournament.getFormat() == TournamentFormat.TEAM_DRAFT
                     ? "该赛事为选秀赛，请通过选秀台管理队伍"
                     : "该赛事为个人赛，不支持战队报名";

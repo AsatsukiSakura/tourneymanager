@@ -3,7 +3,7 @@ import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { ApiId } from '@/api'
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { tournaments as tournamentsApi } from '@/api'
+import { icpc as icpcApi, tournaments as tournamentsApi } from '@/api'
 import { useAsync } from '@/composables/useAsync'
 import { useTournamentContext } from '@/composables/tournamentContext'
 import { formatDate, formatDateTime, formatDecimal, formatNumber } from '@/utils/format'
@@ -34,10 +34,14 @@ const t = computed(() => ctx?.detail.value || null)
 const isTeam = computed(() => !!ctx?.isTeam.value)
 const isPremade = computed(() => !!ctx?.isPremade.value)
 const isDraftFormat = computed(() => !!ctx?.isDraftFormat.value)
+const isIcpc = computed(() => !!ctx?.isIcpc.value)
 
 const staff = useAsync((id: ApiId, signal: AbortSignal) => tournamentsApi.staff(id, { signal }))
+const icpcBoard = useAsync((id: ApiId, signal: AbortSignal) => icpcApi.board(id, false, { signal }))
 function loadStaff() {
-  if (t.value) staff.run(t.value.id)
+  if (!t.value) return
+  staff.run(t.value.id)
+  if (isIcpc.value) icpcBoard.run(t.value.id)
 }
 onMounted(loadStaff)
 
@@ -78,7 +82,32 @@ const facts = computed(() => {
   list.push(
     { k: tr('tournament.overview.factStartDate'), v: d.startDate ? formatDate(d.startDate) : tr('common.tbd'), mono: true },
   )
-  if (d.format !== 'BATTLE_ROYALE') {
+  if (isIcpc.value) {
+    const cfg = icpcBoard.data.value?.config
+    if (cfg) {
+      list.push(
+        {
+          k: tr('tournament.overview.factIcpcWindow'),
+          v: cfg.contestStartAt && cfg.contestEndAt
+            ? `${formatDateTime(cfg.contestStartAt)} → ${formatDateTime(cfg.contestEndAt)}`
+            : tr('tournament.overview.factIcpcDuration', { min: cfg.durationMinutes }),
+          mono: true,
+        },
+        {
+          k: tr('tournament.overview.factIcpcRules'),
+          v: tr('tournament.overview.factIcpcRulesVal', {
+            pass: formatNumber(cfg.passScoreThreshold),
+            solvers: cfg.solversRequired,
+            penalty: formatNumber(cfg.penaltyScoreThreshold),
+            penaltyMin: cfg.wrongAttemptPenaltyMinutes,
+            freeze: cfg.freezeMinutesBeforeEnd,
+            simul: cfg.maxSimultaneousPlayers,
+          }),
+          mono: true,
+        },
+      )
+    }
+  } else if (d.format !== 'BATTLE_ROYALE') {
     list.push({ k: tr('tournament.overview.factSeeding'), v: seedingMethodLabel(d.seedingMethod, tr) })
     if (d.prelimFormat && d.prelimFormat !== 'NONE') {
       list.push({ k: tr('tournament.overview.factPrelim'), v: prelimFormatLabel(d.prelimFormat, tr) })
@@ -146,7 +175,7 @@ const next = computed(() => {
           title: tr('tournament.overview.nextUpcomingTitle'),
           text: tr('tournament.overview.nextUpcomingText'),
           countdown: d.registrationOpensAt,
-          to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
+          to: { name: isPremade.value || isIcpc.value ? 'tournament-teams' : 'tournament-registration', params: p },
           label: tr('tournament.overview.nextUpcomingLabel'),
         }
       }
@@ -160,30 +189,42 @@ const next = computed(() => {
       }
       return {
         title: tr('tournament.overview.nextOpenTitle'),
-        text: isPremade.value
+        text: isPremade.value || isIcpc.value
           ? tr('tournament.overview.nextOpenTeamText')
           : isDraftFormat.value
             ? tr('tournament.overview.nextOpenDraftText')
             : tr('tournament.overview.nextOpenSoloText'),
         countdown: d.registrationClosesAt,
         countdownLabel: tr('tournament.overview.countdownClose'),
-        to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
-        label: isPremade.value
+        to: { name: isPremade.value || isIcpc.value ? 'tournament-teams' : 'tournament-registration', params: p },
+        label: isPremade.value || isIcpc.value
           ? tr('tournament.overview.nextOpenTeamLabel')
           : isDraftFormat.value
             ? tr('tournament.overview.nextOpenDraftLabel')
             : tr('tournament.overview.nextOpenSoloLabel'),
       }
     case 'QUALIFIERS':
+      if (isIcpc.value) {
+        return { title: tr('tournament.overview.nextIcpcLiveTitle'), text: tr('tournament.overview.nextIcpcLiveText'), to: { name: 'tournament-icpc', params: p }, label: tr('tournament.layout.ctaIcpc') }
+      }
       if (isDraftFormat.value && !(d.approvedTeamCount > 0)) {
         return { title: tr('draft.title'), text: tr('tournament.overview.nextDraftQualText'), to: { name: 'tournament-draft', params: p }, label: tr('tournament.layout.ctaDraftBoard') }
       }
       return { title: tr('tournament.overview.nextQualTitle'), text: tr('tournament.overview.nextQualText'), to: { name: 'tournament-standings', params: p }, label: tr('tournament.overview.nextQualLabel') }
     case 'BRACKET':
+      if (isIcpc.value) {
+        return { title: tr('tournament.overview.nextIcpcLiveTitle'), text: tr('tournament.overview.nextIcpcLiveText'), to: { name: 'tournament-icpc', params: p }, label: tr('tournament.layout.ctaIcpc') }
+      }
       return { title: tr('tournament.overview.nextBracketTitle'), text: tr('tournament.overview.nextBracketText'), to: { name: 'tournament-bracket', params: p }, label: tr('tournament.overview.nextBracketLabel') }
     case 'COMPLETED':
+      if (isIcpc.value) {
+        return { title: tr('tournament.overview.nextDoneTitle'), text: tr('tournament.overview.nextIcpcDoneText'), to: { name: 'tournament-icpc', params: p }, label: tr('tournament.layout.ctaIcpc') }
+      }
       return { title: tr('tournament.overview.nextDoneTitle'), text: tr('tournament.overview.nextDoneText'), to: { name: 'tournament-bracket', params: p }, label: tr('tournament.overview.nextDoneLabel') }
     default:
+      if (isIcpc.value) {
+        return { title: tr('tournament.overview.nextArchTitle'), text: tr('tournament.overview.nextArchText'), to: { name: 'tournament-icpc', params: p }, label: tr('tournament.layout.ctaIcpc') }
+      }
       return { title: tr('tournament.overview.nextArchTitle'), text: tr('tournament.overview.nextArchText'), to: { name: 'tournament-bracket', params: p }, label: tr('tournament.overview.nextArchLabel') }
   }
 })

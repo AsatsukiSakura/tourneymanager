@@ -149,8 +149,12 @@ public class BracketService {
         Tournament tournament = tournamentService.lockTournament(tournamentId);
         auth.requirePermission(tournamentId, TournamentAuthService.PERM_BRACKET);
         auth.requireNotArchived(tournament);
-        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE) {
-            throw ApiException.conflict("FORMAT_MISMATCH", "吃鸡缩圈赛不使用淘汰赛对阵");
+        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE
+                || tournament.getFormat() == TournamentFormat.ICPC) {
+            throw ApiException.conflict("FORMAT_MISMATCH",
+                    tournament.getFormat() == TournamentFormat.ICPC
+                            ? "ICPC 赛制不使用淘汰赛对阵"
+                            : "吃鸡缩圈赛不使用淘汰赛对阵");
         }
         if (tournament.getStatus() != TournamentStatus.BRACKET) {
             throw ApiException.conflict("BRACKET_LOCKED", "只有 BRACKET 阶段可以生成淘汰赛对阵");

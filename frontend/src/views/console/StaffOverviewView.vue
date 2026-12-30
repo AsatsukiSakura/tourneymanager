@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BrOverviewView, StageView, QualifierSession, MatchSummary, TournamentStatus } from '@/api/types'
+import type { BrOverviewView, IcpcBoardView, StageView, QualifierSession, MatchSummary, TournamentStatus } from '@/api/types'
 import type { ApiError } from '@/api/client'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -8,6 +8,7 @@ import { ElMessage } from 'element-plus'
 import {
   battleRoyale as battleRoyaleApi,
   bracket as bracketApi,
+  icpc as icpcApi,
   qualifiers as qualifiersApi,
   registrations as registrationsApi,
   stages as stagesApi,
@@ -29,6 +30,7 @@ import {
   draftModeLabel,
   draftTimingLabel,
   formatLabel,
+  icpcStatusLabel,
   prelimFormatLabel,
   seedingMethodLabel,
   tournamentStatusLabel,
@@ -52,6 +54,7 @@ interface StatValues {
   sessions: QualifierSession[]
   matches: MatchSummary[]
   brOverview: BrOverviewView | null
+  icpcBoard: IcpcBoardView | null
   pendingSolo: number
   waitSolo: number
   pendingTeams: number
@@ -79,21 +82,24 @@ async function loadStats() {
   statsLoading.value = true
   const id = tid.value
   const canReview = c.can('review')
-  const premade = c.isPremade.value
+  const premade = c.isPremade.value || c.isIcpc.value
   const br = c.isBattleRoyale.value
+  const isIcpc = c.isIcpc.value
+  const standard = !br && !isIcpc
   const page = { page: 1, size: 1 }
-  const [stages, sessions, matches, brOverview, pendingTeams, waitTeams, pendingSolo, waitSolo] = await Promise.all([
-    !br ? settleStat(stagesApi.list(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
-    !br ? settleStat(qualifiersApi.listSessions(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
-    !br ? settleStat(bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
+  const [stages, sessions, matches, brOverview, icpcBoard, pendingTeams, waitTeams, pendingSolo, waitSolo] = await Promise.all([
+    standard ? settleStat(stagesApi.list(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
+    standard ? settleStat(qualifiersApi.listSessions(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
+    standard ? settleStat(bracketApi.matches(id).then((r) => (Array.isArray(r) ? r : []))) : undefined,
     br ? settleStat(battleRoyaleApi.overview(id)) : undefined,
+    isIcpc ? settleStat(icpcApi.board(id, true)) : undefined,
     canReview && premade ? settleStat(teamsApi.list(id, { ...page, all: true, status: 'PENDING' }).then((r) => r?.total ?? 0)) : undefined,
     canReview && premade ? settleStat(teamsApi.list(id, { ...page, all: true, status: 'WAITLISTED' }).then((r) => r?.total ?? 0)) : undefined,
     canReview && !premade ? settleStat(registrationsApi.list(id, { ...page, status: 'PENDING' }).then((r) => r?.total ?? 0)) : undefined,
     canReview && !premade ? settleStat(registrationsApi.list(id, { ...page, status: 'WAITLISTED' }).then((r) => r?.total ?? 0)) : undefined,
   ])
   if (seq !== statSeq) return
-  stats.value = { stages, sessions, matches, brOverview, pendingTeams, waitTeams, pendingSolo, waitSolo }
+  stats.value = { stages, sessions, matches, brOverview, icpcBoard, pendingTeams, waitTeams, pendingSolo, waitSolo }
   statsLoading.value = false
 }
 
@@ -111,11 +117,13 @@ const sessionsList = computed(() => val('sessions') || [])
 
 const cards = computed(() => {
   const d = t.value
+  const usesTeams = c.isPremade.value || c.isIcpc.value
   const list: {
     key: string
     label: string
     en: string
     value?: number | null
+    displayValue?: string | null
     hint: string
     to: string | null
     public?: boolean
@@ -135,18 +143,77 @@ const cards = computed(() => {
     },
   ]
   if (c.can('review')) {
-    const pend = c.isPremade.value ? 'pendingTeams' : 'pendingSolo'
-    const wait = c.isPremade.value ? 'waitTeams' : 'waitSolo'
+    const pend = usesTeams ? 'pendingTeams' : 'pendingSolo'
+    const wait = usesTeams ? 'waitTeams' : 'waitSolo'
     list.push({
       key: pend,
-      label: c.isPremade.value ? tr('console.overview.statPendingTeams') : tr('console.overview.statPendingSolo'),
+      label: usesTeams ? tr('console.overview.statPendingTeams') : tr('console.overview.statPendingSolo'),
       en: 'PENDING',
       value: val(pend),
       error: stats.value[pend] && !stats.value[pend].ok,
       hint: val(wait) != null ? tr('console.overview.statWaitlist', { count: val(wait) }) : '',
-      to: c.isPremade.value ? 'console-teams' : 'console-registrations',
+      to: usesTeams ? 'console-teams' : 'console-registrations',
       attention: (val(pend) || 0) > 0,
     })
+  }
+  if (c.isIcpc.value) {
+    const board = val('icpcBoard')
+    const icpcErr = stats.value.icpcBoard && !stats.value.icpcBoard.ok
+    const icpcTo = c.can('bracket') || c.can('match') || c.can('mappool') || c.can('view') ? 'console-icpc' : null
+    const problemsCount = board ? board.problems.length : null
+    const boundRooms = board ? board.rooms.filter((r) => !!r.mpLink || r.mpMatchId != null).length : null
+    const totalRooms = board ? board.rooms.length : 0
+    const violations = board ? board.standings.reduce((acc, s) => acc + (s.violationCount || 0), 0) : 0
+    const attemptsCount = board ? board.recentAttempts.length : null
+    list.push(
+      {
+        key: 'icpcStatus',
+        label: tr('console.overview.statIcpcStatus'),
+        en: 'ICPC',
+        displayValue: board ? icpcStatusLabel(board.config.status, tr) : null,
+        error: icpcErr,
+        hint: board
+          ? (board.config.scoreboardFrozen
+              ? tr('console.overview.statIcpcFrozen')
+              : tr('console.overview.statIcpcSolversHint', { n: board.config.solversRequired }))
+          : '',
+        to: icpcTo,
+        attention: board?.config.status === 'LIVE',
+      },
+      {
+        key: 'icpcProblems',
+        label: tr('console.overview.statIcpcProblems'),
+        en: 'PROBLEMS',
+        value: problemsCount,
+        error: icpcErr,
+        hint: board
+          ? (board.config.problemsPublished
+              ? tr('console.overview.statIcpcPublished')
+              : tr('console.overview.statIcpcUnpublished'))
+          : '',
+        to: icpcTo,
+      },
+      {
+        key: 'icpcRooms',
+        label: tr('console.overview.statIcpcRooms'),
+        en: 'ROOMS',
+        value: boundRooms,
+        error: icpcErr,
+        hint: board ? tr('console.overview.statIcpcRoomsHint', { total: totalRooms }) : '',
+        to: icpcTo,
+      },
+      {
+        key: 'icpcAttempts',
+        label: tr('console.overview.statIcpcAttempts'),
+        en: 'ATTEMPTS',
+        value: attemptsCount,
+        error: icpcErr,
+        hint: board ? tr('console.overview.statIcpcViolationsHint', { count: violations }) : '',
+        to: icpcTo,
+        attention: violations > 0,
+      },
+    )
+    return list
   }
   if (c.isBattleRoyale.value) {
     const ov = val('brOverview')
@@ -299,7 +366,7 @@ const shortcuts = computed(() => {
   const list = []
   if (c.can('review')) {
     list.push(
-      c.isPremade.value
+      c.isPremade.value || c.isIcpc.value
         ? { name: 'console-teams', label: tr('console.layout.navTeams'), icon: 'users', text: tr('console.overview.scTeams') }
         : { name: 'console-registrations', label: tr('console.layout.navRegistrations'), icon: 'user', text: tr('console.overview.scRegs') },
     )
@@ -313,13 +380,16 @@ const shortcuts = computed(() => {
   if (c.isBattleRoyale.value && (c.can('bracket') || c.can('match') || c.can('view'))) {
     list.push({ name: 'console-battle-royale', label: tr('console.layout.navBattleRoyale'), icon: 'target', text: tr('console.overview.scBattleRoyale') })
   }
-  if (!c.isBattleRoyale.value && c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
-  if (!c.isBattleRoyale.value && c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
-  if (!c.isBattleRoyale.value && c.hasGroups.value && (c.can('bracket') || c.can('match')))
+  if (c.isIcpc.value && (c.can('bracket') || c.can('match') || c.can('mappool') || c.can('view'))) {
+    list.push({ name: 'console-icpc', label: tr('console.layout.navIcpc'), icon: 'grid', text: tr('console.overview.scIcpc') })
+  }
+  if (!c.isBattleRoyale.value && !c.isIcpc.value && c.can('mappool')) list.push({ name: 'console-stages', label: tr('console.layout.navStages'), icon: 'music', text: tr('console.overview.scStages') })
+  if (!c.isBattleRoyale.value && !c.isIcpc.value && c.can('qualifier')) list.push({ name: 'console-qualifiers', label: tr('console.layout.navQualifiers'), icon: 'target', text: tr('console.overview.scQualifiers') })
+  if (!c.isBattleRoyale.value && !c.isIcpc.value && c.hasGroups.value && (c.can('bracket') || c.can('match')))
     list.push({ name: 'console-groups', label: tr('console.layout.navGroups'), icon: 'grid', text: tr('console.overview.scGroups') })
-  if (!c.isBattleRoyale.value && c.hasSwiss.value && (c.can('bracket') || c.can('match')))
+  if (!c.isBattleRoyale.value && !c.isIcpc.value && c.hasSwiss.value && (c.can('bracket') || c.can('match')))
     list.push({ name: 'console-swiss', label: tr('console.layout.navSwiss'), icon: 'shuffle', text: tr('console.overview.scSwiss') })
-  if (!c.isBattleRoyale.value && (c.can('bracket') || c.can('match')))
+  if (!c.isBattleRoyale.value && !c.isIcpc.value && (c.can('bracket') || c.can('match')))
     list.push({ name: 'console-bracket', label: tr('console.layout.navBracket'), icon: 'bracket', text: tr('console.overview.scBracket') })
   list.push({ name: 'console-roles', label: tr('console.layout.navRoles'), icon: 'shield', text: tr('console.overview.scRoles') })
   if (c.can('obs') || c.can('view')) list.push({ name: 'console-obs', label: tr('console.layout.navObs'), icon: 'broadcast', text: tr('console.overview.scObs') })
@@ -344,7 +414,7 @@ const configRows = computed(() => {
   } else if (c.isPremade.value) {
     rows.push([tr('console.overview.configCoachEnabled'), d.coachEnabled ? tr('tournament.overview.factCoachOn') : tr('tournament.overview.factCoachOff')])
   }
-  if (!c.isBattleRoyale.value) {
+  if (!c.isBattleRoyale.value && !c.isIcpc.value) {
     rows.push([tr('tournament.overview.factSeeding'), seedingMethodLabel(d.seedingMethod, tr)])
     if (d.prelimFormat && d.prelimFormat !== 'NONE') {
       rows.push([tr('tournament.overview.factPrelim'), prelimFormatLabel(d.prelimFormat, tr)])
@@ -383,7 +453,8 @@ watch(() => t.value?.status, (s, prev) => {
         >
           <span class="tm-eyebrow">{{ card.en }}</span>
           <span class="ov__stat-value tm-num">
-            <template v-if="card.value != null">{{ formatNumber(card.value) }}</template>
+            <template v-if="card.displayValue != null">{{ card.displayValue }}</template>
+            <template v-else-if="card.value != null">{{ formatNumber(card.value) }}</template>
             <template v-else-if="statsLoading && !card.error">…</template>
             <template v-else>—</template>
           </span>

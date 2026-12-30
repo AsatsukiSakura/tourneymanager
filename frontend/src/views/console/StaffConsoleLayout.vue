@@ -46,10 +46,11 @@ const canGrantHost = computed(() => roles.value.includes('HOST') || roles.value.
 const isPremade = computed(() => tournament.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => tournament.value?.format === 'TEAM_DRAFT')
 const isBattleRoyale = computed(() => tournament.value?.format === 'BATTLE_ROYALE')
-const isTeam = computed(() => isPremade.value || isDraftFormat.value)
+const isIcpc = computed(() => tournament.value?.format === 'ICPC')
+const isTeam = computed(() => isPremade.value || isDraftFormat.value || isIcpc.value)
 const coachEnabled = computed(() => !!tournament.value?.coachEnabled)
-const hasGroups = computed(() => !isBattleRoyale.value && tournament.value?.prelimFormat === 'GROUP_STAGE')
-const hasSwiss = computed(() => !isBattleRoyale.value && tournament.value?.prelimFormat === 'SWISS')
+const hasGroups = computed(() => !isBattleRoyale.value && !isIcpc.value && tournament.value?.prelimFormat === 'GROUP_STAGE')
+const hasSwiss = computed(() => !isBattleRoyale.value && !isIcpc.value && tournament.value?.prelimFormat === 'SWISS')
 const isArchived = computed(() => tournament.value?.status === 'ARCHIVED')
 
 const ITEMS = computed(() => [
@@ -59,6 +60,7 @@ const ITEMS = computed(() => [
   { name: 'console-teams', label: t('console.layout.navTeams'), en: 'TEAMS', icon: 'users', perm: 'review', premade: true },
   { name: 'console-coaches', label: t('console.layout.navCoaches'), en: 'COACHES', icon: 'flag', perm: ['review', 'manage'], coach: true },
   { name: 'console-battle-royale', label: t('console.layout.navBattleRoyale'), en: 'ROOMS', icon: 'target', perm: ['bracket', 'match', 'view'], br: true },
+  { name: 'console-icpc', label: t('console.layout.navIcpc'), en: 'SCOREBOARD', icon: 'grid', perm: ['bracket', 'match', 'mappool', 'view'], icpc: true },
   { name: 'console-stages', label: t('console.layout.navStages'), en: 'STAGES', icon: 'music', perm: 'mappool', standardOnly: true },
   { name: 'console-qualifiers', label: t('console.layout.navQualifiers'), en: 'QUALIFIERS', icon: 'target', perm: 'qualifier', standardOnly: true },
   { name: 'console-groups', label: t('console.layout.navGroups'), en: 'GROUPS', icon: 'grid', perm: ['bracket', 'match'], groups: true },
@@ -72,12 +74,13 @@ const navItems = computed(() =>
   ITEMS.value.filter((item) => {
     const perms = Array.isArray(item.perm) ? item.perm : [item.perm]
     if (!perms.some((p) => can(p))) return false
-    if (item.individual && isPremade.value) return false
-    if (item.premade && !isPremade.value) return false
+    if (item.individual && (isPremade.value || isIcpc.value)) return false
+    if (item.premade && !isPremade.value && !isIcpc.value) return false
     if (item.draft && !isDraftFormat.value) return false
     if (item.coach && !coachEnabled.value) return false
     if (item.br && !isBattleRoyale.value) return false
-    if (item.standardOnly && isBattleRoyale.value) return false
+    if (item.icpc && !isIcpc.value) return false
+    if (item.standardOnly && (isBattleRoyale.value || isIcpc.value)) return false
     if (item.groups && !hasGroups.value) return false
     if (item.swiss && !hasSwiss.value) return false
     return true
@@ -106,6 +109,7 @@ provideConsoleContext({
   isPremade,
   isDraftFormat,
   isBattleRoyale,
+  isIcpc,
   coachEnabled,
   hasGroups,
   hasSwiss,

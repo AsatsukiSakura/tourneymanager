@@ -35,7 +35,7 @@ class DevDataSeederTest {
     void seedsAllDemoTournamentsIncludingCoachDraftAndPremadeCoachPool() throws Exception {
         mvc.perform(get("/api/tournaments").param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(8));
+                .andExpect(jsonPath("$.total").value(9));
 
         List<Tournament> drafts = tournamentMapper.findPage(true, null, null, null,
                 TournamentFormat.TEAM_DRAFT.name(), null, "id ASC", 0, 20);
@@ -122,10 +122,24 @@ class DevDataSeederTest {
                 .andExpect(jsonPath("$.summary.winnerDisplayName").isNotEmpty())
                 .andExpect(jsonPath("$.games.length()").value(11));
 
+        // Verify ICPC osu! 3h Marathon 2026 (ICPC) 13 maps, freeze privacy & staff reveal.
+        Tournament icpcCup = tournamentMapper.findPage(true, null, null, null, "ICPC", null, "id ASC", 0, 5)
+                .stream().findFirst().orElseThrow();
+        mvc.perform(get("/api/tournaments/" + icpcCup.getId() + "/icpc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.status").value("LIVE"))
+                .andExpect(jsonPath("$.config.scoreboardFrozen").value(true))
+                .andExpect(jsonPath("$.showingFrozenTruth").value(false))
+                .andExpect(jsonPath("$.problems.length()").value(13))
+                .andExpect(jsonPath("$.standings.length()").value(4));
+        mvc.perform(get("/api/tournaments/" + icpcCup.getId() + "/icpc/attempts?includeFrozen=true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].masked").value(true));
+
         // Idempotent re-run does not duplicate tournaments.
         devDataSeeder.seed();
         mvc.perform(get("/api/tournaments").param("size", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(8));
+                .andExpect(jsonPath("$.total").value(9));
     }
 }

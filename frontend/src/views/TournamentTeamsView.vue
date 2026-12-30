@@ -35,8 +35,10 @@ const isMobile = useIsMobile()
 const t = computed(() => ctx?.detail.value || null)
 const tid = computed(() => (t.value ? String(t.value.id) : String(route.params.id || '')))
 const isPremade = computed(() => t.value?.format === 'TEAM_PREMADE')
+const isIcpc = computed(() => t.value?.format === 'ICPC')
+const usesTeams = computed(() => isPremade.value || isIcpc.value)
 const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
-const isSolo = computed(() => !!t.value && !isPremade.value && !isDraftFormat.value)
+const isSolo = computed(() => !!t.value && !usesTeams.value && !isDraftFormat.value)
 const regOpen = computed(() => t.value?.status === 'REGISTRATION')
 const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
 
@@ -47,7 +49,7 @@ const invitations = computed(() => (Array.isArray(mine.data.value?.invitations) 
 const myRequests = computed(() => (Array.isArray(mine.data.value?.joinRequests) ? mine.data.value.joinRequests : []))
 
 function loadMine() {
-  if (t.value && isPremade.value && auth.isAuthenticated) mine.run(t.value.id)
+  if (t.value && usesTeams.value && auth.isAuthenticated) mine.run(t.value.id)
 }
 
 /* ------------------------------------------------------------- browser */
@@ -69,7 +71,7 @@ const filteredTeams = computed(() => {
 })
 
 function loadBrowse() {
-  if (!t.value || !isPremade.value) return
+  if (!t.value || !usesTeams.value) return
   const params: Query = { page: page.value, size: PAGE_SIZE }
   if (recruitingView.value) params.recruiting = true
   browse.run(t.value.id, params)
@@ -127,9 +129,9 @@ watch(drawerOpen, (open) => {
 })
 
 watch(
-  () => [route.query.team, isPremade.value],
-  ([team, premade]) => {
-    if (premade && typeof team === 'string' && /^\d+$/.test(team) && !(drawerOpen.value && String(drawerTeamId.value) === team)) {
+  () => [route.query.team, usesTeams.value],
+  ([team, enabled]) => {
+    if (enabled && typeof team === 'string' && /^\d+$/.test(team) && !(drawerOpen.value && String(drawerTeamId.value) === team)) {
       openTeam(Number(team))
     }
   },
@@ -201,8 +203,8 @@ async function cancelRequest(r: MyJoinRequestView) {
   }
 }
 
-const minSize = computed(() => t.value?.teamMinSize ?? 2)
-const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
+const minSize = computed(() => t.value?.teamMinSize ?? (isIcpc.value ? 3 : 2))
+const maxSize = computed(() => t.value?.teamMaxSize ?? (isIcpc.value ? 3 : 4))
 </script>
 
 <template>
@@ -411,7 +413,7 @@ const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
     </template>
 
     <TeamDetailDrawer
-      v-if="isPremade"
+      v-if="usesTeams"
       v-model="drawerOpen"
       :team-id="drawerTeamId"
       :tournament="t"

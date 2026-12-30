@@ -86,6 +86,12 @@ const tournamentChildren: RouteRecordRaw[] = [
     meta: { titleKey: 'meta.tournamentBattleRoyale', tournamentTab: true },
   },
   {
+    path: 'icpc',
+    name: 'tournament-icpc',
+    component: () => import('@/views/TournamentIcpcView.vue'),
+    meta: { titleKey: 'meta.tournamentIcpc', tournamentTab: true },
+  },
+  {
     path: 'bracket',
     name: 'tournament-bracket',
     component: () => import('@/views/TournamentBracketView.vue'),
@@ -105,6 +111,7 @@ const consoleChildren: RouteRecordRaw[] = [
   { path: 'groups', name: 'console-groups', component: () => import('@/views/console/StaffGroupsView.vue'), meta: { titleKey: 'meta.consoleGroups' } },
   { path: 'swiss', name: 'console-swiss', component: () => import('@/views/console/StaffSwissView.vue'), meta: { titleKey: 'meta.consoleSwiss' } },
   { path: 'battle-royale', name: 'console-battle-royale', component: () => import('@/views/console/StaffBattleRoyaleView.vue'), meta: { titleKey: 'meta.consoleBattleRoyale' } },
+  { path: 'icpc', name: 'console-icpc', component: () => import('@/views/console/StaffIcpcView.vue'), meta: { titleKey: 'meta.consoleIcpc' } },
   { path: 'bracket', name: 'console-bracket', component: () => import('@/views/console/StaffBracketView.vue'), meta: { titleKey: 'meta.consoleBracket' } },
   { path: 'roles', name: 'console-roles', component: () => import('@/views/console/StaffRolesView.vue'), meta: { titleKey: 'meta.consoleRoles' } },
   { path: 'obs', name: 'console-obs', component: () => import('@/views/console/StaffObsView.vue'), meta: { titleKey: 'meta.consoleObs' } },

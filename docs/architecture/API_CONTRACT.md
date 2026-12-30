@@ -39,7 +39,12 @@
 ### 1.4 枚举
 
 - `Ruleset`: `OSU | TAIKO | CATCH | MANIA`
-- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT | BATTLE_ROYALE`
+- `TournamentFormat`: `SOLO_1V1 | TEAM_PREMADE | TEAM_DRAFT | BATTLE_ROYALE | ICPC`
+- `IcpcStatus`: `SETUP | LIVE | COMPLETED`
+- `IcpcAttemptStatus`: `VALID | VIOLATION_MULTI_PLAYER | OUT_OF_WINDOW | VOID`
+- `IcpcAttemptSource`: `MP_IMPORT | MANUAL`
+- `IcpcCellStatus`: `FIRST_BLOOD | SOLVED | FROZEN_PENDING | PARTIAL | ATTEMPTED | UNATTEMPTED`
+- `IcpcAttemptOutcome`: `PASS | NEAR_MISS | FAILED_PENALTY | REDUNDANT | VIOLATION_MULTI_PLAYER | OUT_OF_WINDOW | VOID | FROZEN`
 - `BrScoringFormula`: `MP5_2025 | MP5_2026`
 - `BrFlowPreset`: `CLASSIC_2025 | SUMMER_2026`
 - `BrRoomStatus`: `SETUP | LIVE | COMPLETED`
@@ -592,6 +597,32 @@
 - 存在 LIVE 或 COMPLETED 房间时修改全局配置返回 409 `BR_CONFIG_LOCKED`。已抽出或完赛的赛图禁止修改和删除（`MAP_LOCKED`）。显式指定和自动抽图沿用相同的审核、去重、后续轮固定图及压轴图限制。缺图时返回 `MISSING_FIXED_MAP`、`MISSING_FINALE` 或 `NO_MAPS_AVAILABLE`。
 
 手动录分、导入和作废仅适用于 `LIVE` 房间的当前轮。每局必须按抽图名单为每人提交一条成绩，缺席者可提交零分并设置 `disconnected=true`。MP 导入会为缺失者补断线行。作废局保留记录且不可恢复，补赛使用空出的轮内局号。结算时有效局号必须恰好覆盖 1 至本轮规定局数，每局均须完成。
+
+## 8.6 ICPC 团队图池马拉松（ICPC）
+
+基础路径：`/api/tournaments/{id}/icpc`
+
+- 规则默认值：13 张图（A–M）、180 分钟窗口（如 20:00–23:00）、TS3（允许配置为 TS1 1–16 人）、每队一个 MP 房且同时最多 `maxSimultaneousPlayers=1` 人上机、单图 `≥500,000` 过图、`solversRequired=2` 名不同队员过图即 AC、`<400,000` 失败尝试 `+15` 分钟罚时、`[400,000, 500,000)` 为免罚时安全区、罚时仅对已 AC 题目生效、最后 `freezeMinutesBeforeEnd=60` 分钟封榜。
+- 排名顺序：`solvedCount DESC` → `totalPenaltyMinutes ASC` → `lastSolveMinute ASC` → `entrantId ASC`；每题最早可见 AC 标记 `FIRST_BLOOD`。
+- 公开访问：`problemsPublished=false` 时非 Staff 看不到题面与提交；封榜期间非 Staff（或未传 `includeFrozen=true` 的 Staff）看到的封榜后尝试被遮蔽为 `FROZEN`（分数、准确率、Combo 置空），对应格状态为 `FROZEN_PENDING`。
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `` | 公开（`includeFrozen=true` 仅 Staff） | 完整 ICPC 看板：配置、题目统计与一血、队伍矩阵榜单、MP 房绑定与近期尝试 |
+| PUT | `/config` | HOST/ADMIN/超管 | 更新赛制参数；`SETUP` 后锁定计分与时间窗口（`ICPC_CONFIG_LOCKED`），封榜生效或结束后锁定封榜时长 |
+| POST | `/problems` | MAPPOOLER/HOST/ADMIN | 新增题目（缺曲名/曲师时在事务外拉取 osu! Beatmap 元数据） |
+| POST | `/problems/batch` | MAPPOOLER/HOST/ADMIN | 批量新增题目（最多 26 张 A–Z） |
+| PATCH / DELETE | `/problems/{problemId}` | MAPPOOLER/HOST/ADMIN | 更新/删除题目；开赛或已有尝试后仅允许改气球色与备注（`PROBLEM_LOCKED`） |
+| POST | `/start` | HOST/ADMIN/超管 | `SETUP → LIVE`，自动发布题面、补齐时间窗口与队伍房间 |
+| POST | `/finish` | HOST/ADMIN/超管 | `LIVE → COMPLETED`，可选 `{unfreeze: true}` 同步解封 |
+| POST | `/unfreeze` | HOST/ADMIN/超管 | 一键解封榜单（`LIVE` 或 `COMPLETED`） |
+| POST | `/reset` | HOST/ADMIN/超管 | 清空尝试记录并重置回 `SETUP`（保留配置、题面与房间绑定） |
+| PUT | `/rooms/{entrantId}` | 裁判/管理 或 本队队长 | 绑定/解绑队伍 MP 房间（赛事内唯一，`MP_LINK_IN_USE`） |
+| POST | `/rooms/{entrantId}/import` | HOST/ADMIN/REFEREE | 事务外拉取 MP 事件流，按 `end_time`/`start_time` 分类导入 `VALID` / `VIOLATION_MULTI_PLAYER` / `OUT_OF_WINDOW`，幂等去重 |
+| POST | `/rooms/import-all` | HOST/ADMIN/REFEREE | 批量导入所有已绑定队伍 MP 房，返回单房结果汇总 |
+| GET | `/attempts` | 公开（按发布与封榜规则遮蔽） | 查询尝试流水（支持 `entrantId`、`problemId`、`status`、`includeFrozen`） |
+| POST | `/attempts` | HOST/ADMIN/REFEREE | 人工补录尝试记录（校验窗口与队伍成员） |
+| POST | `/attempts/{attemptId}/void` | HOST/ADMIN/REFEREE | 作废尝试记录（终态，不可恢复） |
 
 ## 9. RBAC 权限矩阵
 

@@ -26,7 +26,7 @@
                   └─► 其他路径 ──► frontend/dist（Vue 3 SPA，history 模式回退 index.html）
 ```
 
-- 后端按业务域分包：`auth`、`user`、`tournament`、`registration`、`coach`、`team`、`draft`、`prelim`、`battleroyale`、`mappool`、`qualifier`、`bracket`、`osu`、`dev`、`common`、`config`。每个域内为 `Entity / Mapper / Service / Controller` 四层；Controller 只做 DTO 校验与转发，所有业务规则、状态流转与鉴权都在 Service 层。
+- 后端按业务域分包：`auth`、`user`、`tournament`、`registration`、`coach`、`team`、`draft`、`prelim`、`battleroyale`、`icpc`、`mappool`、`qualifier`、`bracket`、`osu`、`dev`、`common`、`config`。每个域内为 `Entity / Mapper / Service / Controller` 四层；Controller 只做 DTO 校验与转发，所有业务规则、状态流转与鉴权都在 Service 层。
 - 前端 `frontend/` 独立构建（Vite 8），开发期通过 Vite 代理 `/api` 到后端，生产由 Caddy 同源反代，因此无需 CORS。
 - `maven` 构建产物只含后端；前端产物不进入 JAR（与 MVP 约束一致）。
 
@@ -50,7 +50,8 @@
 
 ### 2.3 Flyway
 
-- `spring.sql.init.mode=never`。Flyway 依次执行 `db/migration/` 下的 V1–V8，后续只追加 V9 及以上版本，禁止修改已发布脚本（`validate-on-migrate=true`）。
+- `spring.sql.init.mode=never`。Flyway 依次执行 `db/migration/` 下的 V1–V9，后续只追加 V10 及以上版本，禁止修改已发布脚本（`validate-on-migrate=true`）。
+- V9 新增 `TournamentFormat.ICPC`（支持 TS1–TS16 队伍人数，默认 TS3）以及 4 张表：`icpc_configs`、`icpc_problems`、`icpc_team_rooms`、`icpc_attempts`。`OsuModels.GameInfo` 同步扩展 `startTime`/`endTime` 解析以支持按 MP 事件时间判定提交分钟数与封榜窗口。
 - V8 将旧房间选手的未核实值移入 `legacy_snapshot`，保留来源 `LEGACY`。同房同人的多条自选图仅保留最大 ID 为有效提交，其余标为归档，原 ID 和所属选手记录保留。有效提交受 `(room_id, owner_entrant_id)` 唯一键约束，固定图的归属为空。
 - V7 将报名、队员快照和赛事上下限的 BWS 扩为 `DECIMAL(12,2)`，弃权备注扩为 503 字符，并记录发布种子的赛段、算法及过期标记。
 - V6 在 `br_game_roster` 保存抽图时的选手名单，主键为 `(game_id, entrant_id)`。升级时只按当前存活名单回填 LIVE 房间当前轮的非作废局，已结算的历史局保留原状。抽图、改分、作废和结算都先锁定房间行。写事务使用 READ COMMITTED 或在首次普通查询前获取行锁，以便读到等待期间已提交的成绩。

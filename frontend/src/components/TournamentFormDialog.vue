@@ -77,7 +77,30 @@ const isEdit = computed(() => props.mode === 'edit')
 const isDraft = computed(() => !isEdit.value || props.tournament?.status === 'DRAFT')
 const isDraftFormat = computed(() => form.format === 'TEAM_DRAFT')
 const isBattleRoyale = computed(() => form.format === 'BATTLE_ROYALE')
-const isTeam = computed(() => form.format === 'TEAM_PREMADE' || form.format === 'TEAM_DRAFT')
+const isIcpc = computed(() => form.format === 'ICPC')
+const isTeam = computed(() => form.format === 'TEAM_PREMADE' || form.format === 'TEAM_DRAFT' || form.format === 'ICPC')
+const teamSizeMinBound = computed(() => (isIcpc.value ? 1 : 2))
+const teamSizePreview = computed(() => {
+  const min = intOrNull(form.teamMinSize)
+  const max = intOrNull(form.teamMaxSize)
+  if (min == null && max == null) return ''
+  return min === max ? `TS${min}` : `TS${min ?? teamSizeMinBound.value}–TS${max ?? min ?? 16}`
+})
+const icpcSolversWarning = computed(() => isIcpc.value && (intOrNull(form.teamMaxSize) ?? 3) < 2)
+
+watch(
+  () => form.format,
+  (fmt, prev) => {
+    if (!props.modelValue || isEdit.value || !prev || fmt === prev) return
+    if (fmt === 'ICPC' && form.teamMinSize === 2 && form.teamMaxSize === 4) {
+      form.teamMinSize = 3
+      form.teamMaxSize = 3
+    } else if (prev === 'ICPC' && form.teamMinSize === 3 && form.teamMaxSize === 3) {
+      form.teamMinSize = 2
+      form.teamMaxSize = 4
+    }
+  },
+)
 
 watch(
   () => props.modelValue,
@@ -140,9 +163,9 @@ function payload(): TournamentInput {
     teamMinSize: isTeam.value ? intOrNull(form.teamMinSize) : null,
     teamMaxSize: isTeam.value ? intOrNull(form.teamMaxSize) : null,
     seedingMethod: form.seedingMethod,
-    prelimFormat: isBattleRoyale.value ? 'NONE' : form.prelimFormat,
+    prelimFormat: isBattleRoyale.value || isIcpc.value ? 'NONE' : form.prelimFormat,
     bracketType: form.bracketType,
-    grandFinalResetEnabled: isBattleRoyale.value || form.bracketType === 'SINGLE_ELIMINATION' ? true : Boolean(form.grandFinalResetEnabled),
+    grandFinalResetEnabled: isBattleRoyale.value || isIcpc.value || form.bracketType === 'SINGLE_ELIMINATION' ? true : Boolean(form.grandFinalResetEnabled),
   }
 }
 
@@ -232,6 +255,9 @@ async function submit() {
           <el-select v-model="form.format" :disabled="!isDraft">
             <el-option v-for="f in FORMATS" :key="f" :label="formatLabel(f, tr)" :value="f" />
           </el-select>
+          <p v-if="isIcpc" class="tm-xs tm-muted tfd__hint">
+            {{ tr('tournament.form.icpcHint') }}
+          </p>
         </el-form-item>
         <el-form-item v-if="isDraftFormat" :label="tr('tournament.form.draftTiming')" :error="fieldErrors.draftTiming">
           <el-select v-model="form.draftTiming" :disabled="!isDraft">
@@ -258,22 +284,22 @@ async function submit() {
         <el-form-item :label="tr('tournament.form.startDate')" :error="fieldErrors.startDate">
           <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" :placeholder="tr('common.pickDate')" style="width: 100%" />
         </el-form-item>
-        <el-form-item v-if="!isBattleRoyale" :label="tr('tournament.form.seedingMethod')" :error="fieldErrors.seedingMethod">
+        <el-form-item v-if="!isBattleRoyale && !isIcpc" :label="tr('tournament.form.seedingMethod')" :error="fieldErrors.seedingMethod">
           <el-select v-model="form.seedingMethod">
             <el-option v-for="key in SEEDING_METHODS" :key="key" :label="seedingMethodLabel(key, tr)" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!isBattleRoyale" :label="tr('tournament.form.prelimFormat')" :error="fieldErrors.prelimFormat">
+        <el-form-item v-if="!isBattleRoyale && !isIcpc" :label="tr('tournament.form.prelimFormat')" :error="fieldErrors.prelimFormat">
           <el-select v-model="form.prelimFormat" :disabled="!isDraft">
             <el-option v-for="key in PRELIM_FORMATS" :key="key" :label="prelimFormatLabel(key, tr)" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!isBattleRoyale" :label="tr('tournament.form.bracketType')" :error="fieldErrors.bracketType">
+        <el-form-item v-if="!isBattleRoyale && !isIcpc" :label="tr('tournament.form.bracketType')" :error="fieldErrors.bracketType">
           <el-select v-model="form.bracketType">
             <el-option v-for="key in BRACKET_TYPES" :key="key" :label="bracketTypeLabel(key, tr)" :value="key" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!isBattleRoyale && form.bracketType !== 'SINGLE_ELIMINATION'" :label="tr('tournament.form.grandFinalReset')">
+        <el-form-item v-if="!isBattleRoyale && !isIcpc && form.bracketType !== 'SINGLE_ELIMINATION'" :label="tr('tournament.form.grandFinalReset')">
           <div class="tfd__switch-field">
             <el-switch v-model="form.grandFinalResetEnabled" />
             <p class="tm-xs tm-muted">{{ tr('tournament.form.grandFinalResetHint') }}</p>
@@ -330,15 +356,21 @@ async function submit() {
       </div>
 
       <div v-if="isTeam" class="tfd__group">
-        <p class="tm-eyebrow">{{ tr('tournament.form.teamSizeGroup') }}</p>
+        <div class="tfd__group-head">
+          <p class="tm-eyebrow">{{ isIcpc ? tr('tournament.form.teamSizeGroupIcpc') : tr('tournament.form.teamSizeGroup') }}</p>
+          <span v-if="isIcpc && teamSizePreview" class="tm-xs tm-num tm-muted">{{ teamSizePreview }}</span>
+        </div>
         <div class="tfd__grid">
           <el-form-item :label="tr('tournament.form.teamMinSize')" :error="fieldErrors.teamMinSize">
-            <el-input-number v-model="form.teamMinSize" :min="2" :max="16" :step="1" step-strictly style="width: 100%" />
+            <el-input-number v-model="form.teamMinSize" :min="teamSizeMinBound" :max="16" :step="1" step-strictly class="tfd__full" />
           </el-form-item>
           <el-form-item :label="tr('tournament.form.teamMaxSize')" :error="fieldErrors.teamMaxSize">
-            <el-input-number v-model="form.teamMaxSize" :min="2" :max="16" :step="1" step-strictly style="width: 100%" />
+            <el-input-number v-model="form.teamMaxSize" :min="teamSizeMinBound" :max="16" :step="1" step-strictly class="tfd__full" />
           </el-form-item>
         </div>
+        <p v-if="icpcSolversWarning" class="tm-xs tfd__warn">
+          {{ tr('tournament.form.icpcSolversWarn') }}
+        </p>
       </div>
 
       <el-alert v-if="serverError" type="error" :title="serverError" :closable="false" show-icon class="tfd__alert" />
@@ -370,8 +402,29 @@ async function submit() {
   border-top: 1px solid var(--border);
 }
 
-.tfd__group > .tm-eyebrow {
+.tfd__group > .tm-eyebrow,
+.tfd__group-head {
   margin-bottom: 10px;
+}
+
+.tfd__group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tfd__full {
+  width: 100%;
+}
+
+.tfd__hint {
+  margin-top: 4px;
+}
+
+.tfd__warn {
+  color: var(--warning-text);
+  margin-top: -6px;
 }
 
 .tfd__alert {

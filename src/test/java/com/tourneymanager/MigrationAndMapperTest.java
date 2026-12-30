@@ -43,8 +43,41 @@ class MigrationAndMapperTest extends ApiTestBase {
     @Test
     void flywayAppliedAllMigrations() {
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
         assertThat(flyway.info().pending()).isEmpty();
+    }
+
+    @Test
+    void icpcConstraintsAllowTs1ForIcpcAndRejectNonIcpcSinglePlayerTeams() {
+        User creator = userService.ensureUser(5099L, "IcpcHost");
+        Tournament icpc = new Tournament();
+        icpc.setName("ICPC TS1");
+        icpc.setRuleset(Ruleset.OSU);
+        icpc.setFormat(TournamentFormat.ICPC);
+        icpc.setStatus(TournamentStatus.DRAFT);
+        icpc.setDescription("");
+        icpc.setTeamMinSize(1);
+        icpc.setTeamMaxSize(1);
+        icpc.setSeedingMethod(SeedingMethod.Z_SCORE);
+        icpc.setBracketType(BracketType.SINGLE_ELIMINATION);
+        icpc.setCreatorUserId(creator.getId());
+        tournamentMapper.insert(icpc);
+        assertThat(tournamentMapper.findById(icpc.getId()).orElseThrow().getFormat()).isEqualTo(TournamentFormat.ICPC);
+
+        Tournament premade = new Tournament();
+        premade.setName("Bad TS1 Premade");
+        premade.setRuleset(Ruleset.OSU);
+        premade.setFormat(TournamentFormat.TEAM_PREMADE);
+        premade.setStatus(TournamentStatus.DRAFT);
+        premade.setDescription("");
+        premade.setTeamMinSize(1);
+        premade.setTeamMaxSize(3);
+        premade.setSeedingMethod(SeedingMethod.Z_SCORE);
+        premade.setBracketType(BracketType.SINGLE_ELIMINATION);
+        premade.setCreatorUserId(creator.getId());
+        assertThatThrownBy(() -> tournamentMapper.insert(premade))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(ex -> assertThat(ex.getMessage()).containsIgnoringCase("ck_tournaments_team_size"));
     }
 
     @Test

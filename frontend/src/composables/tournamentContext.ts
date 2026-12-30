@@ -15,6 +15,7 @@ interface TournamentContext {
   isPremade: Ref<boolean>
   isDraftFormat: Ref<boolean>
   isBattleRoyale: Ref<boolean>
+  isIcpc: Ref<boolean>
   coachEnabled: Ref<boolean>
   hasGroups: Ref<boolean>
   hasSwiss: Ref<boolean>

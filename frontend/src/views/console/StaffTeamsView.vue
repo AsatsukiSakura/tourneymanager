@@ -52,10 +52,12 @@ const filterOptions = computed(() => [
 
 const allowed = computed(() => c.can('review'))
 const isPremade = computed(() => c.isPremade.value)
+const isIcpc = computed(() => c.isIcpc.value)
+const usesTeams = computed(() => isPremade.value || isIcpc.value)
 const isDraftFormat = computed(() => c.isDraftFormat.value)
 const windowOpen = computed(() => reviewWindowOpen(t.value))
-const minSize = computed(() => t.value?.teamMinSize ?? 2)
-const maxSize = computed(() => t.value?.teamMaxSize ?? 4)
+const minSize = computed(() => t.value?.teamMinSize ?? (isIcpc.value ? 3 : 2))
+const maxSize = computed(() => t.value?.teamMaxSize ?? (isIcpc.value ? 3 : 4))
 
 const list = useAsync((id: ApiId, params: Query, signal: AbortSignal) => teamsApi.list(id, params, { signal }))
 const rows = computed(() => (Array.isArray(list.data.value?.items) ? list.data.value.items : []))
@@ -64,7 +66,7 @@ const expanded = ref<number[]>([])
 const details = reactive<Record<string, { loading: boolean; error: ApiError | null; data?: TeamView | null }>>({}) // teamId → { loading, error, data }
 
 function load() {
-  if (!allowed.value || !isPremade.value || !tid.value) return
+  if (!allowed.value || !usesTeams.value || !tid.value) return
   list.run(tid.value, { all: true, status: status.value || undefined, page: page.value, size: PAGE_SIZE })
   // Refresh any expanded team details.
   for (const key of Object.keys(details)) {
@@ -164,7 +166,7 @@ async function confirmReview({ status: target, note }: ReviewDecision) {
   <div class="tv">
     <SectionHeading :index="c.sectionIndex('console-teams', '02')" :eyebrow="tr('console.teams.eyebrow')" :title="tr('console.teams.title')" :description="tr('console.teams.desc')">
       <template #actions>
-        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !isPremade" @click="load">{{ tr('common.refresh') }}</TmButton>
+        <TmButton size="sm" icon-left="refresh" :loading="list.loading.value" :disabled="!allowed || !usesTeams" @click="load">{{ tr('common.refresh') }}</TmButton>
       </template>
     </SectionHeading>
 
@@ -175,7 +177,7 @@ async function confirmReview({ status: target, note }: ReviewDecision) {
       </template>
     </ConsoleNotice>
 
-    <ConsoleNotice v-else-if="!isPremade" tone="info" :title="tr('console.teams.isSoloTitle')">
+    <ConsoleNotice v-else-if="!usesTeams" tone="info" :title="tr('console.teams.isSoloTitle')">
       {{ tr('console.teams.isSoloDesc') }}
       <template #actions>
         <TmButton size="sm" variant="primary" :to="{ name: 'console-registrations', params: { id: tid } }" icon-right="arrowRight">{{ tr('console.teams.goToRegs') }}</TmButton>

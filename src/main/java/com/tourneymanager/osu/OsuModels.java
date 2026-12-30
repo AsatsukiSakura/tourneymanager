@@ -1,6 +1,7 @@
 package com.tourneymanager.osu;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 public final class OsuModels {
@@ -15,7 +16,11 @@ public final class OsuModels {
     public record MatchInfo(long id, List<GameInfo> games) {
     }
 
-    public record GameInfo(long id, long beatmapId, String beatmapTitle, String mods, List<ScoreInfo> scores) {
+    public record GameInfo(long id, long beatmapId, String beatmapTitle, String mods, List<ScoreInfo> scores,
+                           Instant startTime, Instant endTime) {
+        public GameInfo(long id, long beatmapId, String beatmapTitle, String mods, List<ScoreInfo> scores) {
+            this(id, beatmapId, beatmapTitle, mods, scores, null, null);
+        }
     }
 
     public record ScoreInfo(long userId, long score, Double accuracy, Integer maxCombo, boolean pass, String mods) {

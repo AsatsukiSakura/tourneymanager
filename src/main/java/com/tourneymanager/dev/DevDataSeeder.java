@@ -13,6 +13,7 @@ import com.tourneymanager.draft.DraftService;
 import com.tourneymanager.draft.DraftSession;
 import com.tourneymanager.draft.DraftSessionMapper;
 import com.tourneymanager.battleroyale.*;
+import com.tourneymanager.icpc.*;
 import com.tourneymanager.prelim.*;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
@@ -90,6 +91,8 @@ public class DevDataSeeder {
     private final SwissStageService swissStageService;
     private final BattleRoyaleService battleRoyaleService;
     private final BrRoomMapMapper brRoomMapMapper;
+    private final IcpcService icpcService;
+    private final IcpcConfigMapper icpcConfigMapper;
 
     private static final Map<Long, Integer> PLAYER_RANKS = Map.ofEntries(
             Map.entry(2001L, 1180), Map.entry(2002L, 2450), Map.entry(2003L, 3320), Map.entry(2004L, 4105),
@@ -133,6 +136,7 @@ public class DevDataSeeder {
         seedGroupSplitCup(users, host);
         seedSwissMajorCup(users, host);
         seedBattleRoyaleCup(users, host);
+        seedIcpcMarathon(users, host);
         seedArchivedEvent(host);
         log.info("Dev demo data seeded");
     }
@@ -975,6 +979,155 @@ public class DevDataSeeder {
             }
             battleRoyaleService.advanceRoundUnchecked(t.getId(), roomB);
         }
+    }
+
+    private void seedIcpcMarathon(Map<Long, User> users, User host) {
+        Tournament t = baseTournament("ICPC osu! 3h Marathon 2026", Ruleset.OSU, TournamentFormat.ICPC, host);
+        t.setDescription("""
+                ACM-ICPC 风格三人一房 3 小时图池马拉松（A–M 共 13 张图，5.1★–7.4★，含 Ranked / Loved / Graveyard）。
+                同时仅允许 1 名队员上机；单图 ≥50w 过图、2 名不同队员过图即 AC、<40w 记 15 分钟罚时（40w–50w 安全区免罚时）。
+                当前处于最后 1 小时封榜阶段：公开榜单会遮蔽封榜后的提交为 ?，裁判/管理员可通过 includeFrozen=true 查看真实榜单。
+                """.strip());
+        t.setStartDate(LocalDate.now());
+        t.setTeamMinSize(3);
+        t.setTeamMaxSize(3);
+        t.setStatus(TournamentStatus.BRACKET);
+        tournamentMapper.insert(t);
+        grantDemoStaff(t.getId(), users, host);
+
+        String[][] teamDefs = {
+                {"Runtime Error", "RTE"},
+                {"Accepted!", "AC"},
+                {"Time Limit Exceeded", "TLE"},
+                {"Wrong Answer", "WA"}
+        };
+        List<Entrant> entrants = new ArrayList<>();
+        List<List<User>> rosters = new ArrayList<>();
+        long nextOsuId = 5101L;
+        for (int i = 0; i < teamDefs.length; i++) {
+            List<User> members = new ArrayList<>();
+            for (int m = 0; m < 3; m++) {
+                long osuId = nextOsuId++;
+                String uname = teamDefs[i][1] + "_P" + (m + 1);
+                User u = userService.ensureUser(osuId, uname);
+                if (u.getGlobalRank() == null) {
+                    u.setGlobalRank(2500 + i * 700 + m * 350);
+                    u.setCountryCode(m == 0 ? "CN" : (m == 1 ? "JP" : "TW"));
+                    u.setPp(BigDecimal.valueOf(7200 - i * 350 - m * 120));
+                    userMapper.updateProfile(u);
+                }
+                members.add(u);
+            }
+            Team tm = team(t.getId(), teamDefs[i][0], teamDefs[i][1], members.get(0), TeamStatus.APPROVED);
+            for (int m = 0; m < 3; m++) {
+                addMember(tm, members.get(m),
+                        m == 0 ? TeamMemberRole.CAPTAIN : TeamMemberRole.MEMBER,
+                        TeamMemberStatus.ACTIVE, members.get(0));
+            }
+            Entrant e = new Entrant();
+            e.setTournamentId(t.getId());
+            e.setKind("TEAM");
+            e.setTeamId(tm.getId());
+            e.setDisplayName(tm.getName());
+            e.setSeedValue(i + 1);
+            e.setStatus("ACTIVE");
+            entrantMapper.insert(e);
+            entrants.add(e);
+            rosters.add(members);
+        }
+
+        // Start 140 minutes ago with 180 min duration and 60 min freeze -> currently 20 min inside freeze window!
+        LocalDateTime start = LocalDateTime.now().minusMinutes(140).withSecond(0).withNano(0);
+        IcpcConfig cfg = new IcpcConfig();
+        cfg.setTournamentId(t.getId());
+        cfg.setStatus(IcpcStatus.SETUP);
+        cfg.setContestStartAt(start);
+        cfg.setContestEndAt(start.plusMinutes(180));
+        cfg.setDurationMinutes(180);
+        cfg.setSolversRequired(2);
+        cfg.setPassScoreThreshold(500_000L);
+        cfg.setPenaltyScoreThreshold(400_000L);
+        cfg.setWrongAttemptPenaltyMinutes(15);
+        cfg.setMaxSimultaneousPlayers(1);
+        cfg.setFreezeMinutesBeforeEnd(60);
+        cfg.setProblemsPublished(true);
+        cfg.setScoreboardUnfrozen(false);
+        cfg.setNotes("20:00–23:00 三小时冲刺，最后 60 分钟封榜");
+        icpcConfigMapper.insert(cfg);
+
+        // 13 maps A-M spanning 5.1★ - 7.4★ across NM/HD/HR/DT/FM/EZ and Ranked/Loved/Graveyard.
+        String[][] maps = {
+                {"A", "910101", "xi", "Blue Zenith", "Four Dimensions Lite", "5.12", "NM", "RANKED"},
+                {"B", "910102", "YOASOBI", "Racing Into The Night", "Marathon", "5.28", "HD", "RANKED"},
+                {"C", "910103", "Camellia", "Exit This Earth's Atomosphere", "ICPC Mix", "5.45", "FM", "LOVED"},
+                {"D", "910104", "Reol", "No title", "Kuro's Extra", "5.62", "HR", "RANKED"},
+                {"E", "910105", "LeaF", "MopeMope", "Overgrowth", "5.79", "EZ", "LOVED"},
+                {"F", "910106", "Chino", "Shiawase!", "Speedy", "5.95", "DT", "GRAVEYARD"},
+                {"G", "910107", "t+pazolite", "Oshama Scramble!", "Extra", "6.14", "HD", "RANKED"},
+                {"H", "910108", "UNDEAD CORPORATION", "Everything will freeze", "Lunatic", "6.32", "NM", "RANKED"},
+                {"I", "910109", "Sakuzyo", "Altale", "Serene", "6.48", "FM", "LOVED"},
+                {"J", "910110", "Imperial Circus Dead Decadence", "Yomi yori Kikoyu", "Kurushimi", "6.72", "HR", "GRAVEYARD"},
+                {"K", "910111", "DM DOKURO", "Stained, Brutal Calamity", "Epiphany", "6.94", "NM", "GRAVEYARD"},
+                {"L", "910112", "Laur", "Sound Chimera", "Apocalypse", "7.18", "DT", "LOVED"},
+                {"M", "910113", "Xi vs Sakuzyo", "Chronostasis", "Final Boss", "7.41", "FM", "GRAVEYARD"}
+        };
+        List<IcpcProblem> problems = new ArrayList<>();
+        for (int i = 0; i < maps.length; i++) {
+            String[] m = maps[i];
+            problems.add(icpcService.addProblemUnchecked(t.getId(), new IcpcService.ProblemInputCommand(
+                    m[0], i + 1, null, Long.parseLong(m[1]), null,
+                    m[2], m[3], m[4], "DemoMapper",
+                    new BigDecimal(m[5]), 210 + i * 8, new BigDecimal(170 + i * 4),
+                    m[6], m[7], "")));
+        }
+
+        icpcService.startUnchecked(t.getId(), start);
+        for (int i = 0; i < entrants.size(); i++) {
+            icpcService.bindRoomUnchecked(t.getId(), entrants.get(i).getId(),
+                    "https://osu.ppy.sh/community/matches/" + (190001001L + i));
+        }
+
+        // Team 0 (RTE): First blood on A (18m), solved B (42m, 1 wrong attempt <40w -> +15m), partial on C,
+        // near-miss on D (450k safe miss), 1 multi-player violation on E, frozen solve on D (132m)!
+        seedAttempt(t.getId(), entrants.get(0), problems.get(0), rosters.get(0).get(0), 612_000, start.plusMinutes(10), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(0), rosters.get(0).get(1), 548_000, start.plusMinutes(18), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(1), rosters.get(0).get(0), 320_000, start.plusMinutes(26), 1, "HD");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(1), rosters.get(0).get(0), 535_000, start.plusMinutes(34), 1, "HD");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(1), rosters.get(0).get(2), 590_000, start.plusMinutes(42), 1, "HD");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(2), rosters.get(0).get(1), 515_000, start.plusMinutes(68), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(3), rosters.get(0).get(0), 452_000, start.plusMinutes(85), 1, "HR");
+        seedAttempt(t.getId(), entrants.get(0), problems.get(4), rosters.get(0).get(0), 610_000, start.plusMinutes(92), 2, "EZ");
+        // Frozen window attempts (after 120m):
+        seedAttempt(t.getId(), entrants.get(0), problems.get(2), rosters.get(0).get(2), 570_000, start.plusMinutes(128), 1, "HD");
+
+        // Team 1 (AC): Solved A (28m), First blood on C (61m), solved D (108m), frozen attempt on G (135m)
+        seedAttempt(t.getId(), entrants.get(1), problems.get(0), rosters.get(1).get(0), 701_000, start.plusMinutes(15), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(1), problems.get(0), rosters.get(1).get(1), 625_000, start.plusMinutes(28), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(1), problems.get(2), rosters.get(1).get(0), 580_000, start.plusMinutes(50), 1, "HD");
+        seedAttempt(t.getId(), entrants.get(1), problems.get(2), rosters.get(1).get(2), 640_000, start.plusMinutes(61), 1, "HR");
+        seedAttempt(t.getId(), entrants.get(1), problems.get(3), rosters.get(1).get(1), 530_000, start.plusMinutes(96), 1, "HR");
+        seedAttempt(t.getId(), entrants.get(1), problems.get(3), rosters.get(1).get(0), 505_000, start.plusMinutes(108), 1, "HR");
+        seedAttempt(t.getId(), entrants.get(1), problems.get(6), rosters.get(1).get(0), 545_000, start.plusMinutes(135), 1, "HD");
+
+        // Team 2 (TLE): Solved A (39m), unsolved B with 2 wrong attempts (0 penalty until solved), partial on F
+        seedAttempt(t.getId(), entrants.get(2), problems.get(0), rosters.get(2).get(0), 510_000, start.plusMinutes(22), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(2), problems.get(0), rosters.get(2).get(1), 522_000, start.plusMinutes(39), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(2), problems.get(1), rosters.get(2).get(2), 280_000, start.plusMinutes(55), 1, "HD");
+        seedAttempt(t.getId(), entrants.get(2), problems.get(1), rosters.get(2).get(2), 340_000, start.plusMinutes(71), 1, "HD");
+        seedAttempt(t.getId(), entrants.get(2), problems.get(5), rosters.get(2).get(0), 518_000, start.plusMinutes(102), 1, "DT");
+
+        // Team 3 (WA): Near miss on A (485k) + solved A (54m), attempted E
+        seedAttempt(t.getId(), entrants.get(3), problems.get(0), rosters.get(3).get(0), 485_000, start.plusMinutes(19), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(3), problems.get(0), rosters.get(3).get(0), 555_000, start.plusMinutes(31), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(3), problems.get(0), rosters.get(3).get(1), 502_000, start.plusMinutes(54), 1, "NM");
+        seedAttempt(t.getId(), entrants.get(3), problems.get(4), rosters.get(3).get(2), 390_000, start.plusMinutes(88), 1, "EZ");
+    }
+
+    private void seedAttempt(long tournamentId, Entrant entrant, IcpcProblem problem, User player,
+                             long score, LocalDateTime attemptedAt, int simulCount, String mods) {
+        icpcService.recordAttemptUnchecked(tournamentId, new IcpcService.RecordAttemptCommand(
+                entrant.getId(), problem.getId(), player.getOsuUserId(),
+                score, new BigDecimal("96.50"), 840, mods, true, attemptedAt, simulCount, ""));
     }
 
     private void seedArchivedEvent(User host) {

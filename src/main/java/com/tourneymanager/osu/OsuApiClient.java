@@ -27,6 +27,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -275,7 +277,29 @@ public class OsuApiClient {
                     normalizeMods(score.path("mods"))));
         }
         String title = game.path("beatmap").path("title").asText("");
-        return new GameInfo(gameId, beatmapId, title, normalizeMods(game.path("mods")), List.copyOf(scores));
+        Instant startTime = parseInstant(game.get("start_time"));
+        Instant endTime = parseInstant(game.get("end_time"));
+        return new GameInfo(gameId, beatmapId, title, normalizeMods(game.path("mods")), List.copyOf(scores),
+                startTime, endTime);
+    }
+
+    private static Instant parseInstant(JsonNode node) {
+        if (node == null || node.isNull() || !node.isTextual()) {
+            return null;
+        }
+        String text = node.asText().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(text).toInstant();
+        } catch (DateTimeParseException ignored) {
+            try {
+                return Instant.parse(text);
+            } catch (DateTimeParseException ignoredAgain) {
+                return null;
+            }
+        }
     }
 
     private static OsuApiException invalidMatch(String message) {

@@ -506,8 +506,12 @@ public class GroupStageService {
     }
 
     private static void ensurePrelimEnabled(Tournament tournament) {
-        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE) {
-            throw ApiException.conflict("FORMAT_MISMATCH", "吃鸡缩圈赛不使用小组赛模块");
+        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE
+                || tournament.getFormat() == TournamentFormat.ICPC) {
+            throw ApiException.conflict("FORMAT_MISMATCH",
+                    tournament.getFormat() == TournamentFormat.ICPC
+                            ? "ICPC 赛制不使用小组赛模块"
+                            : "吃鸡缩圈赛不使用小组赛模块");
         }
         if (tournament.getPrelimFormat() != PrelimFormat.GROUP_STAGE) {
             throw ApiException.conflict("GROUPS_NOT_ENABLED", "本赛事未启用小组赛阶段");

@@ -378,10 +378,18 @@ public class TournamentService {
         Integer teamMin = null;
         Integer teamMax = null;
         if (format.teamBased()) {
-            teamMin = command.teamMinSize() == null ? 2 : command.teamMinSize();
-            teamMax = command.teamMaxSize() == null ? 4 : command.teamMaxSize();
-            if (teamMin < 2 || teamMax < 2 || teamMin > teamMax || teamMax > 16) {
-                throw ApiException.badRequest("INVALID_TEAM_SIZE", "队伍人数需满足 2 ≤ 下限 ≤ 上限 ≤ 16");
+            if (format == TournamentFormat.ICPC) {
+                teamMin = command.teamMinSize() == null ? 3 : command.teamMinSize();
+                teamMax = command.teamMaxSize() == null ? 3 : command.teamMaxSize();
+                if (teamMin < 1 || teamMax < 1 || teamMin > teamMax || teamMax > 16) {
+                    throw ApiException.badRequest("INVALID_TEAM_SIZE", "队伍人数需满足 1 ≤ 下限 ≤ 上限 ≤ 16");
+                }
+            } else {
+                teamMin = command.teamMinSize() == null ? 2 : command.teamMinSize();
+                teamMax = command.teamMaxSize() == null ? 4 : command.teamMaxSize();
+                if (teamMin < 2 || teamMax < 2 || teamMin > teamMax || teamMax > 16) {
+                    throw ApiException.badRequest("INVALID_TEAM_SIZE", "队伍人数需满足 2 ≤ 下限 ≤ 上限 ≤ 16");
+                }
             }
         }
         DraftTiming draftTiming = format == TournamentFormat.TEAM_DRAFT
@@ -391,7 +399,7 @@ public class TournamentService {
                 ? (command.draftMode() == null ? DraftMode.CAPTAIN : command.draftMode())
                 : null;
         boolean coachEnabled = switch (format) {
-            case SOLO_1V1, BATTLE_ROYALE -> false;
+            case SOLO_1V1, BATTLE_ROYALE, ICPC -> false;
             case TEAM_PREMADE -> Boolean.TRUE.equals(command.coachEnabled());
             case TEAM_DRAFT -> draftMode == DraftMode.COACH;
         };
@@ -415,7 +423,7 @@ public class TournamentService {
         t.setMaxBws(command.maxBws());
         t.setTeamMinSize(teamMin);
         t.setTeamMaxSize(teamMax);
-        PrelimFormat prelimFormat = format == TournamentFormat.BATTLE_ROYALE
+        PrelimFormat prelimFormat = (format == TournamentFormat.BATTLE_ROYALE || format == TournamentFormat.ICPC)
                 ? PrelimFormat.NONE
                 : (command.prelimFormat() == null ? PrelimFormat.NONE : command.prelimFormat());
         BracketType bracketType = command.bracketType() == null ? BracketType.SINGLE_ELIMINATION : command.bracketType();

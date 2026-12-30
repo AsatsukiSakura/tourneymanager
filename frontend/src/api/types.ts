@@ -1,7 +1,7 @@
 // JSON response types mirror the Spring controllers and service records.
 
 export type Ruleset = 'OSU' | 'TAIKO' | 'CATCH' | 'MANIA'
-export type TournamentFormat = 'SOLO_1V1' | 'TEAM_PREMADE' | 'TEAM_DRAFT' | 'BATTLE_ROYALE'
+export type TournamentFormat = 'SOLO_1V1' | 'TEAM_PREMADE' | 'TEAM_DRAFT' | 'BATTLE_ROYALE' | 'ICPC'
 export type DraftTiming = 'BEFORE_QUALIFIERS' | 'AFTER_QUALIFIERS'
 export type DraftMode = 'CAPTAIN' | 'COACH'
 export type CoachProposalDirection = 'TEAM_INVITE' | 'COACH_APPLY'
@@ -1147,4 +1147,180 @@ export interface BrRoomDetailView {
   games: BrGameView[]
   mySelfPick: BrMapView | null
   canEditSelfPick: boolean
+}
+
+export type IcpcStatus = 'SETUP' | 'LIVE' | 'COMPLETED'
+export type IcpcAttemptStatus = 'VALID' | 'VIOLATION_MULTI_PLAYER' | 'OUT_OF_WINDOW' | 'VOID'
+export type IcpcAttemptSource = 'MP_IMPORT' | 'MANUAL'
+export type IcpcCellStatus = 'FIRST_BLOOD' | 'SOLVED' | 'FROZEN_PENDING' | 'PARTIAL' | 'ATTEMPTED' | 'UNATTEMPTED'
+export type IcpcAttemptOutcome =
+  | 'PASS'
+  | 'NEAR_MISS'
+  | 'FAILED_PENALTY'
+  | 'REDUNDANT'
+  | 'VIOLATION_MULTI_PLAYER'
+  | 'OUT_OF_WINDOW'
+  | 'VOID'
+  | 'FROZEN'
+
+export interface IcpcConfigView {
+  status: IcpcStatus
+  contestStartAt: string | null
+  contestEndAt: string | null
+  durationMinutes: number
+  solversRequired: number
+  passScoreThreshold: number
+  penaltyScoreThreshold: number
+  wrongAttemptPenaltyMinutes: number
+  maxSimultaneousPlayers: number
+  freezeMinutesBeforeEnd: number
+  freezeStartAt: string | null
+  problemsPublished: boolean
+  scoreboardFrozen: boolean
+  scoreboardUnfrozen: boolean
+  notes: string
+}
+
+export interface IcpcProblemView {
+  id: number
+  code: string
+  sortOrder: number
+  balloonColor: string
+  beatmapId: number
+  beatmapsetId: number | null
+  artist: string
+  title: string
+  version: string
+  mapper: string
+  starRating: number | null
+  totalLength: number | null
+  bpm: number | null
+  modSpec: string
+  mapStatus: string
+  notes: string
+  solvedCount: number
+  attemptedTeams: number
+  wrongAttempts: number
+  nearMissAttempts: number
+  pendingFrozenCount: number
+  firstBloodEntrantId: number | null
+  firstBloodTeamName: string | null
+  firstBloodMinute: number | null
+}
+
+export interface IcpcPlayerPass {
+  playerOsuUserId: number
+  playerUsername: string
+  score: number
+  elapsedMinutes: number
+  attemptedAt: string
+}
+
+export interface IcpcCellResult {
+  problemId: number
+  problemCode: string
+  cellStatus: IcpcCellStatus
+  solved: boolean
+  firstBlood: boolean
+  solveMinute: number | null
+  penaltyMinutes: number
+  passCount: number
+  wrongAttempts: number
+  nearMissAttempts: number
+  pendingFrozenCount: number
+  passes: IcpcPlayerPass[]
+}
+
+export interface IcpcTeamStanding {
+  rank: number
+  tied: boolean
+  entrantId: number
+  displayName: string
+  tag: string | null
+  memberCount: number
+  solvedCount: number
+  totalPenaltyMinutes: number
+  lastSolveMinute: number
+  totalWrongAttempts: number
+  totalNearMissAttempts: number
+  pendingFrozenCount: number
+  violationCount: number
+  cells: IcpcCellResult[]
+}
+
+export interface IcpcTeamMemberBrief {
+  osuUserId: number
+  username: string
+  role: string
+}
+
+export interface IcpcTeamRoomView {
+  entrantId: number
+  teamName: string
+  teamTag: string | null
+  mpLink: string | null
+  mpMatchId: number | null
+  lastImportedAt: string | null
+  lastImportNote: string
+  members: IcpcTeamMemberBrief[]
+}
+
+export interface IcpcAttemptView {
+  id: number
+  entrantId: number
+  teamName: string
+  problemId: number
+  problemCode: string
+  playerOsuUserId: number
+  playerUsername: string
+  score: number | null
+  accuracy: number | null
+  maxCombo: number | null
+  playedMods: string
+  passedMap: boolean
+  attemptedAt: string
+  elapsedMinutes: number
+  mpMatchId: number | null
+  mpGameId: number | null
+  simultaneousPlayerCount: number
+  status: IcpcAttemptStatus
+  source: IcpcAttemptSource
+  outcome: IcpcAttemptOutcome
+  masked: boolean
+  notes: string
+}
+
+export interface IcpcBoardView {
+  tournamentId: number
+  config: IcpcConfigView
+  showingFrozenTruth: boolean
+  canViewProblems: boolean
+  serverTime: string
+  problems: IcpcProblemView[]
+  standings: IcpcTeamStanding[]
+  rooms: IcpcTeamRoomView[]
+  recentAttempts: IcpcAttemptView[]
+  myEntrantId: number | null
+}
+
+export interface IcpcRoomImportSummary {
+  entrantId: number
+  teamName: string
+  mpMatchId: number
+  gamesFetched: number
+  poolGamesMatched: number
+  importedValid: number
+  importedViolations: number
+  importedOutOfWindow: number
+  skippedExisting: number
+  skippedNonPool: number
+  skippedUnknownPlayer: number
+  error: string | null
+}
+
+export interface IcpcBatchImportSummary {
+  roomsAttempted: number
+  roomsSucceeded: number
+  roomsFailed: number
+  results: IcpcRoomImportSummary[]
 }

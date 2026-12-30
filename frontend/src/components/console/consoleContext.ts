@@ -26,6 +26,7 @@ interface ConsoleContext {
   isPremade: Ref<boolean>
   isDraftFormat: Ref<boolean>
   isBattleRoyale: Ref<boolean>
+  isIcpc: Ref<boolean>
   coachEnabled: Ref<boolean>
   hasGroups: Ref<boolean>
   hasSwiss: Ref<boolean>
@@ -66,6 +67,7 @@ export function useConsole(): ConsoleContext {
     isPremade: computed(() => false),
     isDraftFormat: computed(() => false),
     isBattleRoyale: computed(() => false),
+    isIcpc: computed(() => false),
     coachEnabled: computed(() => false),
     hasGroups: computed(() => false),
     hasSwiss: computed(() => false),

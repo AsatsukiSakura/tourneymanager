@@ -49,10 +49,11 @@ const canConsole = computed(() => myPermissions.value.length > 0 || (detail.valu
 const isPremade = computed(() => detail.value?.format === 'TEAM_PREMADE')
 const isDraftFormat = computed(() => detail.value?.format === 'TEAM_DRAFT')
 const isBattleRoyale = computed(() => detail.value?.format === 'BATTLE_ROYALE')
-const isTeam = computed(() => isPremade.value || isDraftFormat.value)
+const isIcpc = computed(() => detail.value?.format === 'ICPC')
+const isTeam = computed(() => isPremade.value || isDraftFormat.value || isIcpc.value)
 const coachEnabled = computed(() => !!detail.value?.coachEnabled)
-const hasGroups = computed(() => !isBattleRoyale.value && detail.value?.prelimFormat === 'GROUP_STAGE')
-const hasSwiss = computed(() => !isBattleRoyale.value && detail.value?.prelimFormat === 'SWISS')
+const hasGroups = computed(() => !isBattleRoyale.value && !isIcpc.value && detail.value?.prelimFormat === 'GROUP_STAGE')
+const hasSwiss = computed(() => !isBattleRoyale.value && !isIcpc.value && detail.value?.prelimFormat === 'SWISS')
 
 provideTournamentContext({
   detail,
@@ -66,12 +67,21 @@ provideTournamentContext({
   isPremade,
   isDraftFormat,
   isBattleRoyale,
+  isIcpc,
   coachEnabled,
   hasGroups,
   hasSwiss,
 })
 
 const tabs = computed(() => {
+  if (isIcpc.value) {
+    return [
+      { name: 'tournament-overview', label: tr('tournament.layout.tabOverview'), en: 'OVERVIEW' },
+      { name: 'tournament-teams', label: tr('tournament.layout.tabTeams'), en: 'TEAMS' },
+      { name: 'tournament-roster', label: tr('tournament.layout.tabRoster'), en: 'ROSTER' },
+      { name: 'tournament-icpc', label: tr('tournament.layout.tabIcpc'), en: 'ICPC' },
+    ]
+  }
   if (isBattleRoyale.value) {
     return [
       { name: 'tournament-overview', label: tr('tournament.layout.tabOverview'), en: 'OVERVIEW' },
@@ -116,15 +126,19 @@ const cta = computed(() => {
   const p = { id: id.value }
   if (t.status === 'REGISTRATION') {
     const w = windowState.value
+    const usesTeams = isPremade.value || isIcpc.value
     if (w === 'open') {
-      if (isPremade.value) return { label: tr('tournament.layout.ctaTeamReg'), to: { name: 'tournament-teams', params: p } }
+      if (usesTeams) return { label: tr('tournament.layout.ctaTeamReg'), to: { name: 'tournament-teams', params: p } }
       if (isDraftFormat.value) return { label: tr('tournament.layout.ctaDraftReg'), to: { name: 'tournament-registration', params: p } }
       return { label: tr('tournament.layout.ctaSoloReg'), to: { name: 'tournament-registration', params: p } }
     }
     return {
       label: w === 'upcoming' ? tr('tournament.layout.ctaUpcoming') : tr('tournament.layout.ctaViewReg'),
-      to: { name: isPremade.value ? 'tournament-teams' : 'tournament-registration', params: p },
+      to: { name: usesTeams ? 'tournament-teams' : 'tournament-registration', params: p },
     }
+  }
+  if (isIcpc.value && (t.status === 'QUALIFIERS' || t.status === 'BRACKET' || t.status === 'COMPLETED' || t.status === 'ARCHIVED')) {
+    return { label: tr('tournament.layout.ctaIcpc'), to: { name: 'tournament-icpc', params: p } }
   }
   if (isBattleRoyale.value && (t.status === 'QUALIFIERS' || t.status === 'BRACKET' || t.status === 'COMPLETED' || t.status === 'ARCHIVED')) {
     return { label: tr('tournament.layout.ctaBattleRoyale'), to: { name: 'tournament-battle-royale', params: p } }
@@ -222,7 +236,7 @@ watch(
                 <dt><TmIcon :name="entrantIcon" :size="14" /><span class="sr-only">{{ tr('tournament.layout.entrants') }}</span></dt>
                 <dd><span class="tm-num">{{ formatNumber(entrantCount, '0') }}</span> {{ entrantLabel }}</dd>
               </div>
-              <div v-if="!isPremade">
+              <div v-if="!isPremade && !isIcpc">
                 <dt><TmIcon name="ticket" :size="14" /><span class="sr-only">{{ tr('tournament.layout.registrations') }}</span></dt>
                 <dd><span class="tm-num">{{ formatNumber(detail.registrationCount, '0') }}</span> {{ tr('common.entriesCount') }}</dd>
               </div>

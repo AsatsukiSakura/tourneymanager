@@ -332,3 +332,69 @@ export interface BrSaveScoresInput {
   voidGame?: boolean
   notes?: string
 }
+
+export interface IcpcConfigInput {
+  contestStartAt?: string | null
+  contestEndAt?: string | null
+  durationMinutes?: number | null
+  solversRequired?: number | null
+  passScoreThreshold?: number | null
+  penaltyScoreThreshold?: number | null
+  wrongAttemptPenaltyMinutes?: number | null
+  maxSimultaneousPlayers?: number | null
+  freezeMinutesBeforeEnd?: number | null
+  problemsPublished?: boolean | null
+  notes?: string | null
+}
+
+export interface IcpcProblemInput {
+  code?: string | null
+  sortOrder?: number | null
+  balloonColor?: string | null
+  beatmapId?: number
+  beatmapsetId?: number | null
+  artist?: string | null
+  title?: string | null
+  version?: string | null
+  mapper?: string | null
+  starRating?: number | null
+  totalLength?: number | null
+  bpm?: number | null
+  modSpec?: string | null
+  mapStatus?: string | null
+  notes?: string | null
+}
+
+export interface IcpcBatchProblemsInput {
+  problems: IcpcProblemInput[]
+}
+
+export interface IcpcFinishInput {
+  unfreeze?: boolean | null
+}
+
+export interface IcpcBindRoomInput {
+  mpLink?: string | null
+}
+
+export interface IcpcImportRoomInput {
+  mpLink?: string | null
+}
+
+export interface IcpcRecordAttemptInput {
+  entrantId: number
+  problemId: number
+  playerOsuUserId: number
+  score: number
+  accuracy?: number | null
+  maxCombo?: number | null
+  playedMods?: string | null
+  passedMap?: boolean | null
+  attemptedAt?: string | null
+  simultaneousPlayerCount?: number | null
+  notes?: string | null
+}
+
+export interface IcpcVoidAttemptInput {
+  notes?: string | null
+}

@@ -14,18 +14,20 @@ export const RULESET_LABELS: Record<string, string> = {
 }
 export const RULESET_SHORT = { OSU: 'osu!', TAIKO: 'taiko', CATCH: 'catch', MANIA: 'mania' }
 
-export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT', 'BATTLE_ROYALE'] as const
+export const FORMATS = ['SOLO_1V1', 'TEAM_PREMADE', 'TEAM_DRAFT', 'BATTLE_ROYALE', 'ICPC'] as const
 export const FORMAT_LABEL_KEYS = {
   SOLO_1V1: 'labels.format.SOLO_1V1',
   TEAM_PREMADE: 'labels.format.TEAM_PREMADE',
   TEAM_DRAFT: 'labels.format.TEAM_DRAFT',
   BATTLE_ROYALE: 'labels.format.BATTLE_ROYALE',
+  ICPC: 'labels.format.ICPC',
 }
 export const FORMAT_SHORT_KEYS = {
   SOLO_1V1: 'labels.formatShort.SOLO_1V1',
   TEAM_PREMADE: 'labels.formatShort.TEAM_PREMADE',
   TEAM_DRAFT: 'labels.formatShort.TEAM_DRAFT',
   BATTLE_ROYALE: 'labels.formatShort.BATTLE_ROYALE',
+  ICPC: 'labels.formatShort.ICPC',
 }
 
 export const DRAFT_TIMINGS = ['BEFORE_QUALIFIERS', 'AFTER_QUALIFIERS'] as const
@@ -445,3 +447,71 @@ export const brPresetLabel = (key: LabelKey, tFn: Translate = t) => labelOf(BR_F
 export const brRoomStatusLabel = (key: LabelKey, tFn: Translate = t) => (key ? tFn(`labels.brRoomStatus.${key}`) : '—')
 export const brPlayerStatusLabel = (key: LabelKey, tFn: Translate = t) => (key ? tFn(`labels.brPlayerStatus.${key}`) : '—')
 export const brGameStatusLabel = (key: LabelKey, tFn: Translate = t) => (key ? tFn(`labels.brGameStatus.${key}`) : '—')
+
+export const ICPC_STATUSES = ['SETUP', 'LIVE', 'COMPLETED'] as const
+export const ICPC_STATUS_LABEL_KEYS = {
+  SETUP: 'labels.icpcStatus.SETUP',
+  LIVE: 'labels.icpcStatus.LIVE',
+  COMPLETED: 'labels.icpcStatus.COMPLETED',
+}
+export const ICPC_STATUS_KIND = {
+  SETUP: 'neutral',
+  LIVE: 'live',
+  COMPLETED: 'success',
+} as const
+
+export const ICPC_CELL_STATUS_LABEL_KEYS = {
+  FIRST_BLOOD: 'labels.icpcCellStatus.FIRST_BLOOD',
+  SOLVED: 'labels.icpcCellStatus.SOLVED',
+  FROZEN_PENDING: 'labels.icpcCellStatus.FROZEN_PENDING',
+  PARTIAL: 'labels.icpcCellStatus.PARTIAL',
+  ATTEMPTED: 'labels.icpcCellStatus.ATTEMPTED',
+  UNATTEMPTED: 'labels.icpcCellStatus.UNATTEMPTED',
+}
+export const ICPC_CELL_STATUS_KIND = {
+  FIRST_BLOOD: 'signal',
+  SOLVED: 'success',
+  FROZEN_PENDING: 'warning',
+  PARTIAL: 'accent',
+  ATTEMPTED: 'danger',
+  UNATTEMPTED: 'muted',
+} as const
+
+export const ICPC_OUTCOME_LABEL_KEYS = {
+  PASS: 'labels.icpcOutcome.PASS',
+  NEAR_MISS: 'labels.icpcOutcome.NEAR_MISS',
+  FAILED_PENALTY: 'labels.icpcOutcome.FAILED_PENALTY',
+  REDUNDANT: 'labels.icpcOutcome.REDUNDANT',
+  VIOLATION_MULTI_PLAYER: 'labels.icpcOutcome.VIOLATION_MULTI_PLAYER',
+  OUT_OF_WINDOW: 'labels.icpcOutcome.OUT_OF_WINDOW',
+  VOID: 'labels.icpcOutcome.VOID',
+  FROZEN: 'labels.icpcOutcome.FROZEN',
+}
+export const ICPC_OUTCOME_KIND = {
+  PASS: 'success',
+  NEAR_MISS: 'neutral',
+  FAILED_PENALTY: 'danger',
+  REDUNDANT: 'muted',
+  VIOLATION_MULTI_PLAYER: 'danger',
+  OUT_OF_WINDOW: 'muted',
+  VOID: 'muted',
+  FROZEN: 'warning',
+} as const
+
+export const ICPC_ATTEMPT_STATUS_LABEL_KEYS = {
+  VALID: 'labels.icpcAttemptStatus.VALID',
+  VIOLATION_MULTI_PLAYER: 'labels.icpcAttemptStatus.VIOLATION_MULTI_PLAYER',
+  OUT_OF_WINDOW: 'labels.icpcAttemptStatus.OUT_OF_WINDOW',
+  VOID: 'labels.icpcAttemptStatus.VOID',
+}
+export const ICPC_ATTEMPT_STATUS_KIND = {
+  VALID: 'success',
+  VIOLATION_MULTI_PLAYER: 'danger',
+  OUT_OF_WINDOW: 'warning',
+  VOID: 'muted',
+} as const
+
+export const icpcStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(ICPC_STATUS_LABEL_KEYS, key, '—', tFn)
+export const icpcCellStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(ICPC_CELL_STATUS_LABEL_KEYS, key, '—', tFn)
+export const icpcOutcomeLabel = (key: LabelKey, tFn: Translate = t) => labelOf(ICPC_OUTCOME_LABEL_KEYS, key, '—', tFn)
+export const icpcAttemptStatusLabel = (key: LabelKey, tFn: Translate = t) => labelOf(ICPC_ATTEMPT_STATUS_LABEL_KEYS, key, '—', tFn)

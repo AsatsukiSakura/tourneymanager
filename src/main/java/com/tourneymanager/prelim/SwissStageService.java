@@ -506,8 +506,12 @@ public class SwissStageService {
     }
 
     private static void ensurePrelimEnabled(Tournament tournament) {
-        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE) {
-            throw ApiException.conflict("FORMAT_MISMATCH", "吃鸡缩圈赛不使用瑞士轮模块");
+        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE
+                || tournament.getFormat() == TournamentFormat.ICPC) {
+            throw ApiException.conflict("FORMAT_MISMATCH",
+                    tournament.getFormat() == TournamentFormat.ICPC
+                            ? "ICPC 赛制不使用瑞士轮模块"
+                            : "吃鸡缩圈赛不使用瑞士轮模块");
         }
         if (tournament.getPrelimFormat() != PrelimFormat.SWISS) {
             throw ApiException.conflict("SWISS_NOT_ENABLED", "本赛事未启用瑞士轮阶段");

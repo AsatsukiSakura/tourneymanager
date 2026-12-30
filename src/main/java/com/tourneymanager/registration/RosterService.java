@@ -51,6 +51,7 @@ public class RosterService {
         Tournament tournament = tournamentService.requireVisible(tournamentId);
         List<Entrant> active = entrantMapper.findActiveByTournament(tournamentId);
         boolean teamMode = tournament.getFormat() == TournamentFormat.TEAM_PREMADE
+                || tournament.getFormat() == TournamentFormat.ICPC
                 || (tournament.getFormat() == TournamentFormat.TEAM_DRAFT
                 && active.stream().anyMatch(e -> "TEAM".equals(e.getKind())));
         Map<Long, Registration> registrations = new HashMap<>();

@@ -286,7 +286,8 @@ public class RegistrationService {
     }
 
     private static void requireIndividualFormat(Tournament tournament) {
-        if (tournament.getFormat() == TournamentFormat.TEAM_PREMADE) {
+        if (tournament.getFormat() == TournamentFormat.TEAM_PREMADE
+                || tournament.getFormat() == TournamentFormat.ICPC) {
             throw ApiException.conflict("FORMAT_MISMATCH", "该赛事为自由组队战队赛，请通过队伍报名");
         }
     }

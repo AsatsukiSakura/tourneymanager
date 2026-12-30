@@ -19,6 +19,14 @@ import type {
   DevLoginResponse,
   DraftBoard,
   GroupBoardView,
+  IcpcAttemptStatus,
+  IcpcAttemptView,
+  IcpcBatchImportSummary,
+  IcpcBoardView,
+  IcpcConfigView,
+  IcpcProblemView,
+  IcpcRoomImportSummary,
+  IcpcTeamRoomView,
   JoinRequestView,
   MappoolView,
   MatchDetail,
@@ -69,6 +77,14 @@ import type {
   GameReviewInput,
   GroupAssignInput,
   GroupConfigInput,
+  IcpcBatchProblemsInput,
+  IcpcBindRoomInput,
+  IcpcConfigInput,
+  IcpcFinishInput,
+  IcpcImportRoomInput,
+  IcpcProblemInput,
+  IcpcRecordAttemptInput,
+  IcpcVoidAttemptInput,
   InviteCoachInput,
   JoinDecision,
   MappoolInput,
@@ -364,6 +380,60 @@ export const battleRoyale = {
     request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/advance-round`, { method: 'POST' }),
   resetRoom: (tournamentId: ApiId, roomId: ApiId) =>
     request<BrRoomDetailView>(`/api/tournaments/${enc(tournamentId)}/battle-royale/rooms/${enc(roomId)}/reset`, { method: 'POST' }),
+}
+
+/* ------------------------------------------------------------------- icpc */
+export const icpc = {
+  board: (tournamentId: ApiId, includeFrozen?: boolean, opts: EndpointOptions = {}) =>
+    request<IcpcBoardView>(
+      `/api/tournaments/${enc(tournamentId)}/icpc`,
+      withSignal({ query: includeFrozen !== undefined ? { includeFrozen } : {} }, opts.signal),
+    ),
+  updateConfig: (tournamentId: ApiId, body: IcpcConfigInput) =>
+    request<IcpcConfigView>(`/api/tournaments/${enc(tournamentId)}/icpc/config`, { method: 'PUT', body }),
+  addProblem: (tournamentId: ApiId, body: IcpcProblemInput) =>
+    request<IcpcProblemView>(`/api/tournaments/${enc(tournamentId)}/icpc/problems`, { method: 'POST', body }),
+  batchAddProblems: (tournamentId: ApiId, body: IcpcBatchProblemsInput) =>
+    request<IcpcProblemView[]>(`/api/tournaments/${enc(tournamentId)}/icpc/problems/batch`, { method: 'POST', body }),
+  updateProblem: (tournamentId: ApiId, problemId: ApiId, body: IcpcProblemInput) =>
+    request<IcpcProblemView>(`/api/tournaments/${enc(tournamentId)}/icpc/problems/${enc(problemId)}`, {
+      method: 'PATCH',
+      body,
+    }),
+  deleteProblem: (tournamentId: ApiId, problemId: ApiId) =>
+    request<null>(`/api/tournaments/${enc(tournamentId)}/icpc/problems/${enc(problemId)}`, { method: 'DELETE' }),
+  start: (tournamentId: ApiId) =>
+    request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/start`, { method: 'POST' }),
+  finish: (tournamentId: ApiId, body: IcpcFinishInput = {}) =>
+    request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/finish`, { method: 'POST', body }),
+  unfreeze: (tournamentId: ApiId) =>
+    request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/unfreeze`, { method: 'POST' }),
+  reset: (tournamentId: ApiId) =>
+    request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/reset`, { method: 'POST' }),
+  bindRoom: (tournamentId: ApiId, entrantId: ApiId, body: IcpcBindRoomInput) =>
+    request<IcpcTeamRoomView>(`/api/tournaments/${enc(tournamentId)}/icpc/rooms/${enc(entrantId)}`, {
+      method: 'PUT',
+      body,
+    }),
+  importRoom: (tournamentId: ApiId, entrantId: ApiId, body: IcpcImportRoomInput = {}) =>
+    request<IcpcRoomImportSummary>(`/api/tournaments/${enc(tournamentId)}/icpc/rooms/${enc(entrantId)}/import`, {
+      method: 'POST',
+      body,
+    }),
+  importAll: (tournamentId: ApiId) =>
+    request<IcpcBatchImportSummary>(`/api/tournaments/${enc(tournamentId)}/icpc/rooms/import-all`, { method: 'POST' }),
+  attempts: (
+    tournamentId: ApiId,
+    params: { entrantId?: number; problemId?: number; status?: IcpcAttemptStatus; includeFrozen?: boolean } & Query = {},
+    opts: EndpointOptions = {},
+  ) => request<IcpcAttemptView[]>(`/api/tournaments/${enc(tournamentId)}/icpc/attempts`, withSignal({ query: params }, opts.signal)),
+  recordAttempt: (tournamentId: ApiId, body: IcpcRecordAttemptInput) =>
+    request<IcpcAttemptView>(`/api/tournaments/${enc(tournamentId)}/icpc/attempts`, { method: 'POST', body }),
+  voidAttempt: (tournamentId: ApiId, attemptId: ApiId, body: IcpcVoidAttemptInput = {}) =>
+    request<IcpcAttemptView>(`/api/tournaments/${enc(tournamentId)}/icpc/attempts/${enc(attemptId)}/void`, {
+      method: 'POST',
+      body,
+    }),
 }
 
 /* ---------------------------------------------------------------- bracket */

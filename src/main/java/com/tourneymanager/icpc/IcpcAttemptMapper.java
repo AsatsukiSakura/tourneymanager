@@ -13,11 +13,15 @@ import java.util.Optional;
 
 @Mapper
 public interface IcpcAttemptMapper {
-    @Select("SELECT * FROM icpc_attempts WHERE tournament_id = #{tournamentId} ORDER BY attempted_at ASC, id ASC")
+    // The scoring engine owns chronological ordering, including ties by attempt ID.
+    @Select("SELECT * FROM icpc_attempts WHERE tournament_id = #{tournamentId}")
     List<IcpcAttempt> findByTournament(long tournamentId);
 
     @Select("SELECT * FROM icpc_attempts WHERE id = #{id} AND tournament_id = #{tournamentId}")
     Optional<IcpcAttempt> findById(@Param("id") long id, @Param("tournamentId") long tournamentId);
+
+    @Select("SELECT COUNT(*) FROM icpc_attempts WHERE tournament_id = #{tournamentId}")
+    long countByTournament(long tournamentId);
 
     @Select("SELECT COUNT(*) FROM icpc_attempts WHERE problem_id = #{problemId}")
     int countByProblem(long problemId);

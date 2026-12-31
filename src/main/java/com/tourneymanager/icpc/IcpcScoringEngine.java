@@ -164,6 +164,7 @@ public final class IcpcScoringEngine {
                     ? 0
                     : (int) Math.max(0L, Duration.between(contestStart, attempt.getAttemptedAt()).toMinutes());
 
+            boolean masked = maskFrozen && !attempt.getAttemptedAt().isBefore(freezeStart);
             IcpcAttemptStatus status = attempt.getStatus();
             if (status != IcpcAttemptStatus.VALID) {
                 if (status == IcpcAttemptStatus.VIOLATION_MULTI_PLAYER) {
@@ -175,13 +176,13 @@ public final class IcpcScoringEngine {
                     case VOID -> IcpcAttemptOutcome.VOID;
                     case VALID -> throw new IllegalStateException();
                 };
-                EvaluatedAttempt ev = new EvaluatedAttempt(attempt, outcome, elapsed, false);
+                EvaluatedAttempt ev = new EvaluatedAttempt(attempt, outcome, elapsed, masked);
                 evaluatedList.add(ev);
                 if (attempt.getId() != null) evaluatedById.put(attempt.getId(), ev);
                 continue;
             }
 
-            if (maskFrozen && !attempt.getAttemptedAt().isBefore(freezeStart)) {
+            if (masked) {
                 if (!cell.solved) {
                     cell.pendingFrozenCount++;
                 }
@@ -214,7 +215,7 @@ public final class IcpcScoringEngine {
                 cell.nearMissAttempts++;
             }
 
-            EvaluatedAttempt ev = new EvaluatedAttempt(attempt, outcome, elapsed, false);
+            EvaluatedAttempt ev = new EvaluatedAttempt(attempt, outcome, elapsed, masked);
             evaluatedList.add(ev);
             if (attempt.getId() != null) evaluatedById.put(attempt.getId(), ev);
         }

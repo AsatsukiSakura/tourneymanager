@@ -1,18 +1,13 @@
 <script setup lang="ts">
-import type { ApiId } from '@/api'
 import type {
-  IcpcAttemptStatus,
   IcpcAttemptView,
   IcpcBatchImportSummary,
-  IcpcBoardView,
   IcpcProblemView,
   IcpcRoomImportSummary,
 } from '@/api/types'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { icpc as icpcApi } from '@/api'
-import { useAsync } from '@/composables/useAsync'
-import { usePolling } from '@/composables/usePolling'
+import { useIcpcConsole } from '@/composables/useIcpcConsole'
 import { toastError, useConsole } from '@/components/console/consoleContext'
 import { ICPC_STATUS_KIND, icpcStatusLabel } from '@/utils/labels'
 import { problemRangeLabel } from '@/components/console/icpc/icpcStaffHelpers'
@@ -44,13 +39,9 @@ const canPool = computed(() => c.can('mappool') && !isArchived.value)
 const canMatch = computed(() => c.can('match') && !isArchived.value)
 const teamMaxSize = computed(() => c.tournament.value?.teamMaxSize ?? 3)
 
-const includeFrozen = ref(true)
+const { boardReq, board, allAttempts, auditAttempts, filterEntrantId, filterProblemId,
+  filterStatus, includeFrozen, load } = useIcpcConsole(tid, enabled)
 const refreshing = ref(false)
-
-// 05 Audit log filters
-const filterEntrantId = ref<number | null>(null)
-const filterProblemId = ref<number | null>(null)
-const filterStatus = ref<IcpcAttemptStatus | ''>('')
 const auditSectionRef = ref<HTMLElement | null>(null)
 
 // Dialogs & drawers
@@ -61,46 +52,6 @@ const editingProblem = ref<IcpcProblemView | null>(null)
 const batchDialogOpen = ref(false)
 const voidDialogOpen = ref(false)
 const voidingAttempt = ref<IcpcAttemptView | null>(null)
-
-const boardReq = useAsync(
-  (p: { id: ApiId; truth: boolean }, signal: AbortSignal) =>
-    icpcApi.board(p.id, p.truth, { signal }),
-)
-const allAttemptsReq = useAsync(
-  (p: { id: ApiId; truth: boolean }, signal: AbortSignal) =>
-    icpcApi.attempts(p.id, { includeFrozen: p.truth }, { signal }),
-)
-const filteredAttemptsReq = useAsync(
-  (
-    p: {
-      id: ApiId
-      truth: boolean
-      entrantId: number | null
-      problemId: number | null
-      status: IcpcAttemptStatus | ''
-    },
-    signal: AbortSignal,
-  ) =>
-    icpcApi.attempts(
-      p.id,
-      {
-        includeFrozen: p.truth,
-        ...(p.entrantId != null ? { entrantId: p.entrantId } : {}),
-        ...(p.problemId != null ? { problemId: p.problemId } : {}),
-        ...(p.status ? { status: p.status } : {}),
-      },
-      { signal },
-    ),
-)
-
-const board = computed<IcpcBoardView | null>(() => boardReq.data.value)
-const allAttempts = computed<IcpcAttemptView[]>(() => allAttemptsReq.data.value ?? [])
-const hasAuditFilters = computed(
-  () => filterEntrantId.value != null || filterProblemId.value != null || Boolean(filterStatus.value),
-)
-const auditAttempts = computed<IcpcAttemptView[]>(() =>
-  hasAuditFilters.value ? (filteredAttemptsReq.data.value ?? []) : allAttempts.value,
-)
 
 const initialLoading = computed(() => boardReq.loading.value && !board.value)
 
@@ -120,94 +71,24 @@ const violationAttemptsCount = computed(
   () => allAttempts.value.filter((a) => a.status === 'VIOLATION_MULTI_PLAYER').length,
 )
 
-async function fetchAttempts() {
-  if (!tid.value || !enabled.value) return
-  const tasks: Promise<unknown>[] = [
-    allAttemptsReq.run({ id: tid.value, truth: includeFrozen.value }),
-  ]
-  if (hasAuditFilters.value) {
-    tasks.push(
-      filteredAttemptsReq.run({
-        id: tid.value,
-        truth: includeFrozen.value,
-        entrantId: filterEntrantId.value,
-        problemId: filterProblemId.value,
-        status: filterStatus.value,
-      }),
-    )
-  }
-  await Promise.all(tasks)
-}
+watch([tid, enabled, includeFrozen], () => {
+  voidingAttempt.value = null
+  voidDialogOpen.value = false
+  editingProblem.value = null
+  problemDrawerOpen.value = false
+  batchDialogOpen.value = false
+  syncSummaryOpen.value = false
+  syncSummary.value = null
+}, { flush: 'sync' })
 
 async function fetchAll(manual = false) {
-  if (!tid.value || !enabled.value) return
   if (manual) refreshing.value = true
   try {
-    const [boardRes] = await Promise.all([
-      boardReq.run({ id: tid.value, truth: includeFrozen.value }),
-      fetchAttempts(),
-    ])
-    if (manual && !boardRes.ok && 'error' in boardRes && boardRes.error.code !== 'ABORTED') {
-      toastError(boardRes.error)
-    }
+    const result = await load()
+    if (manual && result && !result.ok && 'error' in result) toastError(result.error)
   } finally {
     if (manual) refreshing.value = false
   }
-}
-
-async function silentRefresh() {
-  if (!tid.value || !enabled.value) return
-  await fetchAll(false)
-}
-
-const polling = usePolling(silentRefresh, 10000, { immediate: false })
-
-watch(
-  [tid, enabled],
-  () => {
-    filterEntrantId.value = null
-    filterProblemId.value = null
-    filterStatus.value = ''
-    syncSummary.value = null
-    if (tid.value && enabled.value) {
-      fetchAll(false)
-    }
-  },
-  { immediate: true },
-)
-
-watch(includeFrozen, () => {
-  if (tid.value && enabled.value) fetchAll(false)
-})
-
-watch([filterEntrantId, filterProblemId, filterStatus], () => {
-  if (!tid.value || !enabled.value) return
-  if (hasAuditFilters.value) {
-    filteredAttemptsReq.run({
-      id: tid.value,
-      truth: includeFrozen.value,
-      entrantId: filterEntrantId.value,
-      problemId: filterProblemId.value,
-      status: filterStatus.value,
-    })
-  }
-})
-
-// Poll only while contest is LIVE.
-watch(
-  () => board.value?.config.status,
-  (st) => {
-    if (st === 'LIVE') polling.restart()
-    else polling.stop()
-  },
-  { immediate: true },
-)
-
-function onBoardUpdated(updated: IcpcBoardView) {
-  if (includeFrozen.value) {
-    boardReq.data.value = updated
-  }
-  fetchAll(false)
 }
 
 function onSingleRoomSynced(summary: IcpcRoomImportSummary) {
@@ -281,6 +162,23 @@ async function jumpToViolations() {
         {{ tr('console.icpc.archivedNotice') }}
       </ConsoleNotice>
 
+      <!-- Truth toggle row -->
+      <div class="lc__truth-row">
+        <div class="cluster">
+          <el-switch
+            v-model="includeFrozen"
+            :active-text="tr('console.icpc.truthOn')"
+            :inactive-text="tr('console.icpc.truthOff')"
+          />
+          <StatusStamp
+            v-if="board"
+            :kind="includeFrozen ? 'signal' : 'neutral'"
+            :label="includeFrozen ? tr('console.icpc.truthStamp') : tr('console.icpc.previewStamp')"
+            size="sm"
+          />
+        </div>
+      </div>
+
       <LoadingSkeleton v-if="initialLoading" variant="lines" :count="8" />
       <ErrorState
         v-else-if="boardReq.error.value && !board"
@@ -290,6 +188,7 @@ async function jumpToViolations() {
       />
 
       <template v-else-if="board">
+        <ConsoleNotice v-if="boardReq.error.value" tone="info">{{ tr('console.icpc.loadError') }}</ConsoleNotice>
         <!-- 4-tile .sb__summary KPI bar -->
         <div class="sb__summary">
           <div class="sb__fig">
@@ -361,12 +260,11 @@ async function jumpToViolations() {
           :tournament-id="tid"
           :board="board"
           :include-frozen="includeFrozen"
-          :total-attempts-count="allAttempts.length"
+          :stale="Boolean(boardReq.error.value) || boardReq.loading.value"
           :last-sync-summary="syncSummary"
           :can-manage="canManage"
           :can-match="canMatch"
-          @update:include-frozen="includeFrozen = $event"
-          @board-updated="onBoardUpdated"
+          @board-updated="fetchAll(false)"
           @sync-summary="syncSummary = $event"
           @open-sync-summary="syncSummaryOpen = true"
           @refresh="fetchAll(false)"
@@ -399,6 +297,7 @@ async function jumpToViolations() {
           :tournament-id="tid"
           :status="board.config.status"
           :rooms="board.rooms"
+          :run-number="board.config.runNumber"
           :standings="board.standings"
           :problems="board.problems"
           :attempts="allAttempts"
@@ -481,6 +380,15 @@ async function jumpToViolations() {
 </template>
 
 <style scoped>
+.lc__truth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+
 .sj {
   display: flex;
   flex-direction: column;

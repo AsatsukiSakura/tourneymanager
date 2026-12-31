@@ -269,11 +269,165 @@ class IcpcApiTest extends ApiTestBase {
                 .andExpect(status().isCreated())).get("id").asLong();
         post("/api/teams/" + teamId + "/submit", solo, null)
                 .andExpect(status().isOk());
-        post("/api/teams/" + teamId + "/review", host, "{\"status\":\"APPROVED\"}")
-                .andExpect(status().isOk());
-        put("/api/tournaments/" + tid + "/icpc/config", host, Map.of("solversRequired", 1))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.solversRequired").value(1));
+        long entrant = body(post("/api/teams/" + teamId + "/review", host, Map.of("status", "APPROVED"))
+                .andExpect(status().isOk())).get("entrantId").asLong();
+        String path = "/api/tournaments/" + tid + "/icpc";
+        long problem = body(post(path + "/problems", host,
+                Map.of("beatmapId", 123, "artist", "Artist", "title", "Title"))).get("id").asLong();
+        post(path + "/start", host, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.solversRequired").value(1));
+        post("/api/teams/" + teamId + "/review", host, Map.of("status", "WITHDRAWN"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ICPC_ROSTER_LOCKED"));
+        JsonNode empty = body(get(path + "/reset-preview", host).andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0)));
+        var fields = new java.util.HashMap<String, Object>(Map.of("entrantId", entrant, "problemId", problem,
+                "playerOsuUserId", 18302));
+        post(path + "/attempts", host, fields).andExpect(status().isBadRequest());
+        fields.put("score", 0);
+        for (var invalid : Map.<String, Object>of("accuracy", 135, "maxCombo", -1,
+                "attemptedAt", LocalDateTime.now().plusMinutes(20).toString()).entrySet()) {
+            fields.put(invalid.getKey(), invalid.getValue());
+            post(path + "/attempts", host, fields).andExpect(status().isBadRequest());
+            fields.remove(invalid.getKey());
+        }
+        long attempt = body(post(path + "/attempts", host, fields).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.outcome").value("FAILED_PENALTY"))).get("id").asLong();
+        post(path + "/reset", host, empty).andExpect(status().isConflict());
+        post(path + "/reset", host, Map.of("tournamentId", tid, "count", 1)).andExpect(status().isConflict());
+        JsonNode one = body(get(path + "/reset-preview", host));
+        post(path + "/attempts/" + attempt + "/void", host, null).andExpect(status().isOk());
+        post(path + "/reset", host, one).andExpect(status().isConflict());
+        fields.put("score", 600000);
+        post(path + "/attempts", host, fields).andExpect(status().isCreated());
+        post(path + "/finish", host, Map.of("unfreeze", true)).andExpect(status().isOk());
+        post("/api/teams/" + teamId + "/withdraw", solo, null).andExpect(status().isConflict());
+        get(path, null).andExpect(jsonPath("$.standings[0].solvedCount").value(1))
+                .andExpect(jsonPath("$.recentAttempts.length()").value(2));
+        jdbc.update("UPDATE entrants SET status='WITHDRAWN' WHERE id=?", entrant);
+        get(path, null).andExpect(jsonPath("$.standings[0].solvedCount").value(1));
+        post(path + "/reset", host, body(get(path + "/reset-preview", host)
+                .andExpect(jsonPath("$.count").value(2)))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.recentAttempts.length()").value(0));
+        post("/api/teams/" + teamId + "/withdraw", solo, null).andExpect(status().isOk());
+    }
+
+    @Test
+    void validatesActualRosterAndSupportsClearingWindowAndMetadata() throws Exception {
+        String host = login(18401);
+        long tid = createTournament(host, "\"format\":\"ICPC\",\"teamMinSize\":1,\"teamMaxSize\":3");
+        setStatus(tid, host, "REGISTRATION");
+        createApprovedTeam(tid, host, "Tiny", "T", login(18402), new String[0], new long[0]);
+        String path = "/api/tournaments/" + tid + "/icpc";
+        long problem = body(post(path + "/problems", host, Map.of("beatmapId", 11, "beatmapsetId", 22,
+                "artist", "Old", "title", "Old", "mapStatus", "ranked", "starRating", 5))).get("id").asLong();
+        patch(path + "/problems/" + problem, host, Map.of("beatmapId", 12, "artist", "New", "title", "New"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.starRating").doesNotExist())
+                .andExpect(jsonPath("$.mapStatus").value("")).andExpect(jsonPath("$.beatmapsetId").doesNotExist());
+        var start = LocalDateTime.now().minusMinutes(10).withNano(0);
+        put(path + "/config", host, Map.of("contestStartAt", start.toString(),
+                "contestEndAt", start.plusMinutes(30).toString())).andExpect(status().isBadRequest());
+        put(path + "/config", host, Map.of("contestStartAt", start.withNano(999_000_000).toString(),
+                "contestEndAt", start.plusMinutes(180).toString(), "solversRequired", 2)).andExpect(status().isOk());
+        get(path, host).andExpect(jsonPath("$.config.contestStartAt").value(start.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)));
+        post(path + "/start", host, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ICPC_TEAM_SIZE"));
+        put(path + "/config", host, "{\"contestEndAt\":null,\"durationMinutes\":90,\"solversRequired\":1}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.contestEndAt").doesNotExist());
+        get(path, host).andExpect(jsonPath("$.config.contestEndAt").doesNotExist());
+        post(path + "/start", host, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.contestEndAt").value(start.plusMinutes(90).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)));
+        put(path + "/config", host, "{\"contestEndAt\":null}").andExpect(status().isConflict());
+        post(path + "/reset", host, body(get(path + "/reset-preview", host))).andExpect(status().isOk());
+        put(path + "/config", host, "{\"contestStartAt\":null,\"contestEndAt\":null}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.contestStartAt").doesNotExist());
+    }
+
+    @Test
+    void closedWindowBlocksCaptainButAllowsStaffReview() throws Exception {
+        String host = login(18501);
+        String captain = login(18502);
+        String config = "\"format\":\"ICPC\",\"teamMinSize\":1,\"teamMaxSize\":3";
+        long tid = createTournament(host, config);
+        String base = "/api/tournaments/" + tid;
+        setStatus(tid, host, "REGISTRATION");
+        long id = body(post(base + "/teams", captain, Map.of("name", "Test", "rank", 3000))).get("id").asLong();
+        String team = "/api/teams/" + id;
+        post(team + "/submit", captain, null).andExpect(status().isOk());
+        put(base, host, "{\"name\":\"Test Cup\",\"ruleset\":\"OSU\"," + config + ",\"registrationClosesAt\":\""
+                + LocalDateTime.now().minusMinutes(1) + "\"}").andExpect(status().isOk());
+        post(base + "/teams", login(18503), Map.of("name", "Late", "rank", 3000)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REGISTRATION_CLOSED"));
+        post(team + "/review", host, Map.of("status", "APPROVED")).andExpect(status().isOk());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void archiveDuringSecondFetchStopsBatchAndUnverifiedTimesNeverScore() throws Exception {
+        String host = login(18600);
+        long tid = createTournament(host, "\"format\":\"ICPC\",\"teamMinSize\":1,\"teamMaxSize\":1");
+        try {
+            exerciseBatchAcrossArchive(host, tid);
+        } finally {
+            jdbc.update("DELETE FROM icpc_attempts WHERE tournament_id = ?", tid);
+            jdbc.update("DELETE FROM entrants WHERE tournament_id = ?", tid);
+            jdbc.update("DELETE FROM tournaments WHERE id = ?", tid);
+        }
+    }
+
+    private void exerciseBatchAcrossArchive(String host, long tid) throws Exception {
+        String path = "/api/tournaments/" + tid + "/icpc";
+        setStatus(tid, host, "REGISTRATION");
+        var start = LocalDateTime.now().minusMinutes(200).withNano(0);
+        put(path + "/config", host, Map.of("contestStartAt", start.toString())).andExpect(status().isOk());
+        post(path + "/problems", host, Map.of("beatmapId", 900, "artist", "A", "title", "B"))
+                .andExpect(status().isCreated());
+        long first = 0;
+        for (int k = 1; k <= 3; k++) {
+            long entrant = createApprovedTeam(tid, host, "Team" + k, "T" + k, login(18600 + k), new String[0], new long[0]);
+            if (k == 1) first = entrant;
+            put(path + "/rooms/" + entrant, host, Map.of("mpLink", "bad 123")).andExpect(status().isBadRequest());
+            put(path + "/rooms/" + entrant, host, Map.of("mpLink", "810" + k)).andExpect(status().isOk());
+            STUB.setDefault("/api/v2/matches/810" + k, StubResponse.json(200, """
+                    {"match":{"id":810%d},"events":[
+                      {"id":1,"game":{"id":1,"beatmap_id":900,"scores":[{"user_id":%d,"score":800000}]}},
+                      {"id":2,"game":{"id":2,"beatmap_id":900,"end_time":"bad","scores":[{"user_id":%d,"score":800000}]}},
+                      {"id":3,"game":{"id":3,"beatmap_id":900,"start_time":"%s","scores":[{"user_id":%d,"score":800000}]}},
+                      {"id":4,"game":{"id":4,"beatmap_id":900,"end_time":"%s","scores":[{"user_id":%d,"score":700000}]}}
+                    ]}
+                    """.formatted(k, 18600+k, 18600+k, iso(start.plusMinutes(120), ZoneId.systemDefault()), 18600+k,
+                    iso(start.plusMinutes(190), ZoneId.systemDefault()), 18600+k)));
+        }
+        post(path + "/start", host, null).andExpect(status().isOk());
+        post(path + "/rooms/" + first + "/import", host, Map.of("expectedMatchId", 8102)).andExpect(status().isConflict());
+        post(path + "/rooms/" + first + "/import", host, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.skippedUnverifiedTime").value(2))
+                .andExpect(jsonPath("$.importedValid").value(1)).andExpect(jsonPath("$.importedOutOfWindow").value(1));
+        long id = body(get(path + "/attempts", null).andExpect(jsonPath("$[0].masked").value(true))
+                .andExpect(jsonPath("$[1].masked").value(true))).get(1).get("id").asLong();
+        post(path + "/attempts/" + id + "/void", host, Map.of("notes","secret")).andExpect(status().isOk());
+        get(path + "/console", host).andExpect(jsonPath("$.attempts[1].masked").value(true))
+                .andExpect(jsonPath("$.attempts[1].notes").value(""))
+                .andExpect(jsonPath("$.board.recentAttempts[1].score").doesNotExist());
+        get(path + "/console?includeFrozen=true", host).andExpect(jsonPath("$.attempts[1].score").value(800000));
+        get(path + "/attempts", null).andExpect(jsonPath("$[1].score").doesNotExist());
+        STUB.beforeReply(url -> {
+            if (url.endsWith("/8102")) {
+                try {
+                    setStatus(tid, host, "ARCHIVED");
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }
+        });
+        post(path + "/rooms/import-all", host, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomsAttempted").value(2))
+                .andExpect(jsonPath("$.results[0].skippedExisting").value(2))
+                .andExpect(jsonPath("$.results[1].error").value("TOURNAMENT_ARCHIVED"));
+        assertThat(STUB.hits("/api/v2/matches/8103")).isZero();
+        get(path + "/attempts", host).andExpect(jsonPath("$.length()").value(2));
     }
 
     private long createApprovedTeam(long tid, String host, String name, String tag,

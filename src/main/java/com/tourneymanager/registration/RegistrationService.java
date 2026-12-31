@@ -4,6 +4,10 @@ import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.coach.CoachRegistrationMapper;
 import com.tourneymanager.common.ApiException;
+import com.tourneymanager.battleroyale.BrRoomMapMapper;
+import com.tourneymanager.battleroyale.BrRoomMapper;
+import com.tourneymanager.battleroyale.BrRoomPlayerMapper;
+import com.tourneymanager.battleroyale.BrRoomStatus;
 import com.tourneymanager.common.PageResponse;
 import com.tourneymanager.draft.DraftCaptainMapper;
 import com.tourneymanager.draft.DraftPickMapper;
@@ -32,6 +36,9 @@ import java.util.List;
 public class RegistrationService {
     private final RegistrationMapper registrationMapper;
     private final EntrantMapper entrantMapper;
+    private final BrRoomMapper rooms;
+    private final BrRoomPlayerMapper players;
+    private final BrRoomMapMapper maps;
     private final TournamentMapper tournamentMapper;
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
@@ -63,16 +70,7 @@ public class RegistrationService {
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireIndividualFormat(tournament);
-        if (tournament.getStatus() != TournamentStatus.REGISTRATION) {
-            throw ApiException.conflict("REGISTRATION_CLOSED", "赛事当前不在报名阶段");
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (tournament.getRegistrationOpensAt() != null && now.isBefore(tournament.getRegistrationOpensAt())) {
-            throw ApiException.conflict("REGISTRATION_NOT_OPEN", "报名尚未开始");
-        }
-        if (tournament.getRegistrationClosesAt() != null && now.isAfter(tournament.getRegistrationClosesAt())) {
-            throw ApiException.conflict("REGISTRATION_CLOSED", "报名已截止");
-        }
+        RegistrationWindow.requireOpen(tournament);
         if (coachRegistrationMapper.findBlocking(tournamentId, user.getId()).isPresent()) {
             throw ApiException.conflict("ROLE_CONFLICT", "你已提交教练报名，同一赛事不能同时报名选手");
         }
@@ -126,10 +124,7 @@ public class RegistrationService {
             requireUpdated(registrationMapper.reapply(existing));
             entrantMapper.findByRegistrationId(tournamentId, existing.getId())
                     .filter(e -> "ACTIVE".equals(e.getStatus()))
-                    .ifPresent(e -> {
-                        tournamentService.invalidateSeeding(tournament);
-                        entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN");
-                    });
+                    .ifPresent(e -> deactivate(tournament, e));
             saved = existing;
         }
         return toView(registrationMapper.findById(saved.getId()).orElseThrow(), null);
@@ -224,10 +219,7 @@ public class RegistrationService {
         requireUpdated(registrationMapper.withdraw(reg.getId(), reg.getStatus()));
         entrantMapper.findByRegistrationId(tournamentId, reg.getId())
                 .filter(e -> "ACTIVE".equals(e.getStatus()))
-                .ifPresent(e -> {
-                    tournamentService.invalidateSeeding(tournament);
-                    entrantMapper.updateStatusAndName(e.getId(), e.getDisplayName(), "WITHDRAWN");
-                });
+                .ifPresent(e -> deactivate(tournament, e));
         return toView(registrationMapper.findById(reg.getId()).orElseThrow(), findEntrantId(reg));
     }
 
@@ -268,9 +260,23 @@ public class RegistrationService {
                 entrantMapper.updateStatusAndName(entrant.getId(), reg.getUsername(), "ACTIVE");
             }
         } else if (entrant != null && "ACTIVE".equals(entrant.getStatus())) {
-            tournamentService.invalidateSeeding(tournament);
-            entrantMapper.updateStatusAndName(entrant.getId(), entrant.getDisplayName(), "WITHDRAWN");
+            deactivate(tournament, entrant);
         }
+    }
+
+    private void deactivate(Tournament tournament, Entrant entrant) {
+        if (tournament.getFormat() == TournamentFormat.BATTLE_ROYALE) {
+            players.findByTournamentAndEntrant(tournament.getId(), entrant.getId()).ifPresent(player -> {
+                var room = rooms.findByIdForUpdate(player.getRoomId()).orElseThrow();
+                if (room.getStatus() != BrRoomStatus.SETUP) {
+                    throw ApiException.conflict("ROOM_IN_PROGRESS", "房间已开赛，不能撤销参赛资格");
+                }
+                maps.withdrawPick(room.getId(), entrant.getId());
+                players.delete(room.getId(), entrant.getId());
+            });
+        }
+        tournamentService.invalidateSeeding(tournament);
+        entrantMapper.updateStatusAndName(entrant.getId(), entrant.getDisplayName(), "WITHDRAWN");
     }
 
     private Long findEntrantId(Registration reg) {

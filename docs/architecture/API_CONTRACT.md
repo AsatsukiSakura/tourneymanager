@@ -249,7 +249,9 @@
 
 战队赛的 `entrants[].team` 为 `{id,name,tag,description,coach:CoachInfo|null,members:[{osuUserId,username,rank,bwsScore,role}]}`，其中 `CoachInfo` 为 `{coachRegistrationId,osuUserId,username,rank}`。
 
-## 5. 自由组队战队赛（TEAM_PREMADE）
+## 5. 自由组队（TEAM_PREMADE、ICPC）
+
+创建、编辑、邀请、接受邀请、入队申请及审批、成员变更与提交审核要求总赛事处于 REGISTRATION，且在报名起止时间内（包含两个端点，未配置则该端不限）。工作人员仍可在 REGISTRATION 和 QUALIFIERS 阶段审核。队长退赛沿用阶段限制。赛事详情的 `icpcRosterLocked` 表示已开赛的 ICPC 名单锁定，此时上述报名、退赛和审核均返回 409 `ICPC_ROSTER_LOCKED`。
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -413,6 +415,7 @@
 - `Z_SCORE`：每个槽位以所有参与 entrant（缺失为 0）计算均值与总体标准差 `z=(score-mean)/std`（std=0 时 z=0），取平均 z 降序；同分时总分高者优先，其次名称、entrantId。
 - `TOTAL_SCORE`：各槽位最高分求和降序；同分按名称、entrantId。
 - `POST generate` 对非空榜单写入 `seed=1..N` 并记录赛段和排名算法。空榜返回 `generated=false`，不会清除过期标记。
+- 未发布且无成绩时生成返回空榜。已发布种子过期后，若没有有效成绩，生成返回 409 `SEEDING_EMPTY`。需补录场次并重新发布才能继续。
 - 初始状态为 `generated=false, stale=false`。当前赛段和算法的已发布榜单返回 `generated=true, stale=false`。更正计分输入后清除旧种子，返回 `generated=false, stale=true`，重新生成前禁止进入 BRACKET、锁定选秀或生成签表（409 `SEEDING_STALE`）。资格赛后选秀锁队后作废场次返回 409 `DRAFT_FINALIZED`，仍可改名称等展示信息。
 - 已有资格赛成绩、比赛记录或选禁引用的槽位禁止换谱、换类别和删除（409 `SLOT_IN_USE`），可修正展示信息。
 
@@ -570,6 +573,8 @@
 
 ## 8.5 吃鸡缩圈赛（Battle Royale）
 
+筹备时退赛或撤销资格会一并移除手动或自动分配的席位及其未使用的自选图。启动时复核全房有效资格和签到人数。遗留失效席位需先移除或重新分房（409 `ROOM_ROSTER_STALE`）。开赛后禁止变更签到（409 `CHECK_IN_LOCKED`）及撤销参赛资格。
+
 基础路径：`/api/tournaments/{id}/battle-royale`
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -602,9 +607,15 @@
 
 基础路径：`/api/tournaments/{id}/icpc`
 
+- 允许在报名阶段提前开赛。开赛时在赛事锁内校验每队实际人数、保存队伍 ID 与名称并锁定名单，直到重置。每次开赛递增 `runNumber`。最小队伍人数为 1 时默认只需 1 人过图。
+- 比赛窗口与提交时间按整秒保存，舍去小数秒。配置时间字段省略表示保留，SETUP 时显式 null 表示清空。未指定起点时开赛取当前时间，未指定终点时取起点加 `durationMinutes`。显式起止窗口优先，实际窗口须为 10–1440 分钟，封榜时长不能超过实际窗口。
+- 自封榜时刻起，所有状态的公开记录均 `masked=true`，`score`、`accuracy`、`maxCombo` 为空，隐藏备注及 Mods。有效提交的 `outcome` 为 FROZEN，其余记录保留违规、作废或窗口外状态且不计分。赛后保持遮蔽直到解封。
+- 谱面查询返回 `status`。客户端只应用与当前 ID 一致的查询结果，映射为 `mapStatus`，可在同一 ID 下手工修订。更换 ID 后必须为新谱面重新填写或查询元数据。
+- MP 同步按房间独立提交，每次提交复查权限、赛事、比赛轮次与绑定。单房可提交 `expectedMatchId` 和 `expectedRunNumber`，换绑或重开会拒绝过期写入。无可用结束或开始时间及未来时间的局不导入，单列 `skippedUnverifiedTime`，需人工核对。控制台按房间显示进度，超时后停止，刷新 `rooms` 的 `lastImportedAt`、`lastImportNote` 和流水核对。重试按队伍、局及选手去重。
+
 - 规则默认值：13 张图（A–M）、180 分钟窗口（如 20:00–23:00）、TS3（允许配置为 TS1 1–16 人）、每队一个 MP 房且同时最多 `maxSimultaneousPlayers=1` 人上机、单图 `≥500,000` 过图、`solversRequired=2` 名不同队员过图即 AC、`<400,000` 失败尝试 `+15` 分钟罚时、`[400,000, 500,000)` 为免罚时安全区、罚时仅对已 AC 题目生效、最后 `freezeMinutesBeforeEnd=60` 分钟封榜。
 - 排名顺序：`solvedCount DESC` → `totalPenaltyMinutes ASC` → `lastSolveMinute ASC` → `entrantId ASC`；每题最早可见 AC 标记 `FIRST_BLOOD`。
-- 公开访问：`problemsPublished=false` 时非 Staff 看不到题面与提交；封榜期间非 Staff（或未传 `includeFrozen=true` 的 Staff）看到的封榜后尝试被遮蔽为 `FROZEN`（分数、准确率、Combo 置空），对应格状态为 `FROZEN_PENDING`。
+- 公开访问：`problemsPublished=false` 时非 Staff 看不到题面与提交；封榜期间非 Staff（或未传 `includeFrozen=true` 的 Staff）看到的封榜后有效尝试被遮蔽为 `FROZEN`（分数、准确率、Combo 置空），对应格状态为 `FROZEN_PENDING`。
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -616,12 +627,14 @@
 | POST | `/start` | HOST/ADMIN/超管 | `SETUP → LIVE`，自动发布题面、补齐时间窗口与队伍房间 |
 | POST | `/finish` | HOST/ADMIN/超管 | `LIVE → COMPLETED`，可选 `{unfreeze: true}` 同步解封 |
 | POST | `/unfreeze` | HOST/ADMIN/超管 | 一键解封榜单（`LIVE` 或 `COMPLETED`） |
-| POST | `/reset` | HOST/ADMIN/超管 | 清空尝试记录并重置回 `SETUP`（保留配置、题面与房间绑定） |
+| GET | `/console` | 评审、管理或图池权限 | 一次计分返回 `{board, attempts}`，默认公开预览，`includeFrozen=true` 查看评审数据 |
+| GET | `/reset-preview` | HOST/ADMIN/超管 | 返回 `{tournamentId, count, revision}`，计数包含全部待删除记录，与筛选和参赛状态无关 |
+| POST | `/reset` | HOST/ADMIN/超管 | 必须原样提交确认时的预览对象，版本或数量不符返回 409 `ICPC_RESET_STALE`。清空记录、解除名单锁并回到 `SETUP`（保留配置、题面与房间绑定） |
 | PUT | `/rooms/{entrantId}` | 裁判/管理 或 本队队长 | 绑定/解绑队伍 MP 房间（赛事内唯一，`MP_LINK_IN_USE`） |
 | POST | `/rooms/{entrantId}/import` | HOST/ADMIN/REFEREE | 事务外拉取 MP 事件流，按 `end_time`/`start_time` 分类导入 `VALID` / `VIOLATION_MULTI_PLAYER` / `OUT_OF_WINDOW`，幂等去重 |
 | POST | `/rooms/import-all` | HOST/ADMIN/REFEREE | 批量导入所有已绑定队伍 MP 房，返回单房结果汇总 |
 | GET | `/attempts` | 公开（按发布与封榜规则遮蔽） | 查询尝试流水（支持 `entrantId`、`problemId`、`status`、`includeFrozen`） |
-| POST | `/attempts` | HOST/ADMIN/REFEREE | 人工补录尝试记录（校验窗口与队伍成员） |
+| POST | `/attempts` | HOST/ADMIN/REFEREE | 人工补录校验成员和比赛窗口。`score` 必填且非负，允许 0，`accuracy` 取 0–100，`maxCombo` 为非负整数，禁止未来时间 |
 | POST | `/attempts/{attemptId}/void` | HOST/ADMIN/REFEREE | 作废尝试记录（终态，不可恢复） |
 
 ## 9. RBAC 权限矩阵

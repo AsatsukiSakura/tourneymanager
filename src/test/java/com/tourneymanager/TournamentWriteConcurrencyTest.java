@@ -72,6 +72,22 @@ class TournamentWriteConcurrencyTest extends ApiTestBase {
     }
 
     @Test
+    void startingIcpcAndWithdrawingTheOnlyTeamCannotBothSucceed() throws Exception {
+        setup("\"format\":\"ICPC\",\"teamMinSize\":1,\"teamMaxSize\":1");
+        String captain = login(19220);
+        long team = body(post(base + "/teams", captain, Map.of("name", "Solo", "rank", 3000))).get("id").asLong();
+        String path = "/api/teams/" + team;
+        post(path + "/submit", captain, null).andExpect(status().isOk());
+        post(path + "/review", host, Map.of("status", "APPROVED")).andExpect(status().isOk());
+        post(base + "/icpc/problems", host, Map.of("beatmapId", 111, "artist", "A", "title", "T"))
+                .andExpect(status().isCreated());
+        var results = race(() -> post(base + "/icpc/start", host, null), () -> post(path + "/withdraw", captain, null));
+        assertThat(results).isIn(List.of(200, 409), List.of(400, 200));
+        var board = body(get(base + "/icpc", host));
+        assertThat(board.get("standings").size()).isEqualTo(results.get(0) == 200 ? 1 : 0);
+    }
+
+    @Test
     void nextRoundRechecksTheSnapshotAfterCalculatingWithoutATransaction() throws Exception {
         setup("\"prelimFormat\":\"SWISS\"");
         setStatus(id, host, "QUALIFIERS");

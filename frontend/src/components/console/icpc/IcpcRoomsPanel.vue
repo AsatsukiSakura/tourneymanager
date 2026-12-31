@@ -24,6 +24,7 @@ import IcpcJuryAlerts from './IcpcJuryAlerts.vue'
 
 const props = defineProps<{
   tournamentId: string
+  runNumber: number
   status: IcpcStatus
   rooms: readonly IcpcTeamRoomView[]
   standings: readonly IcpcTeamStanding[]
@@ -149,7 +150,10 @@ async function syncRow(room: IcpcTeamRoomView) {
   rowBusy[room.entrantId] = 'sync'
   delete rowErrors[room.entrantId]
   try {
-    const summary = await icpcApi.importRoom(props.tournamentId, room.entrantId)
+    const summary = await icpcApi.importRoom(props.tournamentId, room.entrantId, {
+      expectedMatchId: room.mpMatchId, expectedRunNumber: props.runNumber,
+    })
+    if (summary.skippedUnverifiedTime) ElMessage.warning(tr('console.icpc.timeReview', { n: summary.skippedUnverifiedTime }))
     rowSyncSummary[room.entrantId] = summary
     if (summary.error) {
       ElMessage.warning(tr('console.icpc.roomSyncWarn', { team: room.teamName, error: summary.error }))

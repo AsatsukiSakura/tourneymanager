@@ -24,7 +24,7 @@ class OsuApiClientTest {
     private static final String TOKEN = "{\"access_token\":\"client-token\",\"expires_in\":86400,\"token_type\":\"Bearer\"}";
     private static final String BEATMAP = """
             {"id":129891,"beatmapset_id":39804,"version":"FOUR DIMENSIONS","difficulty_rating":7.0123,
-             "mode":"osu","total_length":224,"bpm":200,
+             "status":"ranked","mode":"osu","total_length":224,"bpm":200,
              "beatmapset":{"id":39804,"artist":"xi","title":"FREEDOM DiVE","creator":"Nakagawa-Kanon",
                "covers":{"cover":"https://assets.ppy.sh/beatmaps/39804/covers/cover.jpg"}}}
             """;
@@ -73,6 +73,7 @@ class OsuApiClientTest {
         assertThat(info.starRating()).isEqualByComparingTo("7.01");
         assertThat(info.totalLength()).isEqualTo(224);
         assertThat(info.mode()).isEqualTo("osu");
+        assertThat(info.status()).isEqualTo("ranked");
         // The client_credentials token is sent as a bearer token.
         assertThat(stub.requests()).anyMatch(r -> r.path().equals("/api/v2/beatmaps/129891")
                 && "Bearer client-token".equals(r.authorization()));

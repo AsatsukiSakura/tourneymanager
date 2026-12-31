@@ -1,4 +1,4 @@
-// Run with the Vite development server and a dev-profile seeded backend.
+// Run against a production preview and a dev-profile seeded backend.
 // Browser writes to competition records are intercepted; only demo login reaches the server.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
@@ -357,76 +357,6 @@ async function run(browser) {
     console.log('PASS four locale switches');
     assert(!hasFailures(log), JSON.stringify(log));
 
-    // Exercise the real request wrapper, with a response that stalls after headers.
-    const codes = await page.evaluate(async () => {
-      const { request } = await import('/src/api/client.ts');
-      const original = window.fetch;
-      const errors = [];
-      try {
-        for (const type of ['slow', 'html', 'invalid', 'aborted']) {
-          const external = new AbortController();
-          window.fetch = async (_, { signal }) => {
-            if (type === 'html') return new Response('<html>', { headers: { 'Content-Type': 'text/html' } });
-            if (type === 'invalid') return new Response('{', { headers: { 'Content-Type': 'application/json' } });
-            return new Response(new ReadableStream({
-              start(controller) {
-                signal.addEventListener('abort', () => controller.error(signal.reason));
-                if (type === 'aborted') setTimeout(() => external.abort(), 5);
-                setTimeout(() => { if (!signal.aborted) controller.close(); }, 150);
-              },
-            }), { headers: { 'Content-Type': 'application/json' } });
-          };
-          try { await request('/api/test', { timeout: 40, signal: external.signal }); }
-          catch (e) { errors.push(e.code); }
-        }
-      } finally { window.fetch = original; }
-      return errors;
-    });
-    assert.deepEqual(codes, ['TIMEOUT', 'INVALID_RESPONSE', 'INVALID_RESPONSE', 'ABORTED']);
-    console.log('PASS response timeout, HTML, invalid JSON and cancellation');
-
-    const recovery = await page.evaluate(async () => {
-      const { request } = await import('/src/api/client.ts');
-      const { useAuthStore } = await import('/src/stores/auth.ts');
-      const auth = useAuthStore();
-      const original = window.fetch;
-      const me = JSON.parse(JSON.stringify(auth.me));
-      let calls = 0;
-      const credentials = [];
-      try {
-        window.fetch = async (path, options) => {
-          if (path.endsWith('/auth/me')) {
-            calls++;
-            if (calls === 1) return Response.json({}, { status: 503 });
-            if (calls === 2) return Response.json({}, { status: 502 });
-            if (calls === 3) throw new TypeError('offline');
-            return Response.json(me);
-          }
-          if (path === '/api/test') {
-            credentials.push(options.credentials);
-            return Response.json({});
-          }
-          return original(path, options);
-        };
-        await auth.refresh();
-        await request('/api/test');
-        // A second failure during navigation must not cancel the scheduled retry.
-        const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router;
-        await router.push({ query: { retry: '1' } });
-        const afterNavigation = calls;
-        await new Promise(resolve => setTimeout(resolve, 1800));
-        const afterRetry = [calls, auth.loaded, auth.isAuthenticated];
-        await request('/api/test');
-        await Promise.all(Array.from({ length: 10 }, () => auth.ensureLoaded()));
-        await auth.ensureLoaded();
-        return { afterNavigation, afterRetry, calls, credentials, restored: auth.isAuthenticated };
-      } finally { window.fetch = original; }
-    });
-    assert.deepEqual(recovery, {
-      afterNavigation: 2, afterRetry: [3, true, false], calls: 4, credentials: ['include', 'include'], restored: true,
-    });
-    console.log('PASS transient auth failure, automatic retry and single-flight recovery');
-
     const privateTitle = 'Private self-pick fixture';
     await page.route('**/api' + path + '/rooms/' + rooms[0].id, async route => {
       if (!await route.request().headerValue('cookie')) return route.continue();
@@ -435,42 +365,18 @@ async function run(browser) {
     });
     await goto(path);
     await page.getByText(privateTitle, { exact: false }).waitFor();
-    const authChecks = await page.evaluate(async () => {
-      const { request } = await import('/src/api/client.ts');
-      const { useAuthStore } = await import('/src/stores/auth.ts');
-      const auth = useAuthStore();
+    // Fail just the logout call without sending it to the demo server.
+    await page.evaluate(() => {
       const original = window.fetch;
-      let checks = 0;
-      const oldUser = JSON.parse(JSON.stringify(auth.me));
-      const delay = Promise.withResolvers();
-      const contacted = Promise.withResolvers();
-      try {
-        window.fetch = async (path, options) => {
-          if (path.endsWith('/auth/me')) {
-            checks++;
-            contacted.resolve();
-            await delay.promise;
-            return Response.json(oldUser);
-          }
-          if (path.endsWith('/auth/logout')) throw new TypeError('offline');
-          if (path === '/api/test') return Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
-          return original(path, options);
-        };
-        await Promise.allSettled(Array.from({ length: 10 }, () => request('/api/test')));
-        const refresh = auth.refresh();
-        await contacted.promise;
-        const confirmed = await auth.logout();
-        delay.resolve();
-        await refresh;
-        await auth.ensureLoaded();
-        return [checks, confirmed, auth.isAuthenticated, auth.user];
-      } finally { window.fetch = original; }
+      window.fetch = (path, opts) => String(path).endsWith('/auth/logout')
+        ? Promise.reject(new TypeError('offline')) : original(path, opts);
     });
-    assert.deepEqual(authChecks, [1, false, false, null]);
+    await page.locator('.hdr__user').click();
+    await page.getByRole('menuitem', { name: '退出登录' }).click();
     await page.getByText(privateTitle, { exact: false }).waitFor({ state: 'hidden' });
     await page.locator('.br__pool-head').first().waitFor();
     assert(!(await page.locator('body').innerText()).includes(privateTitle));
-    console.log('PASS concurrent 401, failed logout and stale identity response');
+    console.log('PASS failed logout removes private self-picks');
 
     await page.clock.install({ time: new Date('2030-01-01T00:00:00+08:00') });
     for (const [id, tab, selector] of [

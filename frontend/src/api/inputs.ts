@@ -378,6 +378,8 @@ export interface IcpcBindRoomInput {
 }
 
 export interface IcpcImportRoomInput {
+  expectedMatchId?: number
+  expectedRunNumber?: number
   mpLink?: string | null
 }
 

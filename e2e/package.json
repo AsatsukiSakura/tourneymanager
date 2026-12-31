@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "description": "Browser acceptance and API smoke checks for Tourney Manager",
   "scripts": {
-    "audit": "node audit.cjs",
+    "audit": "node audit.cjs http://127.0.0.1:4173",
+    "icpc": "node icpc.cjs http://127.0.0.1:4173",
     "accept": "node accept.cjs http://127.0.0.1:4173 ./out",
     "accept:public": "node accept.cjs http://127.0.0.1:4173 ./out public",
     "smoke": "node api-smoke.mjs http://127.0.0.1:8080"

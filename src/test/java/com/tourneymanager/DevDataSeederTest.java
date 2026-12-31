@@ -30,6 +30,8 @@ class DevDataSeederTest {
     @Autowired MockMvc mvc;
     @Autowired TournamentMapper tournamentMapper;
     @Autowired DevDataSeeder devDataSeeder;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    com.tourneymanager.osu.OsuApiClient osuApiClient;
 
     @Test
     void seedsAllDemoTournamentsIncludingCoachDraftAndPremadeCoachPool() throws Exception {
@@ -122,22 +124,33 @@ class DevDataSeederTest {
                 .andExpect(jsonPath("$.summary.winnerDisplayName").isNotEmpty())
                 .andExpect(jsonPath("$.games.length()").value(11));
 
-        // Verify ICPC osu! 3h Marathon 2026 (ICPC) 13 maps, freeze privacy & staff reveal.
+        // Verify ICPC osu! 3h Marathon 2026 (ICPC) 13 maps (shuffled wide SR), 16 teams, freeze privacy & staff reveal.
         Tournament icpcCup = tournamentMapper.findPage(true, null, null, null, "ICPC", null, "id ASC", 0, 5)
                 .stream().findFirst().orElseThrow();
-        mvc.perform(get("/api/tournaments/" + icpcCup.getId() + "/icpc"))
+        String icpcJson = mvc.perform(get("/api/tournaments/" + icpcCup.getId() + "/icpc"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.config.status").value("LIVE"))
                 .andExpect(jsonPath("$.config.scoreboardFrozen").value(true))
                 .andExpect(jsonPath("$.showingFrozenTruth").value(false))
                 .andExpect(jsonPath("$.problems.length()").value(13))
-                .andExpect(jsonPath("$.standings.length()").value(4));
+                .andExpect(jsonPath("$.standings.length()").value(16))
+                .andReturn().getResponse().getContentAsString();
+        com.fasterxml.jackson.databind.JsonNode icpcProbs = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(icpcJson).get("problems");
+        List<Double> stars = new java.util.ArrayList<>();
+        icpcProbs.forEach(p -> stars.add(p.get("starRating").asDouble()));
+        assertThat(stars).anyMatch(sr -> sr < 4.5).anyMatch(sr -> sr > 8.0);
+        List<Double> sortedStars = new java.util.ArrayList<>(stars);
+        java.util.Collections.sort(sortedStars);
+        assertThat(stars).isNotEqualTo(sortedStars);
         mvc.perform(get("/api/tournaments/" + icpcCup.getId() + "/icpc/attempts?includeFrozen=true"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].masked").value(true));
 
         // Idempotent re-run does not duplicate tournaments.
+        org.mockito.Mockito.clearInvocations(osuApiClient);
         devDataSeeder.seed();
+        org.mockito.Mockito.verifyNoInteractions(osuApiClient);
         mvc.perform(get("/api/tournaments").param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(9));

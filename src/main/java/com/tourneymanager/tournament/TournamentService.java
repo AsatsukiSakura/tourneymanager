@@ -45,6 +45,7 @@ public class TournamentService {
     private final RegistrationMapper registrationMapper;
     private final TeamMapper teamMapper;
     private final EntrantMapper entrantMapper;
+    private final com.tourneymanager.icpc.IcpcConfigMapper icpcConfigMapper;
     private final TournamentAuthService auth;
     private final com.tourneymanager.bracket.BracketMatchMapper bracketMatchMapper;
 
@@ -319,7 +320,10 @@ public class TournamentService {
                 t.getBracketType(), Boolean.TRUE.equals(t.getGrandFinalResetEnabled()), creatorView, entrantCount, registrationCount,
                 approvedTeamCount, List.copyOf(roles), List.copyOf(permissions), t.isSeedingStale(),
                 t.getFormat() == TournamentFormat.TEAM_DRAFT && draftSessionMapper.findByTournamentId(t.getId())
-                        .filter(s -> s.getStatus() == DraftStatus.FINALIZED).isPresent(), t.getCreatedAt(), t.getUpdatedAt());
+                        .filter(s -> s.getStatus() == DraftStatus.FINALIZED).isPresent(),
+                t.getFormat() == TournamentFormat.ICPC && icpcConfigMapper.findByTournament(t.getId())
+                        .filter(cfg -> cfg.getStatus() != com.tourneymanager.icpc.IcpcStatus.SETUP).isPresent(),
+                t.getCreatedAt(), t.getUpdatedAt());
     }
 
     private TournamentSummary toSummary(Tournament t, TournamentMapper.PageStats stats) {
@@ -497,7 +501,7 @@ public class TournamentService {
                                    SeedingMethod seedingMethod, PrelimFormat prelimFormat, BracketType bracketType,
                                    boolean grandFinalResetEnabled, CreatorView creator,
                                    long entrantCount, long registrationCount, long approvedTeamCount,
-                                   List<String> myRoles, List<String> myPermissions, boolean seedingStale, boolean draftFinalized,
+                                   List<String> myRoles, List<String> myPermissions, boolean seedingStale, boolean draftFinalized, boolean icpcRosterLocked,
                                    LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 

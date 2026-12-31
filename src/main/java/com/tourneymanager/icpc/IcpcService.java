@@ -5,6 +5,8 @@ import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.common.ApiException;
 import com.tourneymanager.osu.OsuApiClient;
 import com.tourneymanager.osu.OsuModels;
+import com.tourneymanager.osu.MpLinkParser;
+import static com.tourneymanager.icpc.IcpcRules.*;
 import com.tourneymanager.registration.Entrant;
 import com.tourneymanager.registration.EntrantMapper;
 import com.tourneymanager.team.Team;
@@ -27,15 +29,12 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class IcpcService {
-    private static final Pattern MP_LINK_PATTERN = Pattern.compile("(?:/matches/|\\b)(\\d+)\\b");
     private static final int MAX_PROBLEMS = 26;
     private static final String[] BALLOON_PALETTE = {
             "#EF4444", "#F97316", "#F59E0B", "#EAB308", "#84CC16",
@@ -43,7 +42,9 @@ public class IcpcService {
             "#6366F1", "#8B5CF6", "#EC4899"
     };
 
+    private final IcpcBoardReader reader;
     private final IcpcConfigMapper configMapper;
+    private final IcpcRosterMapper rosterMapper;
     private final IcpcProblemMapper problemMapper;
     private final IcpcTeamRoomMapper roomMapper;
     private final IcpcAttemptMapper attemptMapper;
@@ -58,7 +59,7 @@ public class IcpcService {
     // ------------------------------------------------------------- DTOs
 
     public record ConfigView(
-            IcpcStatus status,
+            IcpcStatus status, long runNumber,
             LocalDateTime contestStartAt, LocalDateTime contestEndAt,
             int durationMinutes, int solversRequired,
             long passScoreThreshold, long penaltyScoreThreshold,
@@ -113,14 +114,35 @@ public class IcpcService {
     ) {
     }
 
-    public record ConfigCommand(
-            LocalDateTime contestStartAt, LocalDateTime contestEndAt,
-            Integer durationMinutes, Integer solversRequired,
-            Long passScoreThreshold, Long penaltyScoreThreshold,
-            Integer wrongAttemptPenaltyMinutes, Integer maxSimultaneousPlayers,
-            Integer freezeMinutesBeforeEnd, Boolean problemsPublished,
-            String notes
-    ) {
+    @lombok.Getter
+    @lombok.Setter
+    public static class ConfigCommand {
+        private LocalDateTime contestStartAt;
+        private LocalDateTime contestEndAt;
+        private Integer durationMinutes;
+        private Integer solversRequired;
+        private Long passScoreThreshold;
+        private Long penaltyScoreThreshold;
+        private Integer wrongAttemptPenaltyMinutes;
+        private Integer maxSimultaneousPlayers;
+        private Integer freezeMinutesBeforeEnd;
+        private Boolean problemsPublished;
+        private String notes;
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean startProvided;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private boolean endProvided;
+
+        public void setContestStartAt(LocalDateTime value) {
+            startProvided = true;
+            contestStartAt = contestTime(value);
+        }
+
+        public void setContestEndAt(LocalDateTime value) {
+            endProvided = true;
+            contestEndAt = contestTime(value);
+        }
     }
 
     public record ProblemInputCommand(
@@ -141,14 +163,14 @@ public class IcpcService {
     public record BindRoomCommand(String mpLink) {
     }
 
-    public record ImportRoomCommand(String mpLink) {
+    public record ImportRoomCommand(String mpLink, Long expectedMatchId, Long expectedRunNumber) {
     }
 
     public record RoomImportSummary(
             long entrantId, String teamName, long mpMatchId,
             int gamesFetched, int poolGamesMatched,
             int importedValid, int importedViolations, int importedOutOfWindow,
-            int skippedExisting, int skippedNonPool, int skippedUnknownPlayer,
+            int skippedExisting, int skippedNonPool, int skippedUnknownPlayer, int skippedUnverifiedTime,
             String error
     ) {
     }
@@ -159,7 +181,7 @@ public class IcpcService {
 
     public record RecordAttemptCommand(
             long entrantId, long problemId, long playerOsuUserId,
-            long score, BigDecimal accuracy, Integer maxCombo,
+            Long score, BigDecimal accuracy, Integer maxCombo,
             String playedMods, Boolean passedMap, LocalDateTime attemptedAt,
             Integer simultaneousPlayerCount, String notes
     ) {
@@ -175,14 +197,27 @@ public class IcpcService {
         ensureIcpc(t);
         AuthUser viewer = auth.currentUser().orElse(null);
         boolean isStaff = isStaffViewer(tournamentId, viewer);
-        return buildBoard(t, viewer, isStaff, includeFrozen && isStaff, LocalDateTime.now());
+        return reader.buildBoard(tournamentId, findOrDefaultConfig(tournamentId), viewer, isStaff, includeFrozen && isStaff, LocalDateTime.now(), false).board();
+    }
+
+    public record ConsoleView(BoardView board, List<AttemptView> attempts) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ConsoleView console(long tournamentId, boolean includeFrozen) {
+        Tournament t = tournamentService.requireVisible(tournamentId);
+        ensureIcpc(t);
+        AuthUser viewer = auth.requireAuthUser();
+        if (!isStaffViewer(tournamentId, viewer)) {
+            throw ApiException.forbidden("FORBIDDEN", "仅赛事工作人员可查看评审台");
+        }
+        return reader.buildBoard(tournamentId, findOrDefaultConfig(tournamentId), viewer, includeFrozen, includeFrozen, LocalDateTime.now(), true);
     }
 
     /** Internal board loader that skips HTTP session lookup (for dev seeder / unit checks). */
     public BoardView boardUnchecked(long tournamentId, boolean revealFrozen) {
         Tournament t = tournamentService.requireEntity(tournamentId);
         ensureIcpc(t);
-        return buildBoard(t, null, true, revealFrozen, LocalDateTime.now());
+        return reader.buildBoard(tournamentId, findOrDefaultConfig(tournamentId), null, true, revealFrozen, LocalDateTime.now(), false).board();
     }
 
     public List<AttemptView> attempts(long tournamentId, Long entrantId, Long problemId,
@@ -190,95 +225,8 @@ public class IcpcService {
         Tournament t = tournamentService.requireVisible(tournamentId);
         ensureIcpc(t);
         AuthUser viewer = auth.currentUser().orElse(null);
-        boolean isStaff = isStaffViewer(tournamentId, viewer);
-        IcpcConfig cfg = findOrDefaultConfig(tournamentId);
-        boolean canViewProblems = isStaff || Boolean.TRUE.equals(cfg.getProblemsPublished());
-        if (!canViewProblems) {
-            return List.of();
-        }
-        boolean reveal = includeFrozen && isStaff;
-        LocalDateTime now = LocalDateTime.now();
-        RosterBundle bundle = loadRoster(tournamentId);
-        List<IcpcProblem> problems = problemMapper.findByTournament(tournamentId);
-        Map<Long, IcpcProblem> problemById = problems.stream()
-                .collect(Collectors.toMap(IcpcProblem::getId, p -> p));
-        List<IcpcAttempt> allAttempts = attemptMapper.findByTournament(tournamentId);
-        IcpcScoringEngine.ScoreboardResult result = IcpcScoringEngine.compute(
-                cfg, problems, bundle.teamInputs(), allAttempts, now, reveal);
-
-        List<AttemptView> views = new ArrayList<>();
-        for (int i = result.evaluatedAttempts().size() - 1; i >= 0; i--) {
-            IcpcScoringEngine.EvaluatedAttempt ev = result.evaluatedAttempts().get(i);
-            IcpcAttempt a = ev.attempt();
-            if (entrantId != null && !Objects.equals(a.getEntrantId(), entrantId)) continue;
-            if (problemId != null && !Objects.equals(a.getProblemId(), problemId)) continue;
-            if (statusFilter != null && a.getStatus() != statusFilter) continue;
-            IcpcProblem p = problemById.get(a.getProblemId());
-            if (p == null) continue;
-            String teamName = bundle.entrantNames().getOrDefault(a.getEntrantId(), "#" + a.getEntrantId());
-            views.add(toAttemptView(ev, teamName, p.getCode()));
-        }
-        return views;
-    }
-
-    private BoardView buildBoard(Tournament t, AuthUser viewer, boolean isStaff,
-                                 boolean revealFrozen, LocalDateTime now) {
-        long tournamentId = t.getId();
-        IcpcConfig cfg = findOrDefaultConfig(tournamentId);
-        boolean canViewProblems = isStaff || Boolean.TRUE.equals(cfg.getProblemsPublished());
-        RosterBundle bundle = loadRoster(tournamentId);
-        List<IcpcProblem> problems = canViewProblems ? problemMapper.findByTournament(tournamentId) : List.of();
-        List<IcpcAttempt> allAttempts = canViewProblems ? attemptMapper.findByTournament(tournamentId) : List.of();
-
-        IcpcScoringEngine.ScoreboardResult result = IcpcScoringEngine.compute(
-                cfg, problems, bundle.teamInputs(), allAttempts, now, revealFrozen);
-
-        Map<Long, IcpcScoringEngine.ProblemStats> statsByProblem = result.problemStats().stream()
-                .collect(Collectors.toMap(IcpcScoringEngine.ProblemStats::problemId, s -> s));
-        List<ProblemView> problemViews = problems.stream()
-                .map(p -> toProblemView(p, statsByProblem.get(p.getId())))
-                .toList();
-
-        Map<Long, IcpcTeamRoom> roomByEntrant = roomMapper.findByTournament(tournamentId).stream()
-                .collect(Collectors.toMap(IcpcTeamRoom::getEntrantId, r -> r));
-        List<TeamRoomView> roomViews = new ArrayList<>(bundle.teamInputs().size());
-        for (IcpcScoringEngine.TeamInput ti : bundle.teamInputs()) {
-            IcpcTeamRoom room = roomByEntrant.get(ti.entrantId());
-            List<TeamMemberBrief> members = bundle.membersByEntrant().getOrDefault(ti.entrantId(), List.of());
-            roomViews.add(new TeamRoomView(
-                    ti.entrantId(), ti.displayName(), ti.tag(),
-                    room == null ? null : room.getMpLink(),
-                    room == null ? null : room.getMpMatchId(),
-                    room == null ? null : room.getLastImportedAt(),
-                    room == null ? "" : room.getLastImportNote(),
-                    members));
-        }
-
-        Map<Long, IcpcProblem> problemById = problems.stream()
-                .collect(Collectors.toMap(IcpcProblem::getId, p -> p));
-        List<AttemptView> recent = new ArrayList<>();
-        List<IcpcScoringEngine.EvaluatedAttempt> evals = result.evaluatedAttempts();
-        for (int i = evals.size() - 1; i >= 0 && recent.size() < 50; i--) {
-            IcpcScoringEngine.EvaluatedAttempt ev = evals.get(i);
-            IcpcAttempt a = ev.attempt();
-            IcpcProblem p = problemById.get(a.getProblemId());
-            if (p == null) continue;
-            String teamName = bundle.entrantNames().getOrDefault(a.getEntrantId(), "#" + a.getEntrantId());
-            recent.add(toAttemptView(ev, teamName, p.getCode()));
-        }
-
-        Long myEntrantId = findViewerEntrantId(viewer, bundle);
-        return new BoardView(
-                tournamentId,
-                toConfigView(cfg, result.freezeStartAt(), result.scoreboardFrozen()),
-                result.showingFrozenTruth(),
-                canViewProblems,
-                now,
-                problemViews,
-                result.standings(),
-                roomViews,
-                recent,
-                myEntrantId);
+        return reader.attempts(tournamentId, findOrDefaultConfig(tournamentId), isStaffViewer(tournamentId, viewer),
+                includeFrozen, entrantId, problemId, statusFilter);
     }
 
     // ------------------------------------------------------------- config
@@ -295,33 +243,33 @@ public class IcpcService {
             if (hasLockedRuleChanges(cfg, cmd)) {
                 throw ApiException.conflict("ICPC_CONFIG_LOCKED", "比赛已开始，不能修改计分或时间窗口规则");
             }
-            if (Boolean.FALSE.equals(cmd.problemsPublished())) {
+            if (Boolean.FALSE.equals(cmd.getProblemsPublished())) {
                 throw ApiException.conflict("ICPC_CONFIG_LOCKED", "比赛开始后不能撤回题面发布");
             }
-            if (cmd.freezeMinutesBeforeEnd() != null
-                    && !cmd.freezeMinutesBeforeEnd().equals(cfg.getFreezeMinutesBeforeEnd())) {
+            if (cmd.getFreezeMinutesBeforeEnd() != null
+                    && !cmd.getFreezeMinutesBeforeEnd().equals(cfg.getFreezeMinutesBeforeEnd())) {
                 if (status == IcpcStatus.COMPLETED || IcpcScoringEngine.isFrozen(cfg, LocalDateTime.now())) {
                     throw ApiException.conflict("ICPC_FREEZE_LOCKED", "封榜已生效或比赛已结束，不能修改封榜时长");
                 }
             }
         }
 
-        if (cmd.contestStartAt() != null) cfg.setContestStartAt(cmd.contestStartAt());
-        if (cmd.contestEndAt() != null) cfg.setContestEndAt(cmd.contestEndAt());
-        if (cmd.durationMinutes() != null) cfg.setDurationMinutes(cmd.durationMinutes());
-        if (cmd.solversRequired() != null) cfg.setSolversRequired(cmd.solversRequired());
-        if (cmd.passScoreThreshold() != null) cfg.setPassScoreThreshold(cmd.passScoreThreshold());
-        if (cmd.penaltyScoreThreshold() != null) cfg.setPenaltyScoreThreshold(cmd.penaltyScoreThreshold());
-        if (cmd.wrongAttemptPenaltyMinutes() != null) cfg.setWrongAttemptPenaltyMinutes(cmd.wrongAttemptPenaltyMinutes());
-        if (cmd.maxSimultaneousPlayers() != null) cfg.setMaxSimultaneousPlayers(cmd.maxSimultaneousPlayers());
-        if (cmd.freezeMinutesBeforeEnd() != null) cfg.setFreezeMinutesBeforeEnd(cmd.freezeMinutesBeforeEnd());
-        if (cmd.problemsPublished() != null) cfg.setProblemsPublished(cmd.problemsPublished());
-        if (cmd.notes() != null) cfg.setNotes(trimMax(cmd.notes(), 500));
+        if (cmd.isStartProvided()) cfg.setContestStartAt(cmd.getContestStartAt());
+        if (cmd.isEndProvided()) cfg.setContestEndAt(cmd.getContestEndAt());
+        if (cmd.getDurationMinutes() != null) cfg.setDurationMinutes(cmd.getDurationMinutes());
+        if (cmd.getSolversRequired() != null) cfg.setSolversRequired(cmd.getSolversRequired());
+        if (cmd.getPassScoreThreshold() != null) cfg.setPassScoreThreshold(cmd.getPassScoreThreshold());
+        if (cmd.getPenaltyScoreThreshold() != null) cfg.setPenaltyScoreThreshold(cmd.getPenaltyScoreThreshold());
+        if (cmd.getWrongAttemptPenaltyMinutes() != null) cfg.setWrongAttemptPenaltyMinutes(cmd.getWrongAttemptPenaltyMinutes());
+        if (cmd.getMaxSimultaneousPlayers() != null) cfg.setMaxSimultaneousPlayers(cmd.getMaxSimultaneousPlayers());
+        if (cmd.getFreezeMinutesBeforeEnd() != null) cfg.setFreezeMinutesBeforeEnd(cmd.getFreezeMinutesBeforeEnd());
+        if (cmd.getProblemsPublished() != null) cfg.setProblemsPublished(cmd.getProblemsPublished());
+        if (cmd.getNotes() != null) cfg.setNotes(trimMax(cmd.getNotes(), 500));
 
         validateConfig(t, cfg);
         configMapper.update(cfg);
         LocalDateTime now = LocalDateTime.now();
-        return toConfigView(cfg, IcpcScoringEngine.freezeStartAt(cfg), IcpcScoringEngine.isFrozen(cfg, now));
+        return IcpcBoardReader.toConfigView(cfg, IcpcScoringEngine.freezeStartAt(cfg), IcpcScoringEngine.isFrozen(cfg, now));
     }
 
     // ------------------------------------------------------------- problems
@@ -343,7 +291,7 @@ public class IcpcService {
             }
             return insertProblem(tournamentId, enriched);
         });
-        return toProblemView(saved, null);
+        return IcpcBoardReader.toProblemView(saved, null);
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)
@@ -376,7 +324,7 @@ public class IcpcService {
             }
             return out;
         });
-        return saved.stream().map(p -> toProblemView(p, null)).toList();
+        return saved.stream().map(p -> IcpcBoardReader.toProblemView(p, null)).toList();
     }
 
     /** Internal problem creation without auth/HTTP calls (for dev seeder). */
@@ -431,6 +379,16 @@ public class IcpcService {
                         && problemMapper.findByTournamentAndBeatmap(tournamentId, enriched.beatmapId()).isPresent()) {
                     throw ApiException.conflict("DUPLICATE_BEATMAP", "该谱面已在题目列表中");
                 }
+                if (enriched.beatmapId() != p.getBeatmapId()) {
+                    // Partial metadata for the new map must never inherit fields from the old map.
+                    p.setBeatmapsetId(null);
+                    p.setVersion("");
+                    p.setMapper("");
+                    p.setStarRating(null);
+                    p.setTotalLength(null);
+                    p.setBpm(null);
+                    p.setMapStatus("");
+                }
                 p.setBeatmapId(enriched.beatmapId());
             }
             if (enriched.beatmapsetId() != null) p.setBeatmapsetId(enriched.beatmapsetId());
@@ -448,7 +406,7 @@ public class IcpcService {
             problemMapper.update(p);
             return p;
         });
-        return toProblemView(updated, null);
+        return IcpcBoardReader.toProblemView(updated, null);
     }
 
     @Transactional
@@ -473,7 +431,7 @@ public class IcpcService {
 
     @Transactional
     public void startUnchecked(long tournamentId, LocalDateTime defaultStartAt) {
-        lockIcpcTournamentNoAuth(tournamentId);
+        Tournament tournament = lockIcpcTournamentNoAuth(tournamentId);
         IcpcConfig cfg = getOrCreateConfigForUpdate(tournamentId);
         if (cfg.getStatus() != IcpcStatus.SETUP) {
             throw ApiException.conflict("INVALID_ICPC_STATUS", "当前状态不能开始比赛");
@@ -488,12 +446,24 @@ public class IcpcService {
             throw ApiException.badRequest("NO_TEAMS", "请先审核通过至少一支队伍");
         }
         LocalDateTime startAt = cfg.getContestStartAt() != null ? cfg.getContestStartAt()
-                : (defaultStartAt != null ? defaultStartAt : LocalDateTime.now());
-        LocalDateTime endAt = cfg.getContestEndAt() != null && cfg.getContestEndAt().isAfter(startAt)
+                : contestTime(defaultStartAt != null ? defaultStartAt : LocalDateTime.now());
+        LocalDateTime endAt = cfg.getContestEndAt() != null
                 ? cfg.getContestEndAt()
                 : startAt.plusMinutes(cfg.getDurationMinutes());
         cfg.setContestStartAt(startAt);
         cfg.setContestEndAt(endAt);
+        validateConfig(tournament, cfg);
+        var sizes = teamMemberMapper.findActiveByTournament(tournamentId).stream()
+                .collect(Collectors.groupingBy(TeamMember::getTeamId, Collectors.counting()));
+        for (Entrant team : activeTeams) {
+            long size = sizes.getOrDefault(team.getTeamId(), 0L);
+            if (size < cfg.getSolversRequired() || size < tournament.getTeamMinSize()
+                    || size > tournament.getTeamMaxSize()) {
+                throw ApiException.conflict("ICPC_TEAM_SIZE", team.getDisplayName() + " 的实际人数不满足组队或过图要求");
+            }
+        }
+        rosterMapper.capture(tournamentId);
+        cfg.setRunNumber(cfg.getRunNumber() + 1);
         cfg.setProblemsPublished(true);
         cfg.setScoreboardUnfrozen(false);
         cfg.setStatus(IcpcStatus.LIVE);
@@ -539,14 +509,28 @@ public class IcpcService {
         return board(tournamentId, true);
     }
 
+    public record ResetPreview(Long tournamentId, Long count, Long revision) {}
+
     @Transactional
-    public BoardView reset(long tournamentId) {
+    public ResetPreview resetPreview(long tournamentId) {
+        lockIcpcTournament(tournamentId, TournamentAuthService.PERM_MANAGE);
+        var cfg = getOrCreateConfigForUpdate(tournamentId);
+        return new ResetPreview(tournamentId, attemptMapper.countByTournament(tournamentId), cfg.getRevision());
+    }
+
+    @Transactional
+    public BoardView reset(long tournamentId, ResetPreview confirmation) {
         lockIcpcTournament(tournamentId, TournamentAuthService.PERM_MANAGE);
         IcpcConfig cfg = getOrCreateConfigForUpdate(tournamentId);
         if (cfg.getStatus() == IcpcStatus.SETUP) {
             throw ApiException.conflict("INVALID_ICPC_STATUS", "比赛尚未开始，无需重置");
         }
+        var current = new ResetPreview(tournamentId, attemptMapper.countByTournament(tournamentId), cfg.getRevision());
+        if (!current.equals(confirmation)) {
+            throw ApiException.conflict("ICPC_RESET_STALE", "比赛或提交已变更，请重新确认重置范围");
+        }
         attemptMapper.deleteByTournament(tournamentId);
+        rosterMapper.clear(tournamentId);
         cfg.setStatus(IcpcStatus.SETUP);
         cfg.setScoreboardUnfrozen(false);
         configMapper.update(cfg);
@@ -582,9 +566,9 @@ public class IcpcService {
     }
 
     private TeamRoomView bindRoomInternal(long tournamentId, Entrant entrant, String rawLink) {
-        String trimmed = rawLink == null ? "" : rawLink.trim();
-        Long mpMatchId = trimmed.isEmpty() ? null : parseMpMatchId(trimmed);
-        String canonicalLink = mpMatchId == null ? null : "https://osu.ppy.sh/community/matches/" + mpMatchId;
+        var parsed = MpLinkParser.parse(rawLink, true);
+        Long mpMatchId = parsed.matchId();
+        String canonicalLink = parsed.link();
 
         if (mpMatchId != null) {
             Optional<IcpcTeamRoom> conflict = roomMapper.findByTournamentAndMpMatchId(tournamentId, mpMatchId);
@@ -602,21 +586,24 @@ public class IcpcService {
             room.setLastImportNote("");
             roomMapper.insert(room);
         } else {
+            if (!Objects.equals(mpMatchId, room.getMpMatchId())) {
+                room.setLastImportedAt(null);
+                room.setLastImportNote("");
+            }
             room.setMpLink(canonicalLink);
             room.setMpMatchId(mpMatchId);
             roomMapper.update(room);
         }
-        RosterBundle bundle = loadRoster(tournamentId);
         Team team = entrant.getTeamId() == null ? null : teamMapper.findById(entrant.getTeamId()).orElse(null);
         return new TeamRoomView(entrant.getId(), entrant.getDisplayName(),
                 team == null ? null : team.getTag(),
                 room.getMpLink(), room.getMpMatchId(), room.getLastImportedAt(),
-                room.getLastImportNote(), bundle.membersByEntrant().getOrDefault(entrant.getId(), List.of()));
+                room.getLastImportNote(), IcpcBoardReader.memberViews(teamMemberMapper.findActiveByTeamId(entrant.getTeamId())));
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public RoomImportSummary importRoomFromMp(long tournamentId, long entrantId, ImportRoomCommand cmd) {
-        record Snapshot(long mpMatchId, boolean usingBoundLink, String teamName) {
+        record Snapshot(long mpMatchId, boolean usingBoundLink, long runNumber) {
         }
         Snapshot snap = transactions.execute(status -> {
             Tournament t = tournamentService.requireEntity(tournamentId);
@@ -630,21 +617,27 @@ public class IcpcService {
             Entrant entrant = requireActiveTeamEntrant(tournamentId, entrantId);
             IcpcTeamRoom room = roomMapper.findByTournamentAndEntrant(tournamentId, entrantId).orElse(null);
             boolean useBound = cmd == null || isBlank(cmd.mpLink());
-            Long matchId = useBound ? (room == null ? null : room.getMpMatchId()) : parseMpMatchId(cmd.mpLink());
+            Long matchId = useBound ? (room == null ? null : room.getMpMatchId()) : MpLinkParser.parse(cmd.mpLink(), false).matchId();
             if (matchId == null) {
                 throw ApiException.badRequest("MP_LINK_REQUIRED", "请先绑定该队的 MP 房间链接");
             }
-            return new Snapshot(matchId, useBound, entrant.getDisplayName());
+            if (cmd != null && cmd.expectedMatchId() != null && (!useBound || !cmd.expectedMatchId().equals(matchId))) {
+                throw ApiException.conflict("MP_LINK_CHANGED", "队伍 MP 房间链接已变更，请重新导入");
+            }
+            if (cmd != null && cmd.expectedRunNumber() != null && cmd.expectedRunNumber() != cfg.getRunNumber()) {
+                throw ApiException.conflict("ICPC_RUN_CHANGED", "比赛已重开，请重新同步");
+            }
+            return new Snapshot(matchId, useBound, cfg.getRunNumber());
         });
 
         OsuModels.MatchInfo info = osuApiClient.getMatch(snap.mpMatchId());
         return transactions.execute(status -> persistRoomImport(tournamentId, entrantId, snap.mpMatchId(),
-                snap.usingBoundLink(), info, true));
+                snap.usingBoundLink(), info, snap.runNumber()));
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public BatchImportSummary importAllRoomsFromMp(long tournamentId) {
-        record BoundTarget(long entrantId, String teamName, long mpMatchId) {
+        record BoundTarget(long entrantId, String teamName, long mpMatchId, long runNumber) {
         }
         List<BoundTarget> targets = transactions.execute(status -> {
             Tournament t = tournamentService.requireEntity(tournamentId);
@@ -661,7 +654,7 @@ public class IcpcService {
             return roomMapper.findByTournament(tournamentId).stream()
                     .filter(r -> r.getMpMatchId() != null && entrants.containsKey(r.getEntrantId()))
                     .map(r -> new BoundTarget(r.getEntrantId(), entrants.get(r.getEntrantId()).getDisplayName(),
-                            r.getMpMatchId()))
+                            r.getMpMatchId(), cfg.getRunNumber()))
                     .toList();
         });
 
@@ -672,27 +665,28 @@ public class IcpcService {
             try {
                 OsuModels.MatchInfo info = osuApiClient.getMatch(target.mpMatchId());
                 RoomImportSummary sum = transactions.execute(status ->
-                        persistRoomImport(tournamentId, target.entrantId(), target.mpMatchId(), true, info, false));
+                        persistRoomImport(tournamentId, target.entrantId(), target.mpMatchId(), true, info, target.runNumber()));
                 results.add(sum);
                 succeeded++;
             } catch (RuntimeException ex) {
                 failed++;
                 results.add(new RoomImportSummary(target.entrantId(), target.teamName(), target.mpMatchId(),
-                        0, 0, 0, 0, 0, 0, 0, 0, ex.getMessage()));
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, ex instanceof ApiException api ? api.code() : "IMPORT_FAILED"));
+                if (ex instanceof ApiException api && Set.of("UNAUTHORIZED", "FORBIDDEN", "TOURNAMENT_ARCHIVED",
+                        "ICPC_NOT_LIVE", "ICPC_RUN_CHANGED", "FORMAT_MISMATCH").contains(api.code())) break;
             }
         }
-        return new BatchImportSummary(targets.size(), succeeded, failed, List.copyOf(results));
+        return new BatchImportSummary(results.size(), succeeded, failed, List.copyOf(results));
     }
 
     private RoomImportSummary persistRoomImport(long tournamentId, long entrantId, long mpMatchId,
                                                 boolean usingBoundLink, OsuModels.MatchInfo info,
-                                                boolean checkAuth) {
-        if (checkAuth) {
-            lockIcpcTournament(tournamentId, TournamentAuthService.PERM_MATCH);
-        } else {
-            lockIcpcTournamentNoAuth(tournamentId);
-        }
+                                                long expectedRunNumber) {
+        lockIcpcTournament(tournamentId, TournamentAuthService.PERM_MATCH);
         IcpcConfig cfg = getOrCreateConfigForUpdate(tournamentId);
+        if (cfg.getRunNumber() != expectedRunNumber) {
+            throw ApiException.conflict("ICPC_RUN_CHANGED", "比赛已重开，请重新同步");
+        }
         if (cfg.getStatus() != IcpcStatus.LIVE) {
             throw ApiException.conflict("ICPC_NOT_LIVE", "只有进行中的比赛可以导入 MP 记录");
         }
@@ -715,6 +709,7 @@ public class IcpcService {
         int skippedExisting = 0;
         int skippedNonPool = 0;
         int skippedUnknownPlayer = 0;
+        int skippedUnverifiedTime = 0;
 
         for (OsuModels.GameInfo game : info.games()) {
             IcpcProblem problem = problemByBeatmap.get(game.beatmapId());
@@ -733,9 +728,11 @@ public class IcpcService {
             skippedUnknownPlayer += (game.scores().size() - teamScores.size());
 
             Instant gameInstant = game.endTime() != null ? game.endTime() : game.startTime();
-            LocalDateTime attemptedAt = gameInstant != null
-                    ? LocalDateTime.ofInstant(gameInstant, ZoneId.systemDefault())
-                    : now;
+            if (gameInstant == null || gameInstant.isAfter(Instant.now())) {
+                skippedUnverifiedTime++;
+                continue;
+            }
+            LocalDateTime attemptedAt = contestTime(LocalDateTime.ofInstant(gameInstant, ZoneId.systemDefault()));
 
             boolean outsideWindow = (cfg.getContestStartAt() != null && attemptedAt.isBefore(cfg.getContestStartAt()))
                     || (cfg.getContestEndAt() != null && attemptedAt.isAfter(cfg.getContestEndAt()));
@@ -790,18 +787,21 @@ public class IcpcService {
             }
         }
 
+        if (importedValid + importedViolations + importedOutOfWindow > 0) {
+            configMapper.bumpRevision(tournamentId);
+        }
         if (room != null) {
             room.setLastImportedAt(now);
             room.setLastImportNote("games=" + info.games().size() + ", valid=" + importedValid
                     + ", violations=" + importedViolations + ", outOfWindow=" + importedOutOfWindow
-                    + ", skipped=" + skippedExisting);
+                    + ", skipped=" + skippedExisting + ", unverifiedTime=" + skippedUnverifiedTime);
             roomMapper.update(room);
         }
 
         return new RoomImportSummary(entrantId, entrant.getDisplayName(), mpMatchId,
                 info.games().size(), poolGamesMatched,
                 importedValid, importedViolations, importedOutOfWindow,
-                skippedExisting, skippedNonPool, skippedUnknownPlayer, null);
+                skippedExisting, skippedNonPool, skippedUnknownPlayer, skippedUnverifiedTime, null);
     }
 
     // ------------------------------------------------------------- manual attempts & void
@@ -810,7 +810,7 @@ public class IcpcService {
     public AttemptView recordAttempt(long tournamentId, RecordAttemptCommand cmd) {
         lockIcpcTournament(tournamentId, TournamentAuthService.PERM_MATCH);
         IcpcAttempt attempt = recordAttemptInternal(tournamentId, cmd);
-        return buildSingleAttemptView(tournamentId, attempt.getId());
+        return reader.buildSingleAttemptView(tournamentId, findOrDefaultConfig(tournamentId), attempt.getId());
     }
 
     @Transactional
@@ -836,10 +836,9 @@ public class IcpcService {
         if (member == null) {
             throw ApiException.badRequest("INVALID_PLAYER", "该选手不是此队伍的有效成员");
         }
-        if (cmd.score() < 0) {
-            throw ApiException.badRequest("INVALID_SCORE", "分数不能为负数");
-        }
-        LocalDateTime attemptedAt = cmd.attemptedAt() == null ? LocalDateTime.now() : cmd.attemptedAt();
+        LocalDateTime now = LocalDateTime.now();
+        validateAttempt(cmd, now);
+        LocalDateTime attemptedAt = contestTime(cmd.attemptedAt() == null ? now : cmd.attemptedAt());
         if ((cfg.getContestStartAt() != null && attemptedAt.isBefore(cfg.getContestStartAt()))
                 || (cfg.getContestEndAt() != null && attemptedAt.isAfter(cfg.getContestEndAt()))) {
             throw ApiException.badRequest("OUT_OF_CONTEST_WINDOW", "提交时间必须在比赛时间窗口内");
@@ -869,6 +868,7 @@ public class IcpcService {
         attempt.setSource(IcpcAttemptSource.MANUAL);
         attempt.setNotes(trimMax(cmd.notes() == null ? "" : cmd.notes(), 500));
         attemptMapper.insert(attempt);
+        configMapper.bumpRevision(tournamentId);
         return attempt;
     }
 
@@ -886,28 +886,11 @@ public class IcpcService {
         }
         String note = cmd == null || isBlank(cmd.notes()) ? attempt.getNotes() : trimMax(cmd.notes(), 500);
         attemptMapper.updateStatusAndNotes(attemptId, tournamentId, IcpcAttemptStatus.VOID, note);
-        return buildSingleAttemptView(tournamentId, attemptId);
+        configMapper.bumpRevision(tournamentId);
+        return reader.buildSingleAttemptView(tournamentId, cfg, attemptId);
     }
 
     // ------------------------------------------------------------- helpers
-
-    private AttemptView buildSingleAttemptView(long tournamentId, long attemptId) {
-        IcpcConfig cfg = findOrDefaultConfig(tournamentId);
-        RosterBundle bundle = loadRoster(tournamentId);
-        List<IcpcProblem> problems = problemMapper.findByTournament(tournamentId);
-        Map<Long, IcpcProblem> problemById = problems.stream()
-                .collect(Collectors.toMap(IcpcProblem::getId, p -> p));
-        List<IcpcAttempt> all = attemptMapper.findByTournament(tournamentId);
-        IcpcScoringEngine.ScoreboardResult result = IcpcScoringEngine.compute(
-                cfg, problems, bundle.teamInputs(), all, LocalDateTime.now(), true);
-        IcpcScoringEngine.EvaluatedAttempt ev = result.evaluatedById().get(attemptId);
-        if (ev == null) {
-            throw ApiException.notFound("尝试记录不存在");
-        }
-        IcpcProblem p = problemById.get(ev.attempt().getProblemId());
-        String teamName = bundle.entrantNames().getOrDefault(ev.attempt().getEntrantId(), "#" + ev.attempt().getEntrantId());
-        return toAttemptView(ev, teamName, p == null ? "" : p.getCode());
-    }
 
     private IcpcProblem insertProblem(long tournamentId, ProblemInputCommand cmd) {
         if (cmd == null) {
@@ -962,6 +945,9 @@ public class IcpcService {
             return cmd;
         }
         OsuModels.BeatmapInfo info = osuApiClient.getBeatmap(cmd.beatmapId());
+        if (info.id() != cmd.beatmapId()) {
+            throw ApiException.upstream("INVALID_BEATMAP_ID", "返回的谱面与请求 ID 不一致");
+        }
         return new ProblemInputCommand(
                 cmd.code(), cmd.sortOrder(), cmd.balloonColor(),
                 info.id(),
@@ -973,7 +959,9 @@ public class IcpcService {
                 cmd.starRating() != null ? cmd.starRating() : info.starRating(),
                 cmd.totalLength() != null ? cmd.totalLength() : info.totalLength(),
                 cmd.bpm() != null ? cmd.bpm() : info.bpm(),
-                cmd.modSpec(), cmd.mapStatus(), cmd.notes());
+                cmd.modSpec(),
+                !isBlank(cmd.mapStatus()) ? cmd.mapStatus() : info.status(),
+                cmd.notes());
     }
 
     private void ensureUniqueProblemKeys(long tournamentId, IcpcProblem candidate, Long ignoreId) {
@@ -1000,46 +988,6 @@ public class IcpcService {
         }
     }
 
-    private static boolean hasLockedRuleChanges(IcpcConfig cfg, ConfigCommand cmd) {
-        return (cmd.contestStartAt() != null && !cmd.contestStartAt().equals(cfg.getContestStartAt()))
-                || (cmd.contestEndAt() != null && !cmd.contestEndAt().equals(cfg.getContestEndAt()))
-                || (cmd.durationMinutes() != null && !cmd.durationMinutes().equals(cfg.getDurationMinutes()))
-                || (cmd.solversRequired() != null && !cmd.solversRequired().equals(cfg.getSolversRequired()))
-                || (cmd.passScoreThreshold() != null && !cmd.passScoreThreshold().equals(cfg.getPassScoreThreshold()))
-                || (cmd.penaltyScoreThreshold() != null && !cmd.penaltyScoreThreshold().equals(cfg.getPenaltyScoreThreshold()))
-                || (cmd.wrongAttemptPenaltyMinutes() != null && !cmd.wrongAttemptPenaltyMinutes().equals(cfg.getWrongAttemptPenaltyMinutes()))
-                || (cmd.maxSimultaneousPlayers() != null && !cmd.maxSimultaneousPlayers().equals(cfg.getMaxSimultaneousPlayers()));
-    }
-
-    private static void validateConfig(Tournament t, IcpcConfig cfg) {
-        int maxTeamSize = t.getTeamMaxSize() == null ? 3 : t.getTeamMaxSize();
-        if (cfg.getDurationMinutes() < 10 || cfg.getDurationMinutes() > 1440) {
-            throw ApiException.badRequest("INVALID_CONFIG", "比赛时长须在 10–1440 分钟之间");
-        }
-        if (cfg.getSolversRequired() < 1 || cfg.getSolversRequired() > maxTeamSize) {
-            throw ApiException.badRequest("INVALID_CONFIG", "每图需过人数须在 1–" + maxTeamSize + " 之间");
-        }
-        if (cfg.getPassScoreThreshold() < 1 || cfg.getPassScoreThreshold() > 10_000_000L) {
-            throw ApiException.badRequest("INVALID_CONFIG", "过图分数线须在 1–10,000,000 之间");
-        }
-        if (cfg.getPenaltyScoreThreshold() < 0 || cfg.getPenaltyScoreThreshold() > cfg.getPassScoreThreshold()) {
-            throw ApiException.badRequest("INVALID_CONFIG", "罚时阈值须满足 0 ≤ 罚时线 ≤ 过图线");
-        }
-        if (cfg.getWrongAttemptPenaltyMinutes() < 0 || cfg.getWrongAttemptPenaltyMinutes() > 180) {
-            throw ApiException.badRequest("INVALID_CONFIG", "每次失败罚时须在 0–180 分钟之间");
-        }
-        if (cfg.getMaxSimultaneousPlayers() < 1 || cfg.getMaxSimultaneousPlayers() > 16) {
-            throw ApiException.badRequest("INVALID_CONFIG", "同局最大上机人数须在 1–16 之间");
-        }
-        if (cfg.getFreezeMinutesBeforeEnd() < 0 || cfg.getFreezeMinutesBeforeEnd() > cfg.getDurationMinutes()) {
-            throw ApiException.badRequest("INVALID_CONFIG", "封榜时长须在 0–比赛总时长之间");
-        }
-        if (cfg.getContestStartAt() != null && cfg.getContestEndAt() != null
-                && !cfg.getContestStartAt().isBefore(cfg.getContestEndAt())) {
-            throw ApiException.badRequest("INVALID_CONFIG", "比赛开始时间必须早于结束时间");
-        }
-    }
-
     private Tournament lockIcpcTournament(long tournamentId, String permission) {
         Tournament t = tournamentService.lockTournament(tournamentId);
         ensureIcpc(t);
@@ -1048,23 +996,28 @@ public class IcpcService {
         return t;
     }
 
-    private void lockIcpcTournamentNoAuth(long tournamentId) {
+    private Tournament lockIcpcTournamentNoAuth(long tournamentId) {
         Tournament t = tournamentService.lockTournament(tournamentId);
         ensureIcpc(t);
+        return t;
     }
 
     private IcpcConfig findOrDefaultConfig(long tournamentId) {
-        return configMapper.findByTournament(tournamentId).orElseGet(() -> {
-            IcpcConfig def = new IcpcConfig();
-            def.setTournamentId(tournamentId);
-            return def;
-        });
+        return configMapper.findByTournament(tournamentId).orElseGet(() -> defaultConfig(tournamentId));
+    }
+
+    private IcpcConfig defaultConfig(long tournamentId) {
+        IcpcConfig cfg = new IcpcConfig();
+        cfg.setTournamentId(tournamentId);
+        if (Integer.valueOf(1).equals(tournamentService.requireEntity(tournamentId).getTeamMinSize())) {
+            cfg.setSolversRequired(1);
+        }
+        return cfg;
     }
 
     private IcpcConfig getOrCreateConfigForUpdate(long tournamentId) {
         return configMapper.findByTournamentForUpdate(tournamentId).orElseGet(() -> {
-            IcpcConfig cfg = new IcpcConfig();
-            cfg.setTournamentId(tournamentId);
+            IcpcConfig cfg = defaultConfig(tournamentId);
             configMapper.insert(cfg);
             return configMapper.findByTournamentForUpdate(tournamentId).orElseThrow();
         });
@@ -1089,113 +1042,11 @@ public class IcpcService {
         return team != null && Objects.equals(team.getCaptainUserId(), userId);
     }
 
-    private record RosterBundle(
-            List<IcpcScoringEngine.TeamInput> teamInputs,
-            Map<Long, String> entrantNames,
-            Map<Long, List<TeamMemberBrief>> membersByEntrant,
-            Map<Long, Long> entrantByOsuUserId
-    ) {
-    }
-
-    private RosterBundle loadRoster(long tournamentId) {
-        List<Entrant> activeTeams = entrantMapper.findActiveByTournament(tournamentId).stream()
-                .filter(e -> "TEAM".equals(e.getKind()))
-                .toList();
-        if (activeTeams.isEmpty()) {
-            return new RosterBundle(List.of(), Map.of(), Map.of(), Map.of());
-        }
-        Map<Long, Team> teamsById = teamMapper.findByTournament(tournamentId).stream()
-                .collect(Collectors.toMap(Team::getId, t -> t));
-        Map<Long, List<TeamMember>> membersByTeam = teamMemberMapper.findActiveByTournament(tournamentId).stream()
-                .collect(Collectors.groupingBy(TeamMember::getTeamId));
-
-        List<IcpcScoringEngine.TeamInput> inputs = new ArrayList<>(activeTeams.size());
-        Map<Long, String> names = new LinkedHashMap<>();
-        Map<Long, List<TeamMemberBrief>> membersByEntrant = new LinkedHashMap<>();
-        Map<Long, Long> entrantByOsuUserId = new HashMap<>();
-
-        for (Entrant e : activeTeams) {
-            Team team = e.getTeamId() == null ? null : teamsById.get(e.getTeamId());
-            List<TeamMember> ms = e.getTeamId() == null ? List.of() : membersByTeam.getOrDefault(e.getTeamId(), List.of());
-            inputs.add(new IcpcScoringEngine.TeamInput(e.getId(), e.getDisplayName(),
-                    team == null ? null : team.getTag(), ms.size()));
-            names.put(e.getId(), e.getDisplayName());
-            List<TeamMemberBrief> briefs = ms.stream()
-                    .map(m -> new TeamMemberBrief(m.getOsuUserId(), m.getUsername(), m.getMemberRole().name()))
-                    .toList();
-            membersByEntrant.put(e.getId(), briefs);
-            for (TeamMember m : ms) {
-                entrantByOsuUserId.putIfAbsent(m.getOsuUserId(), e.getId());
-            }
-        }
-        return new RosterBundle(inputs, names, membersByEntrant, entrantByOsuUserId);
-    }
-
-    private Long findViewerEntrantId(AuthUser viewer, RosterBundle bundle) {
-        if (viewer == null) return null;
-        return bundle.entrantByOsuUserId().get(viewer.osuUserId());
-    }
-
     private boolean isStaffViewer(long tournamentId, AuthUser viewer) {
         if (viewer == null) return false;
         return auth.hasPermission(tournamentId, viewer, TournamentAuthService.PERM_MATCH)
                 || auth.hasPermission(tournamentId, viewer, TournamentAuthService.PERM_MANAGE)
                 || auth.hasPermission(tournamentId, viewer, TournamentAuthService.PERM_MAPPOOL);
-    }
-
-    private static ConfigView toConfigView(IcpcConfig cfg, LocalDateTime freezeStartAt, boolean frozen) {
-        return new ConfigView(
-                cfg.getStatus(), cfg.getContestStartAt(), cfg.getContestEndAt(),
-                cfg.getDurationMinutes(), cfg.getSolversRequired(),
-                cfg.getPassScoreThreshold(), cfg.getPenaltyScoreThreshold(),
-                cfg.getWrongAttemptPenaltyMinutes(), cfg.getMaxSimultaneousPlayers(),
-                cfg.getFreezeMinutesBeforeEnd(), freezeStartAt,
-                Boolean.TRUE.equals(cfg.getProblemsPublished()), frozen,
-                Boolean.TRUE.equals(cfg.getScoreboardUnfrozen()),
-                cfg.getNotes() == null ? "" : cfg.getNotes());
-    }
-
-    private static ProblemView toProblemView(IcpcProblem p, IcpcScoringEngine.ProblemStats stats) {
-        return new ProblemView(
-                p.getId(), p.getCode(), p.getSortOrder(), p.getBalloonColor(),
-                p.getBeatmapId(), p.getBeatmapsetId(), p.getArtist(), p.getTitle(), p.getVersion(), p.getMapper(),
-                p.getStarRating(), p.getTotalLength(), p.getBpm(), p.getModSpec(), p.getMapStatus(), p.getNotes(),
-                stats == null ? 0 : stats.solvedCount(),
-                stats == null ? 0 : stats.attemptedTeams(),
-                stats == null ? 0 : stats.wrongAttempts(),
-                stats == null ? 0 : stats.nearMissAttempts(),
-                stats == null ? 0 : stats.pendingFrozenCount(),
-                stats == null ? null : stats.firstBloodEntrantId(),
-                stats == null ? null : stats.firstBloodTeamName(),
-                stats == null ? null : stats.firstBloodMinute());
-    }
-
-    private static AttemptView toAttemptView(IcpcScoringEngine.EvaluatedAttempt ev, String teamName, String problemCode) {
-        IcpcAttempt a = ev.attempt();
-        boolean masked = ev.masked();
-        return new AttemptView(
-                a.getId(), a.getEntrantId(), teamName, a.getProblemId(), problemCode,
-                a.getPlayerOsuUserId(), a.getPlayerUsername(),
-                masked ? null : a.getScore(),
-                masked ? null : a.getAccuracy(),
-                masked ? null : a.getMaxCombo(),
-                masked ? "" : a.getPlayedMods(),
-                !masked && Boolean.TRUE.equals(a.getPassedMap()),
-                a.getAttemptedAt(), ev.elapsedMinutes(),
-                a.getMpMatchId(), a.getMpGameId(), a.getSimultaneousPlayerCount(),
-                a.getStatus(), a.getSource(), ev.outcome(), masked,
-                masked ? "" : a.getNotes());
-    }
-
-    private static long parseMpMatchId(String link) {
-        if (link == null || link.isBlank()) {
-            throw ApiException.badRequest("INVALID_MP_LINK", "请填写 MP 房间链接或 ID");
-        }
-        Matcher m = MP_LINK_PATTERN.matcher(link.trim());
-        if (!m.find()) {
-            throw ApiException.badRequest("INVALID_MP_LINK", "无法从链接中识别 MP 房间 ID");
-        }
-        return Long.parseLong(m.group(1));
     }
 
     private static int nextSortOrder(List<IcpcProblem> existing) {

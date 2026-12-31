@@ -101,6 +101,7 @@ export interface TournamentSummary {
 }
 
 export interface TournamentDetail {
+  icpcRosterLocked: boolean
   id: number
   name: string
   ruleset: Ruleset
@@ -539,6 +540,7 @@ export interface MappoolView {
 }
 
 export interface BeatmapInfo {
+  status: string | null
   id: number
   beatmapsetId: number
   artist: string
@@ -1163,7 +1165,14 @@ export type IcpcAttemptOutcome =
   | 'VOID'
   | 'FROZEN'
 
+export interface IcpcResetPreview {
+  tournamentId: number
+  count: number
+  revision: number
+}
+
 export interface IcpcConfigView {
+  runNumber: number
   status: IcpcStatus
   contestStartAt: string | null
   contestEndAt: string | null
@@ -1304,6 +1313,7 @@ export interface IcpcBoardView {
 }
 
 export interface IcpcRoomImportSummary {
+  skippedUnverifiedTime: number
   entrantId: number
   teamName: string
   mpMatchId: number

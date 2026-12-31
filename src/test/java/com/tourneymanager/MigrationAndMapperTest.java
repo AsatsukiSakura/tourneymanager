@@ -43,7 +43,7 @@ class MigrationAndMapperTest extends ApiTestBase {
     @Test
     void flywayAppliedAllMigrations() {
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
         assertThat(flyway.info().pending()).isEmpty();
     }
 

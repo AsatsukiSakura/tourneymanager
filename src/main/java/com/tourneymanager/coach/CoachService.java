@@ -3,6 +3,7 @@ package com.tourneymanager.coach;
 import com.tourneymanager.auth.AuthUser;
 import com.tourneymanager.auth.TournamentAuthService;
 import com.tourneymanager.common.ApiException;
+import com.tourneymanager.registration.RegistrationWindow;
 import com.tourneymanager.common.PageResponse;
 import com.tourneymanager.draft.DraftCaptainMapper;
 import com.tourneymanager.draft.DraftSession;
@@ -84,16 +85,7 @@ public class CoachService {
         User user = auth.requireCurrentUser();
         auth.requireNotArchived(tournament);
         requireCoachEnabled(tournament);
-        if (tournament.getStatus() != TournamentStatus.REGISTRATION) {
-            throw ApiException.conflict("REGISTRATION_CLOSED", "赛事当前不在报名阶段");
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (tournament.getRegistrationOpensAt() != null && now.isBefore(tournament.getRegistrationOpensAt())) {
-            throw ApiException.conflict("REGISTRATION_NOT_OPEN", "报名尚未开始");
-        }
-        if (tournament.getRegistrationClosesAt() != null && now.isAfter(tournament.getRegistrationClosesAt())) {
-            throw ApiException.conflict("REGISTRATION_CLOSED", "报名已截止");
-        }
+        RegistrationWindow.requireOpen(tournament);
         ensureNotPlayerInTournament(tournamentId, user.getId());
 
         String note = rawNote == null ? "" : rawNote.trim();

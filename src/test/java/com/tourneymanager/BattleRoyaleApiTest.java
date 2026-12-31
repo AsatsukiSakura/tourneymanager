@@ -13,6 +13,48 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class BattleRoyaleApiTest extends ApiTestBase {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void withdrawnPlayersCannotStartAndLiveCheckInIsLocked(boolean auto) throws Exception {
+        String host = login(19501);
+        long id = createTournament(host, "\"format\":\"BATTLE_ROYALE\"");
+        setStatus(id, host, "REGISTRATION");
+        String base = "/api/tournaments/" + id;
+        String rooms = base + "/battle-royale/rooms";
+        long[] entrants = new long[3];
+        long[] regs = new long[3];
+        String[] players = {login(19502), login(19503), login(19504)};
+        for (int k = 0; k < 2; k++) {
+            regs[k] = body(post(base + "/registrations", players[k], Map.of("rank", 2000))).get("id").asLong();
+            entrants[k] = body(post(base + "/registrations/" + regs[k] + "/review", host,
+                    Map.of("status", "APPROVED"))).get("entrantId").asLong();
+        }
+        String room;
+        if (auto) {
+            room = rooms + "/" + body(post(rooms + "/auto-assign", host, Map.of("roomCount", 1)))
+                    .at("/rooms/0/id").asLong();
+        } else {
+            room = rooms + "/" + body(post(rooms, host, Map.of("code", "A", "name", "A"))).at("/summary/id").asLong();
+            for (int k = 0; k < 2; k++) post(room + "/players", host, Map.of("entrantId", entrants[k]))
+                    .andExpect(status().isOk());
+        }
+        put(room + "/self-pick", players[0], Map.of("beatmapId", 707, "artist", "A", "title", "Pick"))
+                .andExpect(status().isOk());
+        if (auto) post(base + "/registrations/me/withdraw", players[0], null).andExpect(status().isOk());
+        else post(base + "/registrations/" + regs[0] + "/review", host, Map.of("status", "WITHDRAWN"))
+                .andExpect(status().isOk());
+        get(room, host).andExpect(jsonPath("$.standings.length()").value(1))
+                .andExpect(jsonPath("$.maps.length()").value(0));
+        post(room + "/start", host, null).andExpect(status().isConflict());
+        long reg = body(post(base + "/registrations", players[2], Map.of("rank", 2000))).get("id").asLong();
+        long third = body(post(base + "/registrations/" + reg + "/review", host,
+                Map.of("status", "APPROVED"))).get("entrantId").asLong();
+        post(room + "/players", host, Map.of("entrantId", third)).andExpect(status().isOk());
+        post(room + "/start", host, null).andExpect(status().isOk());
+        patch(room + "/players/" + third, host, Map.of("checkedIn", false)).andExpect(status().isConflict());
+        post(base + "/registrations/me/withdraw", players[2], null).andExpect(status().isConflict());
+    }
+
     @Test
     void fullSixPlayerBattleRoyaleWithHiddenSelfPickPrivacyAndFinaleLast() throws Exception {
         String host = login(9501L);

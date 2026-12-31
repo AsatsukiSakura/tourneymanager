@@ -10,6 +10,7 @@ import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.MappoolService;
 import com.tourneymanager.mappool.MappoolSlot;
+import com.tourneymanager.mappool.MpSlotMatcher;
 import com.tourneymanager.mappool.MappoolSlotMapper;
 import com.tourneymanager.mappool.Stage;
 import com.tourneymanager.mappool.StageMapper;
@@ -517,7 +518,7 @@ public class BracketService {
                 continue;
             }
             List<MappoolSlot> candidates = slotsByBeatmap.getOrDefault(game.beatmapId(), List.of());
-            MappoolSlot slot = candidates.isEmpty() ? null : chooseSlot(candidates, game.mods());
+            MappoolSlot slot = candidates.isEmpty() ? null : MpSlotMatcher.BRACKET.choose(candidates, game.mods());
             long s1 = 0;
             long s2 = 0;
             int matched1 = 0;
@@ -1008,28 +1009,6 @@ public class BracketService {
 
     private static int nz(Integer value) {
         return value == null ? 0 : value;
-    }
-
-    private static MappoolSlot chooseSlot(List<MappoolSlot> candidates, String mods) {
-        if (candidates.size() == 1) {
-            return candidates.get(0);
-        }
-        String upper = mods == null ? "" : mods.toUpperCase(Locale.ROOT);
-        List<String> priority = new ArrayList<>();
-        if (upper.contains("DT") || upper.contains("NC")) priority.add("DT");
-        if (upper.contains("HR")) priority.add("HR");
-        if (upper.contains("HD")) priority.add("HD");
-        if (upper.contains("FM") || upper.contains("FREEMOD")) priority.add("FM");
-        priority.add("NM");
-        priority.add("TB");
-        for (String category : priority) {
-            for (MappoolSlot slot : candidates) {
-                if (slot.getCategory().name().equals(category)) {
-                    return slot;
-                }
-            }
-        }
-        return candidates.get(0);
     }
 
     private Map<Long, Entrant> entrantIndex(long tournamentId) {

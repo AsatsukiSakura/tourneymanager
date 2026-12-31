@@ -4,10 +4,11 @@ import type {
   IcpcBoardView,
   IcpcConfigView,
 } from '@/api/types'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { icpc as icpcApi } from '@/api'
+import { toApiError } from '@/api/client'
 import { useIsMobile } from '@/composables/useMediaQuery'
 import { confirmAction, confirmTyped, toastError } from '@/components/console/consoleContext'
 import { formatDateTime } from '@/utils/format'
@@ -21,14 +22,13 @@ const props = defineProps<{
   tournamentId: string
   board: IcpcBoardView
   includeFrozen: boolean
-  totalAttemptsCount: number
+  stale: boolean
   lastSyncSummary: IcpcBatchImportSummary | null
   canManage: boolean
   canMatch: boolean
 }>()
 
 const emit = defineEmits<{
-  'update:includeFrozen': [value: boolean]
   boardUpdated: [board: IcpcBoardView]
   syncSummary: [summary: IcpcBatchImportSummary]
   openSyncSummary: []
@@ -38,6 +38,8 @@ const emit = defineEmits<{
 const { t: tr } = useI18n()
 const isMobile = useIsMobile()
 
+let disposed = false
+onScopeDispose(() => { disposed = true })
 const busy = ref('')
 const startDialogOpen = ref(false)
 const finishDialogOpen = ref(false)
@@ -49,12 +51,14 @@ const problemsCount = computed(() => props.board.problems.length)
 const roomsCount = computed(() => props.board.rooms.length)
 const boundRoomsCount = computed(() => props.board.rooms.filter((r) => r.mpMatchId != null).length)
 
+const insufficientMembers = computed(() => props.board.rooms.some(r => r.members.length < config.value.solversRequired))
 const canStart = computed(
-  () => props.canManage && status.value === 'SETUP' && problemsCount.value >= 1 && roomsCount.value >= 1,
+  () => props.canManage && status.value === 'SETUP' && problemsCount.value >= 1 && roomsCount.value >= 1 && !insufficientMembers.value,
 )
 const startDisabledReason = computed(() => {
   if (problemsCount.value < 1) return tr('console.icpc.needProblems')
   if (roomsCount.value < 1) return tr('console.icpc.needTeams')
+  if (insufficientMembers.value) return tr('errors.codes.ICPC_TEAM_SIZE')
   return ''
 })
 
@@ -105,14 +109,47 @@ async function confirmStart() {
   }
 }
 
+const progress = ref('')
 async function syncAllRooms() {
   if (busy.value || !props.canMatch || status.value !== 'LIVE' || boundRoomsCount.value < 1) return
   busy.value = 'syncAll'
   try {
-    const summary = await icpcApi.importAll(props.tournamentId)
-    emit('syncSummary', summary)
-    emit('openSyncSummary')
-    emit('refresh')
+    const tid = props.tournamentId
+    const run = config.value.runNumber
+    const rooms = props.board.rooms.filter(r => r.mpMatchId != null)
+    const results: IcpcBatchImportSummary['results'] = []
+    for (const room of rooms) {
+      if (disposed || tid !== props.tournamentId || !props.canMatch || status.value !== 'LIVE'
+          || config.value.runNumber !== run) break
+      progress.value = String(results.length + 1) + ' / ' + rooms.length
+      const mpMatchId = room.mpMatchId!
+      let stop = false
+      try {
+        results.push(await icpcApi.importRoom(tid, room.entrantId, {
+          expectedMatchId: mpMatchId, expectedRunNumber: run,
+        }))
+      } catch (error) {
+        const err = toApiError(error)
+        const unknown = err.status === 0 || err.code === 'TIMEOUT'
+        stop = unknown || [401, 403, 404].includes(err.status)
+          || ['TOURNAMENT_ARCHIVED', 'ICPC_NOT_LIVE', 'ICPC_RUN_CHANGED', 'FORMAT_MISMATCH'].includes(err.code)
+        results.push({
+          entrantId: room.entrantId, teamName: room.teamName, mpMatchId,
+          gamesFetched: 0, poolGamesMatched: 0, importedValid: 0, importedViolations: 0,
+          importedOutOfWindow: 0, skippedExisting: 0, skippedNonPool: 0, skippedUnknownPlayer: 0,
+          skippedUnverifiedTime: 0, error: unknown ? tr('console.icpc.syncUnknown') : err.message,
+        })
+      }
+      if (disposed || tid !== props.tournamentId) return
+      const failed = results.filter(r => r.error).length
+      emit('syncSummary', { roomsAttempted: results.length, roomsSucceeded: results.length - failed,
+        roomsFailed: failed, results: [...results] })
+      if (stop) break
+    }
+    if (!disposed && tid === props.tournamentId) {
+      emit('openSyncSummary')
+      emit('refresh')
+    }
   } catch (e) {
     toastError(e)
   } finally {
@@ -161,20 +198,26 @@ async function confirmFinish() {
 }
 
 async function resetContest() {
-  if (busy.value || !props.canManage || status.value === 'SETUP') return
-  const ok = await confirmTyped(
-    tr('console.icpc.resetConfirm', { n: props.totalAttemptsCount }),
-    'RESET',
-    tr('console.icpc.reset'),
-  )
-  if (!ok) return
+  if (busy.value || props.stale || !props.canManage || status.value === 'SETUP') return
   busy.value = 'reset'
+  const tid = props.tournamentId
   try {
-    const updated = await icpcApi.reset(props.tournamentId)
+    const preview = await icpcApi.resetPreview(tid)
+    if (disposed || tid !== props.tournamentId) return
+    if (preview?.tournamentId !== Number(tid) || !Number.isSafeInteger(preview.count) || preview.count < 0
+        || !Number.isSafeInteger(preview.revision) || preview.revision < 0) {
+      throw new Error(tr('console.icpc.loadError'))
+    }
+    const ok = await confirmTyped(
+      tr('console.icpc.resetConfirm', { n: preview.count }), 'RESET', tr('console.icpc.reset'),
+    )
+    if (!ok || disposed || tid !== props.tournamentId || !props.canManage) return
+    const updated = await icpcApi.reset(tid, preview)
     ElMessage.success(tr('console.icpc.resetSuccess'))
     emit('boardUpdated', updated)
   } catch (e) {
     toastError(e)
+    emit('refresh')
   } finally {
     busy.value = ''
   }
@@ -198,23 +241,6 @@ async function resetContest() {
         :showing-frozen-truth="board.showingFrozenTruth"
         compact
       />
-
-      <!-- Truth toggle row -->
-      <div class="lc__truth-row">
-        <div class="cluster">
-          <el-switch
-            :model-value="includeFrozen"
-            :active-text="tr('console.icpc.truthOn')"
-            :inactive-text="tr('console.icpc.truthOff')"
-            @update:model-value="emit('update:includeFrozen', Boolean($event))"
-          />
-          <StatusStamp
-            :kind="includeFrozen ? 'signal' : 'neutral'"
-            :label="includeFrozen ? tr('console.icpc.truthStamp') : tr('console.icpc.previewStamp')"
-            size="sm"
-          />
-        </div>
-      </div>
 
       <!-- Truth warning banner when frozen & showing truth -->
       <div v-if="includeFrozen && config.scoreboardFrozen" class="lc__truth-banner" role="note">
@@ -247,7 +273,7 @@ async function resetContest() {
           :title="boundRoomsCount < 1 ? tr('console.icpc.needBoundRoom') : undefined"
           @click="syncAllRooms"
         >
-          {{ tr('console.icpc.syncAll') }}
+          {{ tr('console.icpc.syncAll') }} <span v-if="busy === 'syncAll'">{{ progress }}</span>
         </TmButton>
 
         <TmButton
@@ -280,7 +306,7 @@ async function resetContest() {
           size="sm"
           icon-left="alert"
           :loading="busy === 'reset'"
-          :disabled="Boolean(busy)"
+          :disabled="stale || Boolean(busy)"
           @click="resetContest"
         >
           {{ tr('console.icpc.reset') }}
@@ -451,14 +477,6 @@ async function resetContest() {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.lc__truth-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 .lc__truth-banner {

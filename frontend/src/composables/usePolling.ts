@@ -6,11 +6,12 @@ import { onBeforeUnmount, onMounted } from 'vue'
  */
 export function usePolling(fn: () => unknown, interval = 10000, { immediate = true } = {}) {
   let timer: ReturnType<typeof setInterval> | null = null
+  let mounted = false
   let running = false
   let stopped = false
 
   async function tick() {
-    if (running || stopped) return
+    if (!mounted || running || stopped || document.visibilityState === 'hidden') return
     running = true
     try {
       await fn()
@@ -23,7 +24,7 @@ export function usePolling(fn: () => unknown, interval = 10000, { immediate = tr
 
   function schedule() {
     clear()
-    if (stopped) return
+    if (stopped || !mounted) return
     timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       tick()
@@ -40,13 +41,14 @@ export function usePolling(fn: () => unknown, interval = 10000, { immediate = tr
   }
 
   onMounted(() => {
-    stopped = false
+    mounted = true
     if (immediate) tick()
     schedule()
     document.addEventListener('visibilitychange', onVisibility)
   })
 
   onBeforeUnmount(() => {
+    mounted = false
     stopped = true
     clear()
     document.removeEventListener('visibilitychange', onVisibility)

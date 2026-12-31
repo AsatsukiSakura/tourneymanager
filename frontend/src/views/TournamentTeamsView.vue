@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { InvitationView, MyJoinRequestView } from '@/api/types'
 import type { ApiId } from '@/api'
 import type { Query } from '@/api/client'
@@ -39,7 +40,8 @@ const isIcpc = computed(() => t.value?.format === 'ICPC')
 const usesTeams = computed(() => isPremade.value || isIcpc.value)
 const isDraftFormat = computed(() => t.value?.format === 'TEAM_DRAFT')
 const isSolo = computed(() => !!t.value && !usesTeams.value && !isDraftFormat.value)
-const regOpen = computed(() => t.value?.status === 'REGISTRATION')
+const windowState = useRegistrationWindow(t)
+const regOpen = computed(() => windowState.value === 'open' && !t.value?.icpcRosterLocked)
 const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
 
 /* ------------------------------------------------------------- my team */

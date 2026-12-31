@@ -86,7 +86,7 @@ const teamSizePreview = computed(() => {
   if (min == null && max == null) return ''
   return min === max ? `TS${min}` : `TS${min ?? teamSizeMinBound.value}–TS${max ?? min ?? 16}`
 })
-const icpcSolversWarning = computed(() => isIcpc.value && (intOrNull(form.teamMaxSize) ?? 3) < 2)
+const icpcSoloHint = computed(() => isIcpc.value && intOrNull(form.teamMinSize) === 1)
 
 watch(
   () => form.format,
@@ -368,7 +368,7 @@ async function submit() {
             <el-input-number v-model="form.teamMaxSize" :min="teamSizeMinBound" :max="16" :step="1" step-strictly class="tfd__full" />
           </el-form-item>
         </div>
-        <p v-if="icpcSolversWarning" class="tm-xs tfd__warn">
+        <p v-if="icpcSoloHint" class="tm-xs tm-muted">
           {{ tr('tournament.form.icpcSolversWarn') }}
         </p>
       </div>

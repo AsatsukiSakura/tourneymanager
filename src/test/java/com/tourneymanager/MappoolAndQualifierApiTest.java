@@ -280,6 +280,27 @@ class MappoolAndQualifierApiTest extends ApiTestBase {
     }
 
     @Test
+    void voidingOnlySessionRequiresNewScoresBeforeRepublishing() throws Exception {
+        setUpQualifiers();
+        String base = "/api/tournaments/" + tournamentId;
+        long sid = session("First");
+        score(sid, "A", "NM1", 500);
+        score(sid, "B", "NM1", 400);
+        post(base + "/seeding/generate", referee, null).andExpect(jsonPath("$.generated").value(true));
+        patch("/api/qualifier-sessions/" + sid, referee, Map.of("status", "VOID")).andExpect(status().isOk());
+        post(base + "/seeding/generate", referee, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEEDING_EMPTY"));
+        post(base + "/status", host, Map.of("status", "BRACKET")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEEDING_STALE"));
+        sid = session("Replacement");
+        score(sid, "A", "NM1", 100);
+        score(sid, "B", "NM1", 400);
+        post(base + "/seeding/generate", referee, null).andExpect(jsonPath("$.generated").value(true))
+                .andExpect(jsonPath("$.stale").value(false));
+        setStatus(tournamentId, host, "BRACKET");
+    }
+
+    @Test
     void scoreChangesInvalidatePublishedSeedsAndUsedSlotsKeepTheirIdentity() throws Exception {
         setUpQualifiers();
         long sid = session("Ranked");

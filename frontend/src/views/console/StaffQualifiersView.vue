@@ -227,7 +227,8 @@ async function generate() {
   try {
     const res = await seedingApi.generate(tid.value, { stageId: qStage.value?.id ?? null, method: method.value || null })
     if (res && Array.isArray(res.standings)) seedingReq.commit(res)
-    ElMessage.success(res && res.generated === false ? tr('console.qualifiers.generatedEmpty') : tr('console.qualifiers.generatedOk'))
+    if (res?.generated) ElMessage.success(tr('console.qualifiers.generatedOk'))
+    else ElMessage.warning(tr('errors.codes.SEEDING_EMPTY'))
     c.reload()
   } catch (error) {
     toastError(error, tr('console.qualifiers.generateFailed'))

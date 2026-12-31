@@ -124,6 +124,7 @@ watch(
   () => [props.modelValue, props.problem?.id ?? 'new', props.tournamentId],
   ([open]) => {
     if (open) resetForm()
+    else abortLookup()
   },
   { immediate: true },
 )
@@ -131,9 +132,24 @@ watch(
 onBeforeUnmount(abortLookup)
 
 const parsedBeatmapId = computed(() => parseBeatmapId(beatmapInput.value))
+watch(parsedBeatmapId, (_nextId, previousId) => {
+  abortLookup()
+  lookupLoading.value = false
+  lookupResult.value = null
+  lookupError.value = ''
+  // Map-specific fields belong to one ID. Keep the problem code, mods, colour and notes.
+  if (form.beatmapId != null || previousId != null) {
+    Object.assign(form, {
+      beatmapId: null, beatmapsetId: null, artist: '', title: '', version: '', mapper: '',
+      starRating: null, totalLength: null, bpm: null, mapStatus: '',
+    })
+  }
+}, { flush: 'sync' })
+
 const canSave = computed(() => {
   if (submitting.value) return false
   if (isLocked.value) return true
+  if (form.beatmapId != null && form.beatmapId !== parsedBeatmapId.value) return false
   return parsedBeatmapId.value != null && form.sortOrder >= 1 && form.sortOrder <= 26
 })
 
@@ -153,8 +169,8 @@ async function lookupBeatmap() {
   try {
     const info = await osuApi.beatmap(id, { signal: ac.signal })
     if (lookupAbort !== ac) return
+    if (id !== parsedBeatmapId.value || id !== info.id) throw new Error()
     lookupResult.value = info
-    form.beatmapId = info.id
   } catch (e) {
     if (isAbortError(e) || lookupAbort !== ac) return
     lookupError.value = tr('console.icpc.lookupFailed')
@@ -168,8 +184,9 @@ async function lookupBeatmap() {
 
 function applyLookupResult() {
   const info = lookupResult.value
-  if (!info) return
+  if (!info || info.id !== parsedBeatmapId.value) return
   form.beatmapId = info.id
+  form.mapStatus = info.status?.toUpperCase() ?? ''
   form.beatmapsetId = info.beatmapsetId ?? null
   form.artist = info.artist || ''
   form.title = info.title || ''

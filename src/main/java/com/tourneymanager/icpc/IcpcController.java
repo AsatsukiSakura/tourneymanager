@@ -18,6 +18,12 @@ public class IcpcController {
         return service.board(tournamentId, includeFrozen);
     }
 
+    @GetMapping("/console")
+    public IcpcService.ConsoleView console(@PathVariable long tournamentId,
+                                           @RequestParam(defaultValue = "false") boolean includeFrozen) {
+        return service.console(tournamentId, includeFrozen);
+    }
+
     @PutMapping("/config")
     public IcpcService.ConfigView updateConfig(@PathVariable long tournamentId,
                                                @RequestBody IcpcService.ConfigCommand command) {
@@ -67,9 +73,15 @@ public class IcpcController {
         return service.unfreeze(tournamentId);
     }
 
+    @GetMapping("/reset-preview")
+    public IcpcService.ResetPreview resetPreview(@PathVariable long tournamentId) {
+        return service.resetPreview(tournamentId);
+    }
+
     @PostMapping("/reset")
-    public IcpcService.BoardView reset(@PathVariable long tournamentId) {
-        return service.reset(tournamentId);
+    public IcpcService.BoardView reset(@PathVariable long tournamentId,
+                                       @RequestBody IcpcService.ResetPreview confirmation) {
+        return service.reset(tournamentId, confirmation);
     }
 
     @PutMapping("/rooms/{entrantId}")

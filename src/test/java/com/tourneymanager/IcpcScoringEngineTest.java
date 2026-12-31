@@ -55,6 +55,25 @@ class IcpcScoringEngineTest {
         return a;
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(IcpcAttemptStatus.class)
+    void visibilityIsIndependentOfValidity(IcpcAttemptStatus status) {
+        var cfg = defaultConfig();
+        cfg.setStatus(IcpcStatus.COMPLETED);
+        var before = attempt(1, 10, 1, 101, 620000, 120, status);
+        before.setAttemptedAt(before.getAttemptedAt().minusSeconds(1));
+        var input = List.of(before, attempt(2, 10, 1, 101, 620000, 120, status),
+                attempt(3, 10, 1, 101, 620000, 190, status));
+        var teams = List.of(new IcpcScoringEngine.TeamInput(10, "A", "AA", 3));
+        var problems = List.of(problem(1, "A", 1));
+        var now = START.plusMinutes(200);
+        assertThat(IcpcScoringEngine.compute(cfg, problems, teams, input, now, false).evaluatedAttempts())
+                .extracting(IcpcScoringEngine.EvaluatedAttempt::masked).containsExactly(false, true, true);
+        cfg.setScoreboardUnfrozen(true);
+        assertThat(IcpcScoringEngine.compute(cfg, problems, teams, input, now, false).evaluatedAttempts())
+                .noneMatch(IcpcScoringEngine.EvaluatedAttempt::masked);
+    }
+
     @Test
     void computesSafeMissPenaltyFirstBloodAndRedundantPasses() {
         IcpcConfig cfg = defaultConfig();

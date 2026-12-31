@@ -32,9 +32,12 @@ public interface IcpcConfigMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(IcpcConfig config);
 
+    @Update("UPDATE icpc_configs SET revision = revision + 1 WHERE tournament_id = #{tournamentId}")
+    int bumpRevision(long tournamentId);
+
     @Update("""
             UPDATE icpc_configs SET
-                status = #{status},
+                status = #{status}, revision = revision + 1, run_number = #{runNumber},
                 contest_start_at = #{contestStartAt},
                 contest_end_at = #{contestEndAt},
                 duration_minutes = #{durationMinutes},

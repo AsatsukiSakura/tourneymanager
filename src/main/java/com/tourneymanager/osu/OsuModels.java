@@ -10,7 +10,13 @@ public final class OsuModels {
 
     public record BeatmapInfo(
             long id, long beatmapsetId, String artist, String title, String version, String mapper,
-            BigDecimal starRating, String mode, Integer totalLength, BigDecimal bpm, String coverUrl) {
+            BigDecimal starRating, String mode, Integer totalLength, BigDecimal bpm, String coverUrl,
+            String status) {
+        public BeatmapInfo(
+                long id, long beatmapsetId, String artist, String title, String version, String mapper,
+                BigDecimal starRating, String mode, Integer totalLength, BigDecimal bpm, String coverUrl) {
+            this(id, beatmapsetId, artist, title, version, mapper, starRating, mode, totalLength, bpm, coverUrl, "");
+        }
     }
 
     public record MatchInfo(long id, List<GameInfo> games) {

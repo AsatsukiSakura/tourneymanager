@@ -7,6 +7,9 @@ import com.tourneymanager.coach.CoachRegistrationMapper;
 import com.tourneymanager.coach.CoachService;
 import com.tourneymanager.coach.TeamCoachProposalMapper;
 import com.tourneymanager.common.ApiException;
+import com.tourneymanager.icpc.IcpcConfigMapper;
+import com.tourneymanager.icpc.IcpcStatus;
+import com.tourneymanager.registration.RegistrationWindow;
 import com.tourneymanager.common.PageResponse;
 import com.tourneymanager.registration.BwsCalculator;
 import com.tourneymanager.registration.Entrant;
@@ -39,6 +42,7 @@ public class TeamService {
     private final CoachRegistrationMapper coachRegistrationMapper;
     private final TeamCoachProposalMapper coachProposalMapper;
     private final EntrantMapper entrantMapper;
+    private final IcpcConfigMapper icpcConfigMapper;
     private final TournamentService tournamentService;
     private final TournamentAuthService auth;
     private final UserService userService;
@@ -267,6 +271,7 @@ public class TeamService {
         requireCaptain(team, user);
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
+        requireUnlockedRoster(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION
                 && tournament.getStatus() != TournamentStatus.QUALIFIERS) {
             throw ApiException.conflict("WITHDRAW_LOCKED", "赛事当前阶段不允许队伍退赛");
@@ -564,6 +569,7 @@ public class TeamService {
         auth.requirePermission(team.getTournamentId(), TournamentAuthService.PERM_REVIEW);
         auth.requireNotArchived(tournament);
         requireTeamFormat(tournament);
+        requireUnlockedRoster(tournament);
         if (tournament.getStatus() != TournamentStatus.REGISTRATION
                 && tournament.getStatus() != TournamentStatus.QUALIFIERS) {
             throw ApiException.conflict("REVIEW_LOCKED", "赛事当前阶段不允许审核队伍");
@@ -757,9 +763,16 @@ public class TeamService {
         }
     }
 
-    private static void requireRegistrationStage(Tournament tournament) {
-        if (tournament.getStatus() != TournamentStatus.REGISTRATION) {
-            throw ApiException.conflict("REGISTRATION_CLOSED", "赛事当前不在报名阶段");
+    private void requireRegistrationStage(Tournament tournament) {
+        requireUnlockedRoster(tournament);
+        RegistrationWindow.requireOpen(tournament);
+    }
+
+    // All callers already hold the same tournament row lock as ICPC start/reset.
+    private void requireUnlockedRoster(Tournament tournament) {
+        if (tournament.getFormat() == TournamentFormat.ICPC && icpcConfigMapper
+                .findByTournamentForUpdate(tournament.getId()).filter(c -> c.getStatus() != IcpcStatus.SETUP).isPresent()) {
+            throw ApiException.conflict("ICPC_ROSTER_LOCKED", "ICPC 已开赛，参赛名单已锁定");
         }
     }
 

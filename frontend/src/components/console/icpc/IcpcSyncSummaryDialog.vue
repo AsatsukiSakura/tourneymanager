@@ -58,6 +58,7 @@ const isMobile = useIsMobile()
               <th class="align-right">{{ tr('console.icpc.syncColViol') }}</th>
               <th class="align-right">{{ tr('console.icpc.syncColOow') }}</th>
               <th class="align-right">{{ tr('console.icpc.syncColSkipped') }}</th>
+              <th>{{ tr('console.icpc.syncColTime') }}</th>
               <th>{{ tr('console.icpc.syncColError') }}</th>
             </tr>
           </thead>
@@ -94,6 +95,7 @@ const isMobile = useIsMobile()
               >
                 {{ r.skippedExisting }}/{{ r.skippedNonPool }}/{{ r.skippedUnknownPlayer }}
               </td>
+              <td class="tm-num" :class="{ 'ss__err': r.skippedUnverifiedTime > 0 }">{{ r.skippedUnverifiedTime }}</td>
               <td class="tm-xs">
                 <span v-if="r.error" class="ss__err break-anywhere">{{ r.error }}</span>
                 <span v-else class="tm-muted">—</span>

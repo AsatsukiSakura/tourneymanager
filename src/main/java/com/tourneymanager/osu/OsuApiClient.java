@@ -158,6 +158,7 @@ public class OsuApiClient {
                     ? root.get("difficulty_rating").decimalValue().setScale(2, RoundingMode.HALF_UP) : null;
             Integer totalLength = root.hasNonNull("total_length") ? root.get("total_length").asInt() : null;
             BigDecimal bpm = root.hasNonNull("bpm") ? root.get("bpm").decimalValue().setScale(2, RoundingMode.HALF_UP) : null;
+            String status = root.path("status").asText(set.path("status").asText(""));
             return new BeatmapInfo(
                     root.path("id").asLong(beatmapId),
                     root.path("beatmapset_id").asLong(set.path("id").asLong(0)),
@@ -169,7 +170,8 @@ public class OsuApiClient {
                     root.path("mode").asText(null),
                     totalLength,
                     bpm,
-                    cover);
+                    cover,
+                    status);
         } catch (OsuApiException ex) {
             throw ex;
         } catch (Exception ex) {

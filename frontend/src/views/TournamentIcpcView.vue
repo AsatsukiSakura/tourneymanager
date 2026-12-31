@@ -184,11 +184,11 @@ watch(
 
 const isLive = computed(() => board.value?.config.status === 'LIVE')
 
-// 10s silent background polling strictly while status === 'LIVE'
+// Follow the start and post-contest unfreeze as well as live submissions.
 const polling = usePolling(() => fetchBoard('silent'), 10000, { immediate: false })
 
 watch(
-  [isLive, enabled],
+  [() => !!board.value && (board.value.config.status !== 'COMPLETED' || board.value.config.scoreboardFrozen), enabled],
   ([live, isIcpc]) => {
     if (live && isIcpc) polling.restart()
     else polling.stop()

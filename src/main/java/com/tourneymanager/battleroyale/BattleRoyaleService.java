@@ -23,6 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -592,7 +593,12 @@ public class BattleRoyaleService {
         BrRoom room = lockRoom(tournamentId, roomId);
         BrRoomPlayer rp = playerMapper.findByRoomAndEntrant(roomId, entrantId)
                 .orElseThrow(() -> ApiException.notFound("房间内未找到该选手"));
-        if (cmd.checkedIn() != null) rp.setCheckedIn(cmd.checkedIn());
+        if (cmd.checkedIn() != null) {
+            if (room.getStatus() != BrRoomStatus.SETUP) {
+                throw ApiException.conflict("CHECK_IN_LOCKED", "开赛后不能修改签到状态");
+            }
+            rp.setCheckedIn(cmd.checkedIn());
+        }
         if (cmd.ppSnapshot() != null) {
             if (room.getStatus() != BrRoomStatus.SETUP) {
                 throw ApiException.conflict("PP_LOCKED", "开赛后不能修改选手 PP 快照");
@@ -793,6 +799,11 @@ public class BattleRoyaleService {
             throw ApiException.conflict("ROOM_ALREADY_STARTED", "房间已开赛或已完赛");
         }
         List<BrRoomPlayer> players = playerMapper.findByRoom(roomId);
+        var activeIds = entrantMapper.findActiveByTournament(tournamentId).stream()
+                .map(Entrant::getId).collect(Collectors.toSet());
+        if (players.stream().anyMatch(player -> !activeIds.contains(player.getEntrantId()))) {
+            throw ApiException.conflict("ROOM_ROSTER_STALE", "房间包含已退赛选手，请先移除或重新分房");
+        }
         long checkedIn = players.stream().filter(p -> Boolean.TRUE.equals(p.getCheckedIn())).count();
         if (checkedIn < 2 || checkedIn > 15) {
             throw ApiException.conflict("INVALID_PLAYER_COUNT", "签到选手人数须在 2–15 人之间（当前 " + checkedIn + " 人）");

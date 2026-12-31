@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { icpc as icpcApi } from '@/api'
 import { toastError } from '@/components/console/consoleContext'
+import { usePolling } from '@/composables/usePolling'
 import { parseShanghai } from '@/utils/format'
 import ConsoleNotice from '@/components/console/ConsoleNotice.vue'
 import StatusStamp from '@/components/StatusStamp.vue'
@@ -96,10 +97,13 @@ const simulWarning = computed(
   () => draft.simultaneousPlayerCount > props.config.maxSimultaneousPlayers,
 )
 
+const now = ref(Date.now())
+usePolling(() => { now.value = Date.now() }, 1000)
 const attemptedAtError = computed(() => {
   if (!draft.attemptedAt) return ''
   const ts = parseShanghai(draft.attemptedAt)
   if (!ts) return tr('console.icpc.entryInvalidTime')
+  if (ts.getTime() > now.value) return tr('errors.codes.FUTURE_ATTEMPT')
   const start = parseShanghai(props.config.contestStartAt)
   const end = parseShanghai(props.config.contestEndAt)
   if (start && ts.getTime() < start.getTime()) return tr('errors.codes.OUT_OF_CONTEST_WINDOW')
@@ -127,6 +131,8 @@ const isValid = computed(() => {
   if (draft.entrantId == null || draft.problemId == null || draft.playerOsuUserId == null) return false
   if (draft.score === null || !Number.isSafeInteger(draft.score) || draft.score < 0) return false
   if (draft.simultaneousPlayerCount < 1 || draft.simultaneousPlayerCount > 16) return false
+  if (draft.accuracy != null && (!Number.isFinite(draft.accuracy) || draft.accuracy < 0 || draft.accuracy > 100)) return false
+  if (draft.maxCombo != null && (!Number.isSafeInteger(draft.maxCombo) || draft.maxCombo < 0)) return false
   if (attemptedAtError.value) return false
   return true
 })

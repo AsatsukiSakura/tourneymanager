@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 public class IcpcConfig {
     private Long id;
+    private long revision;
+    private long runNumber;
     private Long tournamentId;
     private IcpcStatus status = IcpcStatus.SETUP;
     private LocalDateTime contestStartAt;

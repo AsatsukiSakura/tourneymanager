@@ -48,7 +48,7 @@ function observeRequests(page, log) {
 
 function hasFailures(log) {
   return !!(log.pageErrors.length || log.failedRequests.length || log.apiErrors.length
-    || log.console.some(c => c.startsWith('[error]') || c.includes('[app] unhandled component error') || c.includes('Failed to resolve component')));
+    || log.console.length);
 }
 
 async function newSession(browser, vpName, theme) {

@@ -23,6 +23,7 @@ import type {
   IcpcAttemptView,
   IcpcBatchImportSummary,
   IcpcBoardView,
+  IcpcResetPreview,
   IcpcConfigView,
   IcpcProblemView,
   IcpcRoomImportSummary,
@@ -384,6 +385,11 @@ export const battleRoyale = {
 
 /* ------------------------------------------------------------------- icpc */
 export const icpc = {
+  console: (tournamentId: ApiId, includeFrozen: boolean, opts: EndpointOptions = {}) =>
+    request<{ board: IcpcBoardView; attempts: IcpcAttemptView[] }>(
+      `/api/tournaments/${enc(tournamentId)}/icpc/console`,
+      withSignal({ query: { includeFrozen } }, opts.signal),
+    ),
   board: (tournamentId: ApiId, includeFrozen?: boolean, opts: EndpointOptions = {}) =>
     request<IcpcBoardView>(
       `/api/tournaments/${enc(tournamentId)}/icpc`,
@@ -408,8 +414,10 @@ export const icpc = {
     request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/finish`, { method: 'POST', body }),
   unfreeze: (tournamentId: ApiId) =>
     request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/unfreeze`, { method: 'POST' }),
-  reset: (tournamentId: ApiId) =>
-    request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/reset`, { method: 'POST' }),
+  resetPreview: (tournamentId: ApiId) =>
+    request<IcpcResetPreview>(`/api/tournaments/${enc(tournamentId)}/icpc/reset-preview`),
+  reset: (tournamentId: ApiId, body: IcpcResetPreview) =>
+    request<IcpcBoardView>(`/api/tournaments/${enc(tournamentId)}/icpc/reset`, { method: 'POST', body }),
   bindRoom: (tournamentId: ApiId, entrantId: ApiId, body: IcpcBindRoomInput) =>
     request<IcpcTeamRoomView>(`/api/tournaments/${enc(tournamentId)}/icpc/rooms/${enc(entrantId)}`, {
       method: 'PUT',
@@ -418,6 +426,7 @@ export const icpc = {
   importRoom: (tournamentId: ApiId, entrantId: ApiId, body: IcpcImportRoomInput = {}) =>
     request<IcpcRoomImportSummary>(`/api/tournaments/${enc(tournamentId)}/icpc/rooms/${enc(entrantId)}/import`, {
       method: 'POST',
+      timeout: 60000,
       body,
     }),
   importAll: (tournamentId: ApiId) =>

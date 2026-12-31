@@ -148,7 +148,20 @@ npm run build
 
 产物位于 `frontend/dist`，不打包进后端 JAR。
 
+### ICPC 升级说明
+
+升级前备份数据库并同步发布前后端。Flyway V10 为已开赛赛事从当前有效队伍及有提交的队伍回填开赛名单，旧库中已退赛且从未提交的队伍缺少可靠的开赛证据，需要主办方按历史记录核对。重置比赛需先查询 `GET /icpc/reset-preview` 并在确认后原样提交结果。旧版客户端无法直接重置。详见 [API 契约](docs/architecture/API_CONTRACT.md#86-icpc-团队图池马拉松icpc)。
+
 ## 5. 测试
+
+[验证工作流](.github/workflows/verify.yml) 包括 H2、MySQL、前端单元和组件测试、四语校验、生产构建与浏览器验收。前端使用 Node 24。
+
+```powershell
+npm ci --prefix frontend
+npm test --prefix frontend
+npm run i18n:check --prefix frontend
+npm run build --prefix frontend
+```
 
 ```powershell
 .\mvnw.cmd verify
@@ -156,7 +169,7 @@ npm run build
 
 - 默认使用 H2（MySQL 兼容模式）和应用共用的 Flyway 迁移。osu! OAuth 和 API 使用进程内 HTTP 桩。
 - 验证并发写入时，可将 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_DRIVER_CLASS_NAME`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD` 指向独立的 MySQL 8 测试库，再运行 `.\mvnw.cmd "-Dtest=BracketConcurrencyTest,TournamentWriteConcurrencyTest" test`。这些测试使用独立连接并提交事务，请勿连接业务库。
-- `LegacyMigrationTest` 默认使用单独的 H2 库。可设置 `TOURNEY_EMPTY_UPGRADE_TEST_URL` 指向另一个专用的空 MySQL 库，配合上述测试账号验证 V3 → V5 → V8。升级前应备份旧库，升级后请在房间管理页核对并补录标记为 `LEGACY` 的 PP。
+- `LegacyMigrationTest` 默认使用单独的 H2 库。可设置 `TOURNEY_EMPTY_UPGRADE_TEST_URL` 指向另一个专用的空 MySQL 库，配合上述测试账号验证 V3 → V5 → V9 → V10。升级前应备份旧库，升级后请在房间管理页核对并补录标记为 `LEGACY` 的 PP。
 - 覆盖：状态机全部合法/非法边、Sa-Token 登录与 OAuth `state` 防伪、RBAC 越权拦截、MyBatis Mapper 与数据库约束、双败晋级/落位/重置赛、三种 Seeding 公式、osu! API 客户端（正常 / 429 / 5xx / 超时 / 未配置）、mp 导入分类。
 - 如果本机 Maven 设置了自定义本地仓库或镜像，可传入：`.\mvnw.cmd -s <path\to\settings.xml> verify`。
 
@@ -170,7 +183,7 @@ npm run build
 | `staff` | 桌面：接受邀请、申请入队并撤回、队长提交审核、主办审核通过、创建赛事、生命周期流转、授予裁判、添加赛段与图池槽位、个人报名与审核、非 Staff 被拒；移动：所有控制台页面只读巡检 |
 | `referee` | 开始比赛、录入 Ban/Pick、裁定掉线局、添加对局、结束比赛并校验晋级 |
 
-每一步都会检查 console error/warning、未捕获异常、失败请求、`/api` 返回 ≥ 400、横向溢出，以及页面是否渲染出 `undefined` / `NaN`。
+`accept.cjs` 将 console error 和 warning、未捕获异常、非取消的关键请求失败及 API 错误响应判为失败。页面检查还覆盖横向溢出及异常占位文字。`icpc.cjs` 单独模拟公开预览 503，验证重试后的分数遮蔽和重置取消。请求超时、取消和认证恢复由 Vitest 覆盖。
 
 ```powershell
 cd e2e
@@ -180,6 +193,8 @@ npm install
 先以 dev profile 启动后端（全新数据库），构建前端后用 `npx vite preview --port 4173` 提供产物，再运行：
 
 ```powershell
+node icpc.cjs http://127.0.0.1:4173
+node audit.cjs http://127.0.0.1:4173
 node accept.cjs http://127.0.0.1:4173 ./out
 ```
 

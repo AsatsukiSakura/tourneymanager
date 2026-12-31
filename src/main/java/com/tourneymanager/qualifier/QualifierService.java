@@ -10,6 +10,7 @@ import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
 import com.tourneymanager.mappool.MappoolService;
 import com.tourneymanager.mappool.MappoolSlot;
+import com.tourneymanager.mappool.MpSlotMatcher;
 import com.tourneymanager.mappool.MappoolSlotMapper;
 import com.tourneymanager.mappool.Stage;
 import com.tourneymanager.mappool.StageMapper;
@@ -342,7 +343,7 @@ public class QualifierService {
                 warmup++;
                 continue;
             }
-            MappoolSlot slot = chooseSlot(candidates, game.mods());
+            MappoolSlot slot = MpSlotMatcher.QUALIFIER.choose(candidates, game.mods());
             Map<Long, Agg> agg = new LinkedHashMap<>();
             for (ScoreInfo sc : game.scores()) {
                 Long entrantId = userToEntrant.get(sc.userId());
@@ -438,7 +439,8 @@ public class QualifierService {
         SeedingMethod method = requestedMethod == null ? tournament.getSeedingMethod() : requestedMethod;
         SeedingResponse computed = computeSeeding(tournament, stage, method, false);
         if (computed.standings().isEmpty()) {
-            return computed;
+            if (!tournament.isSeedingStale()) return computed;
+            throw ApiException.conflict("SEEDING_EMPTY", "没有可计分的资格赛成绩，请补录有效场次后再生成种子");
         }
         tournamentMapper.publishSeeds(tournamentId, stage.getId(), method);
         tournament.setSeedingStale(false);
@@ -636,27 +638,6 @@ public class QualifierService {
             }
         }
         return map;
-    }
-
-    private static MappoolSlot chooseSlot(List<MappoolSlot> candidates, String mods) {
-        if (candidates.size() == 1) {
-            return candidates.get(0);
-        }
-        String upper = mods == null ? "" : mods.toUpperCase();
-        List<String> priority = new ArrayList<>();
-        if (upper.contains("DT") || upper.contains("NC")) priority.add("DT");
-        if (upper.contains("HR")) priority.add("HR");
-        if (upper.contains("HD")) priority.add("HD");
-        if (upper.contains("FM") || upper.contains("FREEMOD")) priority.add("FM");
-        priority.add("NM");
-        for (String cat : priority) {
-            for (MappoolSlot s : candidates) {
-                if (s.getCategory().name().equals(cat)) {
-                    return s;
-                }
-            }
-        }
-        return candidates.get(0);
     }
 
     private MappoolSlot requireSlotInSessionStage(QualifierSession session, long slotId) {

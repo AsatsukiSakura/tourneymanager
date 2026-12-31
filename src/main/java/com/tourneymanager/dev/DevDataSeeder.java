@@ -14,6 +14,8 @@ import com.tourneymanager.draft.DraftSession;
 import com.tourneymanager.draft.DraftSessionMapper;
 import com.tourneymanager.battleroyale.*;
 import com.tourneymanager.icpc.*;
+import com.tourneymanager.osu.OsuApiClient;
+import com.tourneymanager.osu.OsuModels;
 import com.tourneymanager.prelim.*;
 import com.tourneymanager.mappool.Mappool;
 import com.tourneymanager.mappool.MappoolMapper;
@@ -93,11 +95,28 @@ public class DevDataSeeder {
     private final BrRoomMapMapper brRoomMapMapper;
     private final IcpcService icpcService;
     private final IcpcConfigMapper icpcConfigMapper;
+    private final OsuApiClient osuApiClient;
 
     private static final Map<Long, Integer> PLAYER_RANKS = Map.ofEntries(
             Map.entry(2001L, 1180), Map.entry(2002L, 2450), Map.entry(2003L, 3320), Map.entry(2004L, 4105),
             Map.entry(2005L, 5210), Map.entry(2006L, 6730), Map.entry(2007L, 8020), Map.entry(2008L, 9540),
             Map.entry(3001L, 420), Map.entry(3002L, 890), Map.entry(3003L, 1560));
+
+    private static final String[][] ICPC_REAL_MAPS = {
+            {"A", "555797", "158023", "UNDEAD CORPORATION", "Everything will freeze", "Time Freeze", "Ekoro", "8.04", "NM", "RANKED"},
+            {"B", "2245774", "", "Padoru", "Padoru", "Gift", "Sotarks", "5.42", "HD", "RANKED"},
+            {"C", "1351114", "636839", "KASAI HARDCORES", "Cycle Hit", "Home Run", "Worminators", "5.75", "FM", "RANKED"},
+            {"D", "1762724", "842412", "Will Stetson", "Harumachi Clover (Swing Arrangement)", "Expert", "Sotarks", "4.75", "NM", "RANKED"},
+            {"E", "129891", "39804", "xi", "FREEDOM DiVE", "FOUR DIMENSIONS", "Nakagawa-Kanon", "7.67", "HR", "RANKED"},
+            {"F", "131891", "", "The Quick Brown Fox", "The Big Black", "WHO'S AFRAID OF THE BIG BLACK", "Blue Dragon", "6.80", "EZ", "RANKED"},
+            {"G", "104229", "", "Team Nekokan", "Can't Defeat Airman", "Holy Shit! It's Airman!!", "Mismagius", "7.04", "NM", "RANKED"},
+            {"H", "714001", "320118", "Reol", "No title", "Insane", "VINXIS", "4.38", "HD", "RANKED"},
+            {"I", "1955170", "", "Konomi Kohara", "Chikatto Chika Chika", "Sotarks' 1+2 IQ", "Sotarks", "4.62", "NM", "RANKED"},
+            {"J", "658127", "292301", "xi", "Blue Zenith", "FOUR DIMENSIONS", "Asphyxia", "7.57", "FM", "RANKED"},
+            {"K", "1031991", "483254", "Imperial Circus Dead Decadence", "Yomi yori Kikoyu, Koukoku no Tou to Honoo no Shoujo.", "Kyouaku", "DoKito", "8.35", "NM", "LOVED"},
+            {"L", "1860433", "", "Brian the Sun", "Lonely Go! (TV Size)", "Fiery's Extreme", "Nevo", "5.95", "DT", "RANKED"},
+            {"M", "1846226", "", "dj TAKA", "quaver", "Extra", "Sotarks", "6.24", "HR", "RANKED"}
+    };
 
     @EventListener(ApplicationReadyEvent.class)
     public void seed() {
@@ -105,13 +124,37 @@ public class DevDataSeeder {
             return;
         }
         try {
-            tx.executeWithoutResult(status -> seedInternal());
+            if (userMapper.findByOsuUserId(DevAccountCatalog.DEMO_TOURNAMENT_CREATOR_ID)
+                    .filter(host -> !tournamentMapper.findMine(host.getId()).isEmpty()).isPresent()) {
+                return;
+            }
+            Map<Long, OsuModels.BeatmapInfo> liveIcpcMaps = prefetchIcpcBeatmaps();
+            tx.executeWithoutResult(status -> seedInternal(liveIcpcMaps));
         } catch (RuntimeException ex) {
             log.warn("Dev demo seeding failed: {}", ex.getMessage(), ex);
         }
     }
 
-    private void seedInternal() {
+    private Map<Long, OsuModels.BeatmapInfo> prefetchIcpcBeatmaps() {
+        if (!osuApiClient.configured()) {
+            log.info("osu! API credentials not configured; ICPC demo pool will use built-in real beatmap metadata");
+            return Map.of();
+        }
+        Map<Long, OsuModels.BeatmapInfo> fetched = new HashMap<>();
+        for (String[] m : ICPC_REAL_MAPS) {
+            long beatmapId = Long.parseLong(m[1]);
+            try {
+                fetched.put(beatmapId, osuApiClient.getBeatmap(beatmapId));
+            } catch (RuntimeException ex) {
+                log.warn("Failed to fetch osu! beatmap {} from API v2, using fallback metadata: {}",
+                        beatmapId, ex.getMessage());
+            }
+        }
+        log.info("Prefetched {}/{} ICPC beatmaps from osu! API v2", fetched.size(), ICPC_REAL_MAPS.length);
+        return fetched;
+    }
+
+    private void seedInternal(Map<Long, OsuModels.BeatmapInfo> liveIcpcMaps) {
         Map<Long, User> users = new LinkedHashMap<>();
         for (DevAccountCatalog.Account account : DevAccountCatalog.ACCOUNTS) {
             User user = userService.ensureUser(account.osuUserId(), account.username());
@@ -136,7 +179,7 @@ public class DevDataSeeder {
         seedGroupSplitCup(users, host);
         seedSwissMajorCup(users, host);
         seedBattleRoyaleCup(users, host);
-        seedIcpcMarathon(users, host);
+        seedIcpcMarathon(users, host, liveIcpcMaps);
         seedArchivedEvent(host);
         log.info("Dev demo data seeded");
     }
@@ -981,10 +1024,11 @@ public class DevDataSeeder {
         }
     }
 
-    private void seedIcpcMarathon(Map<Long, User> users, User host) {
+    private void seedIcpcMarathon(Map<Long, User> users, User host,
+                                  Map<Long, OsuModels.BeatmapInfo> liveIcpcMaps) {
         Tournament t = baseTournament("ICPC osu! 3h Marathon 2026", Ruleset.OSU, TournamentFormat.ICPC, host);
         t.setDescription("""
-                ACM-ICPC 风格三人一房 3 小时图池马拉松（A–M 共 13 张图，5.1★–7.4★，含 Ranked / Loved / Graveyard）。
+                ACM-ICPC 风格三人一房 3 小时图池马拉松（16 支队伍，A–M 共 13 张真实谱面，4.38★–8.35★ 乱序难度，含 Ranked / Loved）。
                 同时仅允许 1 名队员上机；单图 ≥50w 过图、2 名不同队员过图即 AC、<40w 记 15 分钟罚时（40w–50w 安全区免罚时）。
                 当前处于最后 1 小时封榜阶段：公开榜单会遮蔽封榜后的提交为 ?，裁判/管理员可通过 includeFrozen=true 查看真实榜单。
                 """.strip());
@@ -996,10 +1040,22 @@ public class DevDataSeeder {
         grantDemoStaff(t.getId(), users, host);
 
         String[][] teamDefs = {
-                {"Runtime Error", "RTE"},
                 {"Accepted!", "AC"},
+                {"Runtime Error", "RTE"},
+                {"O(n log n) Gang", "NLGN"},
+                {"Stream Overdrive", "SO"},
+                {"Zero Miss Theory", "ZMT"},
+                {"Sliderbreak Club", "SBC"},
+                {"Memory Limit", "MLE"},
                 {"Time Limit Exceeded", "TLE"},
-                {"Wrong Answer", "WA"}
+                {"Hidden Enjoyers", "HD"},
+                {"EZ Reading Lab", "EZL"},
+                {"Choke Artists", "CHK"},
+                {"Wrong Answer", "WA"},
+                {"Notelock Survivors", "NLS"},
+                {"PP Farmers United", "PPF"},
+                {"Warmup Forever", "WF"},
+                {"Compilation Error", "CE"}
         };
         List<Entrant> entrants = new ArrayList<>();
         List<List<User>> rosters = new ArrayList<>();
@@ -1011,9 +1067,15 @@ public class DevDataSeeder {
                 String uname = teamDefs[i][1] + "_P" + (m + 1);
                 User u = userService.ensureUser(osuId, uname);
                 if (u.getGlobalRank() == null) {
-                    u.setGlobalRank(2500 + i * 700 + m * 350);
-                    u.setCountryCode(m == 0 ? "CN" : (m == 1 ? "JP" : "TW"));
-                    u.setPp(BigDecimal.valueOf(7200 - i * 350 - m * 120));
+                    u.setGlobalRank(800 + i * 550 + m * 220);
+                    u.setCountryCode(switch ((i + m) % 5) {
+                        case 0 -> "CN";
+                        case 1 -> "JP";
+                        case 2 -> "TW";
+                        case 3 -> "KR";
+                        default -> "SG";
+                    });
+                    u.setPp(BigDecimal.valueOf(Math.max(2400, 9600 - i * 380 - m * 140)));
                     userMapper.updateProfile(u);
                 }
                 members.add(u);
@@ -1055,30 +1117,30 @@ public class DevDataSeeder {
         cfg.setNotes("20:00–23:00 三小时冲刺，最后 60 分钟封榜");
         icpcConfigMapper.insert(cfg);
 
-        // 13 maps A-M spanning 5.1★ - 7.4★ across NM/HD/HR/DT/FM/EZ and Ranked/Loved/Graveyard.
-        String[][] maps = {
-                {"A", "910101", "xi", "Blue Zenith", "Four Dimensions Lite", "5.12", "NM", "RANKED"},
-                {"B", "910102", "YOASOBI", "Racing Into The Night", "Marathon", "5.28", "HD", "RANKED"},
-                {"C", "910103", "Camellia", "Exit This Earth's Atomosphere", "ICPC Mix", "5.45", "FM", "LOVED"},
-                {"D", "910104", "Reol", "No title", "Kuro's Extra", "5.62", "HR", "RANKED"},
-                {"E", "910105", "LeaF", "MopeMope", "Overgrowth", "5.79", "EZ", "LOVED"},
-                {"F", "910106", "Chino", "Shiawase!", "Speedy", "5.95", "DT", "GRAVEYARD"},
-                {"G", "910107", "t+pazolite", "Oshama Scramble!", "Extra", "6.14", "HD", "RANKED"},
-                {"H", "910108", "UNDEAD CORPORATION", "Everything will freeze", "Lunatic", "6.32", "NM", "RANKED"},
-                {"I", "910109", "Sakuzyo", "Altale", "Serene", "6.48", "FM", "LOVED"},
-                {"J", "910110", "Imperial Circus Dead Decadence", "Yomi yori Kikoyu", "Kurushimi", "6.72", "HR", "GRAVEYARD"},
-                {"K", "910111", "DM DOKURO", "Stained, Brutal Calamity", "Epiphany", "6.94", "NM", "GRAVEYARD"},
-                {"L", "910112", "Laur", "Sound Chimera", "Apocalypse", "7.18", "DT", "LOVED"},
-                {"M", "910113", "Xi vs Sakuzyo", "Chronostasis", "Final Boss", "7.41", "FM", "GRAVEYARD"}
-        };
+        // 13 real osu!standard beatmaps A-M in shuffled difficulty order (4.38★ - 8.35★).
+        // Prefer live metadata fetched outside the DB transaction when osu! API v2 is configured.
         List<IcpcProblem> problems = new ArrayList<>();
-        for (int i = 0; i < maps.length; i++) {
-            String[] m = maps[i];
+        for (int i = 0; i < ICPC_REAL_MAPS.length; i++) {
+            String[] m = ICPC_REAL_MAPS[i];
+            long beatmapId = Long.parseLong(m[1]);
+            Long fallbackSetId = m[2].isEmpty() ? null : Long.parseLong(m[2]);
+            OsuModels.BeatmapInfo live = liveIcpcMaps.get(beatmapId);
+            String artist = live != null && !live.artist().isBlank() ? live.artist() : m[3];
+            String title = live != null && !live.title().isBlank() ? live.title() : m[4];
+            String version = live != null && !live.version().isBlank() ? live.version() : m[5];
+            String mapper = live != null && !live.mapper().isBlank() ? live.mapper() : m[6];
+            BigDecimal starRating = live != null && live.starRating() != null ? live.starRating() : new BigDecimal(m[7]);
+            Long setId = live != null && live.beatmapsetId() > 0 ? Long.valueOf(live.beatmapsetId()) : fallbackSetId;
+            Integer totalLength = live != null && live.totalLength() != null ? live.totalLength() : 195 + (i * 19) % 140;
+            BigDecimal bpm = live != null && live.bpm() != null ? live.bpm() : new BigDecimal(158 + (i * 13) % 72);
+            String mapStatus = live != null && live.status() != null && !live.status().isBlank()
+                    ? live.status().toUpperCase(Locale.ROOT)
+                    : m[9];
             problems.add(icpcService.addProblemUnchecked(t.getId(), new IcpcService.ProblemInputCommand(
-                    m[0], i + 1, null, Long.parseLong(m[1]), null,
-                    m[2], m[3], m[4], "DemoMapper",
-                    new BigDecimal(m[5]), 210 + i * 8, new BigDecimal(170 + i * 4),
-                    m[6], m[7], "")));
+                    m[0], i + 1, null, beatmapId, setId,
+                    artist, title, version, mapper,
+                    starRating, totalLength, bpm,
+                    m[8], mapStatus, "")));
         }
 
         icpcService.startUnchecked(t.getId(), start);
@@ -1087,40 +1149,123 @@ public class DevDataSeeder {
                     "https://osu.ppy.sh/community/matches/" + (190001001L + i));
         }
 
-        // Team 0 (RTE): First blood on A (18m), solved B (42m, 1 wrong attempt <40w -> +15m), partial on C,
-        // near-miss on D (450k safe miss), 1 multi-player violation on E, frozen solve on D (132m)!
-        seedAttempt(t.getId(), entrants.get(0), problems.get(0), rosters.get(0).get(0), 612_000, start.plusMinutes(10), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(0), rosters.get(0).get(1), 548_000, start.plusMinutes(18), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(1), rosters.get(0).get(0), 320_000, start.plusMinutes(26), 1, "HD");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(1), rosters.get(0).get(0), 535_000, start.plusMinutes(34), 1, "HD");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(1), rosters.get(0).get(2), 590_000, start.plusMinutes(42), 1, "HD");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(2), rosters.get(0).get(1), 515_000, start.plusMinutes(68), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(3), rosters.get(0).get(0), 452_000, start.plusMinutes(85), 1, "HR");
-        seedAttempt(t.getId(), entrants.get(0), problems.get(4), rosters.get(0).get(0), 610_000, start.plusMinutes(92), 2, "EZ");
-        // Frozen window attempts (after 120m):
-        seedAttempt(t.getId(), entrants.get(0), problems.get(2), rosters.get(0).get(2), 570_000, start.plusMinutes(128), 1, "HD");
+        // Deterministic attempt generator correlated with star rating (NOT letter order!).
+        // Easy sign-ins: H (4.38★), I (4.62★), D (4.75★)
+        // Mid tier:      B (5.42★), C (5.75★), L (5.95★), M (6.24★), F (6.80★), G (7.04★)
+        // Hard / boss:   J (7.57★), E (7.67★), A (8.04★), K (8.35★ - unsolved pre-freeze!)
+        Random rng = new Random(20261231L);
+        int[] solveOrderByStar = {7, 8, 3, 1, 2, 11, 12, 5, 6, 9, 4, 0, 10};
+        int[] targetPreFreezeSolves = {14, 13, 12, 10, 9, 8, 7, 6, 4, 3, 2, 1, 0};
+        int[] firstBloodCandidates = {0, 1, 2, 3, 4, 5, 0, 1, 2, 0, 1, 3, -1};
 
-        // Team 1 (AC): Solved A (28m), First blood on C (61m), solved D (108m), frozen attempt on G (135m)
-        seedAttempt(t.getId(), entrants.get(1), problems.get(0), rosters.get(1).get(0), 701_000, start.plusMinutes(15), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(1), problems.get(0), rosters.get(1).get(1), 625_000, start.plusMinutes(28), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(1), problems.get(2), rosters.get(1).get(0), 580_000, start.plusMinutes(50), 1, "HD");
-        seedAttempt(t.getId(), entrants.get(1), problems.get(2), rosters.get(1).get(2), 640_000, start.plusMinutes(61), 1, "HR");
-        seedAttempt(t.getId(), entrants.get(1), problems.get(3), rosters.get(1).get(1), 530_000, start.plusMinutes(96), 1, "HR");
-        seedAttempt(t.getId(), entrants.get(1), problems.get(3), rosters.get(1).get(0), 505_000, start.plusMinutes(108), 1, "HR");
-        seedAttempt(t.getId(), entrants.get(1), problems.get(6), rosters.get(1).get(0), 545_000, start.plusMinutes(135), 1, "HD");
+        record SeedSpec(int teamIdx, int probIdx, int playerIdx, long score, int minute, int simul, String mods) {
+        }
+        List<SeedSpec> specs = new ArrayList<>();
 
-        // Team 2 (TLE): Solved A (39m), unsolved B with 2 wrong attempts (0 penalty until solved), partial on F
-        seedAttempt(t.getId(), entrants.get(2), problems.get(0), rosters.get(2).get(0), 510_000, start.plusMinutes(22), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(2), problems.get(0), rosters.get(2).get(1), 522_000, start.plusMinutes(39), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(2), problems.get(1), rosters.get(2).get(2), 280_000, start.plusMinutes(55), 1, "HD");
-        seedAttempt(t.getId(), entrants.get(2), problems.get(1), rosters.get(2).get(2), 340_000, start.plusMinutes(71), 1, "HD");
-        seedAttempt(t.getId(), entrants.get(2), problems.get(5), rosters.get(2).get(0), 518_000, start.plusMinutes(102), 1, "DT");
+        for (int rank = 0; rank < solveOrderByStar.length; rank++) {
+            int pIdx = solveOrderByStar[rank];
+            String mod = ICPC_REAL_MAPS[pIdx][8];
+            int solveCount = targetPreFreezeSolves[rank];
+            int fbTeam = firstBloodCandidates[rank];
 
-        // Team 3 (WA): Near miss on A (485k) + solved A (54m), attempted E
-        seedAttempt(t.getId(), entrants.get(3), problems.get(0), rosters.get(3).get(0), 485_000, start.plusMinutes(19), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(3), problems.get(0), rosters.get(3).get(0), 555_000, start.plusMinutes(31), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(3), problems.get(0), rosters.get(3).get(1), 502_000, start.plusMinutes(54), 1, "NM");
-        seedAttempt(t.getId(), entrants.get(3), problems.get(4), rosters.get(3).get(2), 390_000, start.plusMinutes(88), 1, "EZ");
+            // Build ordered team indices who solve before freeze (skill-weighted with variety).
+            List<Integer> solvers = new ArrayList<>();
+            if (fbTeam >= 0 && solveCount > 0) {
+                solvers.add(fbTeam);
+            }
+            for (int ti = 0; ti < entrants.size() && solvers.size() < solveCount; ti++) {
+                if (!solvers.contains(ti)) {
+                    // Slight shuffle so lower-seeded teams occasionally snatch earlier solves on gimmick/EZ/HD maps.
+                    boolean skip = (rank >= 4 && rank <= 7 && ti < 3 && rng.nextInt(5) == 0);
+                    if (!skip) solvers.add(ti);
+                }
+            }
+            for (int ti = 0; ti < entrants.size() && solvers.size() < solveCount; ti++) {
+                if (!solvers.contains(ti)) solvers.add(ti);
+            }
+
+            int baseStart = 8 + rank * 6;
+            for (int sIdx = 0; sIdx < solvers.size(); sIdx++) {
+                int ti = solvers.get(sIdx);
+                int solveMin = Math.min(118, baseStart + sIdx * 4 + rng.nextInt(7) + (ti == fbTeam ? 0 : 3));
+                int firstPassMin = Math.max(4, solveMin - 4 - rng.nextInt(7));
+
+                // Occasional failed attempt (<400k -> +15m) or safe near-miss (400k-499k -> 0m) before solve.
+                int failRoll = rng.nextInt(10);
+                if (failRoll < 3) {
+                    int tries = (failRoll == 0 && rank >= 4) ? 2 : 1;
+                    for (int k = 0; k < tries; k++) {
+                        int fm = Math.max(2, firstPassMin - 3 - (tries - k) * 3);
+                        specs.add(new SeedSpec(ti, pIdx, (ti + k) % 3, 240_000L + rng.nextInt(145_000), fm, 1, mod));
+                    }
+                } else if (failRoll < 6) {
+                    int nm = Math.max(3, firstPassMin - 2);
+                    specs.add(new SeedSpec(ti, pIdx, (ti + 1) % 3, 405_000L + rng.nextInt(90_000), nm, 1, mod));
+                }
+
+                // 2 distinct players pass -> AC.
+                int pA = ti % 3;
+                int pB = (ti + 1) % 3;
+                specs.add(new SeedSpec(ti, pIdx, pA, 510_000L + rng.nextInt(320_000), firstPassMin, 1, mod));
+                specs.add(new SeedSpec(ti, pIdx, pB, 505_000L + rng.nextInt(310_000), solveMin, 1, mod));
+            }
+
+            // Add partial (1/2) and failed/near-miss attempts for non-solving teams near the frontier.
+            int extraCount = Math.min(4, entrants.size() - solvers.size());
+            int added = 0;
+            for (int ti = 0; ti < entrants.size() && added < extraCount; ti++) {
+                if (solvers.contains(ti)) continue;
+                added++;
+                int m = Math.min(117, baseStart + 18 + rng.nextInt(35));
+                if (pIdx != 10 && added <= 2 && rank <= 9) {
+                    // Partial 1/2 progress
+                    specs.add(new SeedSpec(ti, pIdx, ti % 3, 508_000L + rng.nextInt(140_000), m, 1, mod));
+                } else if (added % 2 == 0) {
+                    // Safe near-miss (400k-499k)
+                    specs.add(new SeedSpec(ti, pIdx, (ti + 1) % 3, 412_000L + rng.nextInt(84_000), m, 1, mod));
+                } else {
+                    // Failed attempt (<400k)
+                    int tries = (pIdx == 10 || rank >= 8) ? 2 : 1;
+                    for (int k = 0; k < tries; k++) {
+                        specs.add(new SeedSpec(ti, pIdx, (ti + k) % 3, 180_000L + rng.nextInt(195_000),
+                                Math.max(15, m - k * 5), 1, mod));
+                    }
+                }
+            }
+        }
+
+        // Add 3 multi-player violations (ignored by scoring, surfaced in Staff Jury violation queue).
+        specs.add(new SeedSpec(1, 5, 0, 615_000L, 64, 2, "EZ"));
+        specs.add(new SeedSpec(4, 2, 1, 588_000L, 88, 2, "FM"));
+        specs.add(new SeedSpec(9, 12, 2, 542_000L, 101, 3, "HR"));
+
+        // Add rich frozen-window attempts (122m - 138m) so unfreezing visibly shakes up the scoreboard!
+        // Include a dramatic frozen solve attempt on boss map K (10) at 138m (latest attempt is always masked).
+        specs.add(new SeedSpec(0, 9, 0, 540_000L, 122, 1, "FM"));
+        specs.add(new SeedSpec(0, 9, 1, 528_000L, 127, 1, "FM"));
+        specs.add(new SeedSpec(1, 6, 0, 565_000L, 123, 1, "NM"));
+        specs.add(new SeedSpec(1, 6, 2, 530_000L, 129, 1, "NM"));
+        specs.add(new SeedSpec(2, 0, 0, 550_000L, 124, 1, "HR"));
+        specs.add(new SeedSpec(2, 0, 1, 512_000L, 131, 1, "HR"));
+        specs.add(new SeedSpec(3, 2, 2, 475_000L, 126, 1, "FM"));
+        specs.add(new SeedSpec(4, 6, 0, 355_000L, 128, 1, "NM"));
+        specs.add(new SeedSpec(5, 12, 1, 535_000L, 130, 1, "HR"));
+        specs.add(new SeedSpec(6, 5, 2, 522_000L, 132, 1, "EZ"));
+        specs.add(new SeedSpec(7, 11, 0, 545_000L, 133, 1, "DT"));
+        specs.add(new SeedSpec(8, 1, 1, 538_000L, 134, 1, "HD"));
+        specs.add(new SeedSpec(10, 7, 2, 488_000L, 135, 1, "HD"));
+        specs.add(new SeedSpec(12, 8, 0, 518_000L, 136, 1, "NM"));
+        specs.add(new SeedSpec(13, 3, 1, 526_000L, 137, 1, "NM"));
+        specs.add(new SeedSpec(0, 10, 2, 492_000L, 138, 1, "NM"));
+
+        specs.sort(Comparator.comparingInt(SeedSpec::minute)
+                .thenComparingInt(SeedSpec::teamIdx)
+                .thenComparingInt(SeedSpec::probIdx));
+        for (SeedSpec s : specs) {
+            seedAttempt(t.getId(), entrants.get(s.teamIdx()), problems.get(s.probIdx()),
+                    rosters.get(s.teamIdx()).get(s.playerIdx()), s.score(),
+                    start.plusMinutes(s.minute()), s.simul(), s.mods());
+        }
     }
 
     private void seedAttempt(long tournamentId, Entrant entrant, IcpcProblem problem, User player,

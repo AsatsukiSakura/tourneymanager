@@ -31,9 +31,17 @@ class LegacyMigrationTest {
                 """;
         jdbc.update(pick, 101);
         jdbc.update(pick, 102);
+        Flyway.configure().dataSource(db).target("9").load().migrate();
+        jdbc.update("INSERT INTO tournaments (id,name,ruleset,description,creator_user_id,format,team_min_size,team_max_size) VALUES (2,'Old ICPC','OSU','',1,'ICPC',1,1)");
+        jdbc.update("INSERT INTO icpc_configs (tournament_id,status) VALUES (2,'COMPLETED')");
+        jdbc.update("INSERT INTO entrants (id,tournament_id,kind,display_name,status) VALUES (2,2,'TEAM','Old team','WITHDRAWN')");
+        jdbc.update("INSERT INTO icpc_problems (id,tournament_id,code,sort_order,balloon_color,beatmap_id,artist,title,version) VALUES (1,2,'A',1,'#123456',100,'A','T','V')");
+        jdbc.update("INSERT INTO icpc_attempts (tournament_id,entrant_id,problem_id,player_osu_user_id,player_username,score,attempted_at) VALUES (2,2,1,100,'P',600000,CURRENT_TIMESTAMP)");
         var flyway = Flyway.configure().dataSource(db).load();
         flyway.migrate();
         flyway.validate();
+        assertThat(jdbc.queryForObject("SELECT display_name FROM icpc_start_roster WHERE tournament_id=2", String.class))
+                .isEqualTo("Old team");
         assertThat(jdbc.queryForObject("SELECT beatmap_id FROM br_room_maps WHERE owner_entrant_id=1", Long.class))
                 .isEqualTo(102L);
         assertThat(jdbc.queryForObject("SELECT legacy_owner_id FROM br_room_maps WHERE archived_pick=TRUE", Long.class))

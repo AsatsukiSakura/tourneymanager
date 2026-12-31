@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { PropType } from 'vue'
 import type { CoachProposalView, TournamentDetail, TeamView, TeamMember, JoinRequestView } from '@/api/types'
 import type { JoinDecision } from '@/api/inputs'
@@ -35,8 +36,8 @@ const isCaptain = computed(
   () => team.value.myRole === 'CAPTAIN' || (auth.user && Number(auth.user.osuUserId) === Number(team.value.captainOsuUserId)),
 )
 const editable = computed(() => EDITABLE.includes(team.value.status))
-const regOpen = computed(() => t.value.status === 'REGISTRATION')
-const archived = computed(() => t.value.status === 'ARCHIVED')
+const windowState = useRegistrationWindow(t)
+const regOpen = computed(() => windowState.value === 'open' && !t.value?.icpcRosterLocked)
 const minSize = computed(() => t.value.teamMinSize ?? 2)
 const maxSize = computed(() => t.value.teamMaxSize ?? 4)
 
@@ -57,11 +58,11 @@ const pastRequests = computed(() =>
 )
 
 const sizeOk = computed(() => active.value.length >= minSize.value && active.value.length <= maxSize.value)
-const canSubmit = computed(() => isCaptain.value && ['DRAFT', 'REJECTED'].includes(team.value.status) && !archived.value)
+const canSubmit = computed(() => isCaptain.value && ['DRAFT', 'REJECTED'].includes(team.value.status) && regOpen.value)
 const canWithdraw = computed(
-  () => isCaptain.value && team.value.status !== 'WITHDRAWN' && team.value.status !== 'DRAFT' && ['REGISTRATION', 'QUALIFIERS'].includes(t.value.status),
+  () => isCaptain.value && team.value.status !== 'WITHDRAWN' && team.value.status !== 'DRAFT' && !t.value.icpcRosterLocked && ['REGISTRATION', 'QUALIFIERS'].includes(t.value.status),
 )
-const canEdit = computed(() => isCaptain.value && editable.value && !archived.value)
+const canEdit = computed(() => isCaptain.value && editable.value && regOpen.value)
 const canInvite = computed(() => isCaptain.value && editable.value && regOpen.value)
 const full = computed(() => active.value.length >= maxSize.value)
 
@@ -314,7 +315,7 @@ async function saveEdit() {
           <span class="tm-muted">BWS {{ formatDecimal(m.bwsScore) }}</span>
         </span>
         <TmButton
-          v-if="isCaptain && editable && !(m.captain || m.memberRole === 'CAPTAIN')"
+          v-if="isCaptain && editable && regOpen && !(m.captain || m.memberRole === 'CAPTAIN')"
           size="sm"
           variant="ghost"
           :loading="busy === `rm-${m.id}`"
@@ -391,7 +392,7 @@ async function saveEdit() {
                 >
                   {{ tr('coach.approveBtn') }}
                 </TmButton>
-                <TmButton size="sm" variant="ghost" :disabled="!!busy" @click="decideCoachProposal(p, 'REJECT')">
+                <TmButton size="sm" variant="ghost" :disabled="!regOpen || !!busy" @click="decideCoachProposal(p, 'REJECT')">
                   {{ tr('coach.rejectBtn') }}
                 </TmButton>
               </div>
@@ -439,13 +440,13 @@ async function saveEdit() {
             <TmButton
               size="sm"
               variant="primary"
-              :disabled="!editable || full || !!busy"
+              :disabled="!editable || !regOpen || full || !!busy"
               :loading="busy === `jr-${r.id}`"
               @click="decide(r, 'APPROVE')"
             >
               {{ tr('team.panel.approve') }}
             </TmButton>
-            <TmButton size="sm" variant="ghost" :disabled="!!busy" @click="decide(r, 'REJECT')">{{ tr('team.panel.reject') }}</TmButton>
+            <TmButton size="sm" variant="ghost" :disabled="!regOpen || !!busy" @click="decide(r, 'REJECT')">{{ tr('team.panel.reject') }}</TmButton>
           </div>
         </li>
       </ul>
@@ -499,7 +500,7 @@ async function saveEdit() {
         <TmButton v-if="canEdit" variant="secondary" icon-left="pencil" :disabled="!!busy" @click="openEdit">{{ tr('team.panel.editInfo') }}</TmButton>
         <TmButton v-if="canWithdraw" variant="danger" :disabled="!!busy" :loading="busy === 'withdraw'" @click="withdraw">{{ tr('team.panel.withdrawTeam') }}</TmButton>
       </template>
-      <TmButton v-else-if="editable" variant="danger" icon-left="logout" :disabled="!!busy" :loading="busy === 'leave'" @click="leave">{{ tr('team.panel.leaveTeam') }}</TmButton>
+      <TmButton v-else-if="editable && regOpen" variant="danger" icon-left="logout" :disabled="!!busy" :loading="busy === 'leave'" @click="leave">{{ tr('team.panel.leaveTeam') }}</TmButton>
     </footer>
 
     <el-dialog v-model="edit.open" :title="tr('team.panel.editTitle')" :width="isMobile ? '94%' : '480px'" append-to-body>

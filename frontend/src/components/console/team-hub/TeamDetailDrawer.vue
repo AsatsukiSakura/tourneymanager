@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRegistrationWindow } from '@/composables/useRegistrationWindow'
 import type { PropType } from 'vue'
 import type { TournamentDetail, MyJoinRequestView } from '@/api/types'
 import type { RouteLocationRaw } from 'vue-router'
@@ -79,13 +80,15 @@ const myRequest = computed(() => {
 const myRequestStatus = computed(() => team.value?.myJoinRequestStatus || myRequest.value?.status || null)
 const isMember = computed(() => !!team.value?.myRole)
 
+const windowState = useRegistrationWindow(computed(() => props.tournament))
 const block = computed(() => {
   const tm = team.value
   if (!tm && !limited.value) return ''
   if (!props.authenticated) return 'login'
   if (isMember.value) return tm?.myRole === 'INVITED' ? t('team.drawer.blockInvited') : t('team.drawer.blockAlreadyIn')
   if (props.hasTeam) return t('team.drawer.blockOtherTeam')
-  if (props.tournament.status !== 'REGISTRATION') return t('team.drawer.blockNotReg')
+  if (props.tournament.icpcRosterLocked) return t('errors.codes.ICPC_ROSTER_LOCKED')
+  if (windowState.value !== 'open') return t('team.drawer.blockNotReg')
   if (tm && !RECRUITING.includes(tm.status)) return tm.status === 'APPROVED' ? t('team.drawer.blockApproved') : t('team.drawer.blockClosed')
   if (tm && members.value.length >= maxSize.value) return t('team.drawer.blockFull')
   if (myRequestStatus.value === 'PENDING') return t('team.drawer.blockPending')

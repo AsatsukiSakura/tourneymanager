@@ -120,12 +120,13 @@ const lockNotice = computed<{ tone: string; text: string } | null>(() => {
 // Client-side validation mirroring backend rules.
 const errors = computed(() => {
   const errs: Record<string, string> = {}
+  let windowMinutes = form.durationMinutes
   if (form.contestStartAt && form.contestEndAt) {
     const s = parseShanghai(form.contestStartAt)
     const e = parseShanghai(form.contestEndAt)
-    if (s && e && e.getTime() <= s.getTime()) {
-      errs.contestEndAt = tr('console.icpc.errEndBeforeStart')
-    }
+    if (s && e) windowMinutes = (e.getTime() - s.getTime()) / 60000
+    if (windowMinutes <= 0) errs.contestEndAt = tr('console.icpc.errEndBeforeStart')
+    else if (windowMinutes < 10 || windowMinutes > 1440) errs.contestEndAt = tr('errors.codes.INVALID_CONFIG')
   }
   if (form.solversRequired > maxSolversAllowed.value) {
     errs.solversRequired = tr('console.icpc.errSolversMax', { max: maxSolversAllowed.value })
@@ -133,7 +134,7 @@ const errors = computed(() => {
   if (form.penaltyScoreThreshold > form.passScoreThreshold) {
     errs.penaltyScoreThreshold = tr('console.icpc.errPenaltyGtPass')
   }
-  if (form.freezeMinutesBeforeEnd > form.durationMinutes) {
+  if (form.freezeMinutesBeforeEnd > windowMinutes) {
     errs.freezeMinutesBeforeEnd = tr('console.icpc.errFreezeGtDuration')
   }
   return errs
@@ -378,7 +379,7 @@ async function save() {
           <el-input-number
             v-model="form.freezeMinutesBeforeEnd"
             :min="0"
-            :max="form.durationMinutes"
+            :max="1440"
             :step="5"
             :disabled="freezeLocked || saving"
             class="rf__full"

@@ -55,7 +55,7 @@ const isPremade = computed(() => c.isPremade.value)
 const isIcpc = computed(() => c.isIcpc.value)
 const usesTeams = computed(() => isPremade.value || isIcpc.value)
 const isDraftFormat = computed(() => c.isDraftFormat.value)
-const windowOpen = computed(() => reviewWindowOpen(t.value))
+const windowOpen = computed(() => !t.value?.icpcRosterLocked && reviewWindowOpen(t.value))
 const minSize = computed(() => t.value?.teamMinSize ?? (isIcpc.value ? 3 : 2))
 const maxSize = computed(() => t.value?.teamMaxSize ?? (isIcpc.value ? 3 : 4))
 
